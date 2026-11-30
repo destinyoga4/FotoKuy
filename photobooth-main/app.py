@@ -715,6 +715,9 @@ class App(ctk.CTk):
 
     def back_to_template_preview(self):
         """Kembali dari layar persiapan foto ke preview template terpilih."""
+        if getattr(self, "_session_active", False):
+            self._session_cancel.set()
+            self._finish_session_ui()
         if self._closing:
             return
 

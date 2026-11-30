@@ -20,7 +20,7 @@ GREEN = "#34d3ad"
 ORANGE = "#f6b756"
 
 
-class UpscaleWindow(ctk.CTkToplevel):
+class UpscaleWindow(ctk.CTkFrame):
     """Window review foto mentah + pilihan AI Super-Resolution (1x / 2x / 3x)."""
 
     def __init__(self, master, raw_photos_bgr, on_confirm, on_cancel=None):
@@ -35,13 +35,9 @@ class UpscaleWindow(ctk.CTkToplevel):
         self._photo_refs = []
         self.scale_var = ctk.IntVar(value=2)
 
-        self.title("Review Foto & AI Upscale")
-        self.geometry("1040x680")
-        self.minsize(820, 560)
-        self.configure(fg_color=BG_DARK)
-        self.transient(master)
-        self.grab_set()
-        self.protocol("WM_DELETE_WINDOW", self._handle_close)
+        self.configure(fg_color=BG_DARK, corner_radius=0)
+        self.place(x=0, y=0, relwidth=1, relheight=1)
+        self.lift()
 
         self._build_ui()
         self._update_resolution_info()
@@ -248,7 +244,6 @@ class UpscaleWindow(ctk.CTkToplevel):
     def _finish_success(self, upscaled_photos, scale):
         self._processing = False
         self._completed = True
-        self.grab_release()
         self.destroy()
         if self.on_confirm:
             self.on_confirm(upscaled_photos, scale)
@@ -262,7 +257,6 @@ class UpscaleWindow(ctk.CTkToplevel):
     def _handle_close(self):
         if self._processing:
             return
-        self.grab_release()
         self.destroy()
         if not self._completed and self.on_cancel:
             self.on_cancel()

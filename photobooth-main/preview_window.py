@@ -74,11 +74,18 @@ class PreviewWindow:
         self.root.resizable(True, True)
         self.root.grab_set()
 
-        self._preview_size = (
-            (max(160, min(240, (screen_w - 100) // 2)), max(180, min(280, screen_h - 470)))
-            if self._compact_layout
-            else (min(320, screen_w // 4), min(370, screen_h - 450))
-        )
+        # Perbesar foto, tetapi tetap sisakan ruang untuk header, tombol, dan panel retake.
+        available_h = max(300, screen_h - 270)
+        if self._compact_layout:
+            self._preview_size = (
+                max(280, min(390, (screen_w - 120) // 2)),
+                max(300, min(available_h, 520)),
+            )
+        else:
+            self._preview_size = (
+                max(360, min(520, (screen_w - 360) // 2)),
+                max(420, min(available_h, 640)),
+            )
 
         outer = tk.Frame(self.root, bg=BG)
         outer.pack(fill="both", expand=True)
@@ -91,13 +98,25 @@ class PreviewWindow:
         self.root.bind("<Shift-Tab>", self._focus_previous, add="+")
 
         header = tk.Frame(content, bg=BG)
-        header.pack(fill="x", padx=24, pady=(18, 2))
-        tk.Label(header, text="YOUR MOMENT", font=("Segoe UI", 10, "bold"),
+        header.pack(fill="x", padx=24, pady=(16, 4))
+
+        back_button = tk.Button(
+            header, text="←  Kembali", command=self._on_save,
+            font=("Segoe UI", 10, "bold"), bg=SURFACE, fg=TEXT,
+            activebackground=SURFACE_HOVER, activeforeground=TEXT,
+            relief="flat", cursor="hand2", padx=16, pady=9, bd=0,
+        )
+        back_button.pack(side="left", anchor="n", padx=(0, 16))
+        self._focus_widgets.append(back_button)
+
+        title_box = tk.Frame(header, bg=BG)
+        title_box.pack(side="left", fill="x", expand=True)
+        tk.Label(title_box, text="YOUR MOMENT", font=("Segoe UI", 10, "bold"),
                  bg=BG, fg=GREEN).pack(anchor="w")
-        tk.Label(header, text="📸  Hasil foto kamu", font=("Segoe UI", 20, "bold"),
+        tk.Label(title_box, text="📸  Hasil foto kamu", font=("Segoe UI", 22, "bold"),
                  bg=BG, fg=TEXT).pack(anchor="w")
         folder_name = os.path.basename(os.path.dirname(os.path.abspath(self.composite_path)))
-        tk.Label(header, text=f"✓  Tersimpan otomatis di folder {folder_name}",
+        tk.Label(title_box, text=f"✓  Tersimpan otomatis di folder {folder_name}",
                  font=("Segoe UI", 10), bg=BG, fg=GREEN).pack(anchor="w", pady=(2, 0))
 
         try:
@@ -107,10 +126,10 @@ class PreviewWindow:
             raise
 
         preview_frame = tk.Frame(content, bg=BG)
-        preview_frame.pack(fill="both", expand=True, padx=24, pady=(12, 4))
+        preview_frame.pack(fill="both", expand=True, padx=24, pady=(10, 4))
         preview_frame.pack_propagate(False)
         panel_side = "left"
-        panel_pad = {"padx": (0, 12)}
+        panel_pad = {"padx": (0, 14), "pady": (0, 8)}
 
         photo_panel = tk.Frame(preview_frame, bg=CARD, highlightthickness=1, highlightbackground=BORDER)
         photo_panel.pack(side=panel_side, anchor="n", **panel_pad)
@@ -171,7 +190,6 @@ class PreviewWindow:
             bundle.bind("<Return>", lambda _event: bundle.invoke())
             bundle.bind("<space>", lambda _event: bundle.invoke())
 
-        self.root.protocol("WM_DELETE_WINDOW", self._on_save)
         self._idle_timer = IdleTimer(self.root, 120, self._on_idle_timeout)
         if self._focus_widgets:
             self._focus_widgets[0].focus_set()
