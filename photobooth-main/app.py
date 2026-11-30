@@ -615,6 +615,7 @@ class App(ctk.CTk):
         self._selected_scale = 1
         self._upscale_window = None
         self.timer_var = ctk.StringVar(value="6")
+        self.challenge_pose_var = ctk.BooleanVar(value=False)
         self.templates = []
         self._template_cards = []
 
@@ -1081,6 +1082,32 @@ class App(ctk.CTk):
         self.timer_entry.bind("<FocusOut>", self._normalize_timer_input)
         ctk.CTkLabel(timer_control, text="detik", width=48, font=("Segoe UI", 11, "bold"), text_color=FG_MUTED).pack(side="left", padx=(8, 0))
 
+        challenge_card = ctk.CTkFrame(
+            self.sidebar,
+            fg_color=BG_CARD,
+            corner_radius=CORNER_RADIUS,
+            border_width=1,
+            border_color=BORDER
+        )
+        challenge_card.pack(
+            padx=14,
+            pady=(0, 10),
+            fill="x"
+        )
+
+        ctk.CTkLabel(
+            challenge_card,
+            text="🎭 Challenge Pose",
+            font=("Segoe UI", 12, "bold"),
+            text_color=FG_TEXT
+        ).pack(anchor="w", padx=14, pady=(12,4))
+
+        ctk.CTkCheckBox(
+            challenge_card,
+            text="Aktifkan pose challenge acak",
+            variable=self.challenge_pose_var
+        ).pack(anchor="w", padx=14, pady=(0,12))
+        
         self.start_session_button = ctk.CTkButton(
             self.sidebar,
             text="▶  Mulai Sesi Foto",
@@ -1334,6 +1361,7 @@ class App(ctk.CTk):
             self._cam_index(),
             self.live_cam.current_filter,
             self._selected_timer_seconds(),
+            self.challenge_pose_var.get(),
         )
         self.after(
             450,
@@ -1361,13 +1389,14 @@ class App(ctk.CTk):
     def _selected_timer_seconds(self):
         return self._normalize_timer_input()
 
-    def _run_session(self, template_data, cam_index, filter_idx, timer_seconds):
+    def _run_session(self, template_data, cam_index, filter_idx, timer_seconds, challenge_mode=False):
         try:
             engine = PhotoBoothEngine(
                 template_data,
                 camera_index=cam_index,
                 cancel_event=self._session_cancel,
                 timer_seconds=timer_seconds,
+                challenge_mode=challenge_mode
             )
             engine.filter_idx = filter_idx
             success = engine.capture()

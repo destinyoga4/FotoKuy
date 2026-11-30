@@ -2,6 +2,7 @@ import cv2
 import time
 import os
 import threading
+import random
 from collections import deque
 import numpy as np
 import uuid
@@ -32,6 +33,130 @@ MOTION_FRAME_MS = 80
 MOTION_MAX_WIDTH = 640
 MOTION_MAX_HEIGHT = 360
 
+POSE_CHALLENGES = [
+    {
+        "title": "TIDUR",
+        "desc": "Pura-pura sedang tidur",
+        "image": "assets/challenge_pose/TIDUR.png"
+    },
+
+    {
+        "title": "CEMBERUT",
+        "desc": "Buat wajah cemberut",
+        "image": "assets/challenge_pose/CEMBERUT.png"
+    },
+
+    {
+        "title": "KAGET",
+        "desc": "Ekspresi sangat terkejut",
+        "image": "assets/challenge_pose/KAGET.png"
+    },
+
+    {
+        "title": "COOL",
+        "desc": "Pose paling keren",
+        "image": "assets/challenge_pose/COOL.png"
+    },
+
+    {
+        "title": "KOCAK",
+        "desc": "Ekspresi paling lucu",
+        "image": "assets/challenge_pose/KOCAK.png"
+    },
+
+    {
+        "title": "STRONG",
+        "desc": "Tunjukkan otot",
+        "image": "assets/challenge_pose/STRONG.png"
+    },
+
+    {
+        "title": "JAMET",
+        "desc": "Gaya se-jamet mungkin",
+        "image": "assets/challenge_pose/JAMET.png"
+    },
+
+    {
+        "title": "DIAM",
+        "desc": "Jari di depan bibir",
+        "image": "assets/challenge_pose/DIAM.png"
+    },
+
+    {
+        "title": "SEDIH",
+        "desc": "Pose seperti model majalah sedih",
+        "image": "assets/challenge_pose/SEDIH.png"
+    }
+]
+
+def overlay_png(background, overlay, x, y):
+    if background is None or overlay is None:
+        return background
+
+    bg_h, bg_w = background.shape[:2]
+    ov_h, ov_w = overlay.shape[:2]
+
+    # Calculate the visible section of the overlay.
+    x1 = max(0, x)
+    y1 = max(0, y)
+    x2 = min(bg_w, x + ov_w)
+    y2 = min(bg_h, y + ov_h)
+
+    # Overlay is completely outside the background.
+    if x1 >= x2 or y1 >= y2:
+        return background
+
+    ov_x1 = x1 - x
+    ov_y1 = y1 - y
+    ov_x2 = ov_x1 + (x2 - x1)
+    ov_y2 = ov_y1 + (y2 - y1)
+
+    overlay_crop = overlay[
+        ov_y1:ov_y2,
+        ov_x1:ov_x2
+    ]
+
+    background_crop = background[
+        y1:y2,
+        x1:x2
+    ]
+
+    if overlay_crop.ndim != 3:
+        return background
+
+    # Normal image without transparency.
+    if overlay_crop.shape[2] == 3:
+        background[y1:y2, x1:x2] = overlay_crop
+        return background
+
+    # PNG with transparency.
+    alpha = (
+        overlay_crop[:, :, 3].astype(np.float32)
+        / 255.0
+    )
+
+    # Temporary fallback if the alpha channel is completely empty.
+    if np.max(alpha) == 0:
+        print(
+            "WARNING: Challenge PNG alpha channel "
+            "is completely transparent"
+        )
+        alpha = np.ones_like(alpha)
+
+    alpha = alpha[:, :, np.newaxis]
+
+    blended = (
+        overlay_crop[:, :, :3].astype(np.float32) * alpha
+        + background_crop.astype(np.float32) * (1.0 - alpha)
+    )
+
+    background[y1:y2, x1:x2] = np.clip(
+        blended,
+        0,
+        255
+    ).astype(np.uint8)
+
+    return background
 
 def _crop_to_slot(photo, width, height):
     """Isi slot penuh dengan crop tengah; gerakan memakai bingkai penuh."""
@@ -163,6 +288,7 @@ class PhotoBoothEngine:
         output_filename=None,
         cancel_event=None,
         timer_seconds=6,
+        challenge_mode=False
     ):
         self.config = config
         self.camera_index = camera_index
@@ -179,6 +305,8 @@ class PhotoBoothEngine:
         except (TypeError, ValueError):
             timer_seconds = 6
         self.timer_seconds = max(2, min(10, timer_seconds))
+        self.challenge_mode = challenge_mode
+        
 
         self.meme_manager = MemeManager()
         self.upload_manager = UploadManager()
@@ -295,6 +423,123 @@ class PhotoBoothEngine:
         x1, y1, x2, y2 = self._x1, self._y1, self._x2, self._y2
 
         for i in range(photo_count):
+            current_challenge = None
+            challenge_img = None
+            if self.challenge_mode:
+                current_challenge = random.choice(
+                    POSE_CHALLENGES
+                )
+                
+                print("Current working dir:", os.getcwd())
+                print("Image path:", current_challenge["image"])
+                print("Exists:", os.path.exists(current_challenge["image"]))
+
+                challenge_path = os.path.join(
+                    os.path.dirname(os.path.abspath(__file__)),
+                    current_challenge["image"]
+                )
+
+                print("Loading:", challenge_path)
+
+                challenge_img = cv2.imread(
+                    challenge_path,
+                    cv2.IMREAD_UNCHANGED
+                )
+
+                print(current_challenge["image"])
+                print(challenge_img is None)
+                
+                if challenge_img is not None:
+                    print(challenge_img.shape)
+                    challenge_img = cv2.resize(
+                        challenge_img,
+                        (220, 220)
+                    )
+                # ==========================
+                # CHALLENGE SCREEN
+                # ==========================
+                challenge_start = time.monotonic()
+
+                while time.monotonic() - challenge_start < 2:
+                    ret, frame = cap.read()
+                    if not ret:
+                        continue
+                    frame = cv2.flip(frame, 1)
+                    h, w = frame.shape[:2]
+                    display_frame = frame.copy()
+                    overlay = display_frame.copy()
+                    cv2.rectangle(
+                        overlay,
+                        (0, 0),
+                        (w, h),
+                        (0, 0, 0),
+                        -1
+                    )
+                    display_frame = cv2.addWeighted(
+                        overlay,
+                        0.45,
+                        display_frame,
+                        0.55,
+                        0
+                    )
+                    if challenge_img is not None:
+                        display_frame = overlay_png(
+                            display_frame,
+                            challenge_img,
+                            (w - 220) // 2,
+                            100
+                        )
+
+                    cv2.putText(
+                        display_frame,
+                        "CHALLENGE POSE",
+                        (w//2 - 170, 70),
+                        cv2.FONT_HERSHEY_DUPLEX,
+                        1.1,
+                        (0,255,255),
+                        3
+                    )
+
+                    cv2.putText(
+                        display_frame,
+                        current_challenge["title"],
+                        (w//2 - 100, 390),
+                        cv2.FONT_HERSHEY_DUPLEX,
+                        1.2,
+                        (255,255,255),
+                        3
+                    )
+
+                    cv2.putText(
+                        display_frame,
+                        current_challenge["desc"],
+                        (w//2 - 150, 440),
+                        cv2.FONT_HERSHEY_SIMPLEX,
+                        0.8,
+                        (220,220,220),
+                        2
+                    )
+
+                    cv2.putText(
+                        display_frame,
+                        "Get Ready!",
+                        (w//2 - 80, 520),
+                        cv2.FONT_HERSHEY_DUPLEX,
+                        0.9,
+                        (0,255,200),
+                        2
+                    )
+                    cv2.imshow(
+                        "Photo Booth",
+                        display_frame
+                    )
+
+                    if cv2.waitKey(1) & 0xFF == 27:
+                        return False
+                            
+            # countdown dimulai di sini
+            delay = self.timer_seconds
+
             # Countdown
             delay = self.timer_seconds
             start_time = time.monotonic()
@@ -305,6 +550,7 @@ class PhotoBoothEngine:
                 if self.cancel_event.is_set():
                     return False
                 ret, frame = cap.read()
+                print("ret =", ret)
                 if not ret or frame is None or frame.size == 0:
                     raise RuntimeError("Koneksi kamera terputus saat mengambil foto. Silakan coba lagi.")
                 frame = cv2.flip(frame, 1)
