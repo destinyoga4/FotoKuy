@@ -12,7 +12,8 @@ import time
 import zipfile
 import math
 
-# Membaca konfigurasi dari file .env
+# Membaca konfigurasi dari file .env di folder aplikasi (dan fallback cwd)
+load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
 load_dotenv()
 
 
@@ -220,16 +221,22 @@ class UploadManager:
     def show_qr_window(
         self, qr_path, url, timeout=40, reupload_callback=None, close_callback=None,
         download_label="Foto",
-        timeout_callback=None, wait=True,
+        timeout_callback=None, wait=True, parent=None,
     ):
         """Tampilkan QR dengan countdown visual, tombol Tutup & Upload Ulang."""
         with Image.open(qr_path) as source:
             qr_img_raw = source.resize((280, 280), Image.LANCZOS)
-        root = tk.Toplevel()
-        root.title(f"Scan untuk Download {download_label}")
-        root.configure(bg="#0f3460")
-        root.resizable(False, False)
-        root.grab_set()
+        is_embedded = parent is not None
+        if is_embedded:
+            root = tk.Frame(parent, bg="#0f3460")
+            root.place(x=0, y=0, relwidth=1, relheight=1)
+            root.lift()
+        else:
+            root = tk.Toplevel()
+            root.title(f"Scan untuk Download {download_label}")
+            root.configure(bg="#0f3460")
+            root.resizable(False, False)
+            root.grab_set()
 
         # ── Title ──────────────────────────────────────────────
         tk.Label(
@@ -385,9 +392,10 @@ class UploadManager:
             timer_id = root.after(1000, _tick)
 
         timer_id = root.after(1000, _tick)
-        root.protocol("WM_DELETE_WINDOW", close_window)
-        if wait:
-            root.wait_window()
+        if not is_embedded:
+            root.protocol("WM_DELETE_WINDOW", close_window)
+            if wait:
+                root.wait_window()
         return root
     def create_bundle(self, photo_path, gif_path):
         """Paket satu sesi saja agar satu link dapat mengunduh foto dan GIF."""

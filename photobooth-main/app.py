@@ -22,6 +22,7 @@ from ui.home import HomePage
 from ui.templateMenu import TemplatePage
 from ui.templatePreview import TemplatePreviewPage
 from ui.togetherRoom import TogetherRoomPage
+from ui.templateSetup import TemplateSetupPage
 
 
 # ── Theme ──────────────────────────────────────────────────────────
@@ -618,6 +619,7 @@ class App(ctk.CTk):
         self._app_mode = "solo"
         self._together_page = None
         self.timer_var = ctk.StringVar(value="6")
+        self.challenge_pose_var = ctk.BooleanVar(value=False)
         self.templates = []
         self._template_cards = []
 
@@ -730,6 +732,9 @@ class App(ctk.CTk):
 
     def back_to_template_preview(self):
         """Kembali dari layar persiapan foto ke preview template terpilih."""
+        if getattr(self, "_session_active", False):
+            self._session_cancel.set()
+            self._finish_session_ui()
         if self._closing:
             return
 
@@ -867,6 +872,7 @@ class App(ctk.CTk):
             on_back=self.show_home_page,
             on_select=self.show_template_preview_page,
             mode=self._app_mode,
+            on_create=self.show_template_setup_page,
         )
 
         self.current_page.pack(
@@ -874,6 +880,33 @@ class App(ctk.CTk):
             expand=True
         )
 
+    def show_template_setup_page(self):
+        self.clear_screen()
+
+        self.current_page = TemplateSetupPage(
+            self.page_container,
+            on_back=self.show_template_page,
+            on_continue=self.handle_template_setup
+        )
+
+        self.current_page.pack(
+            fill="both",
+            expand=True
+        )
+
+    def handle_template_setup(self, setup_data):
+        template_name = setup_data["name"]
+        width = setup_data["width"]
+        height = setup_data["height"]
+
+        messagebox.showinfo(
+            "Setup berhasil",
+            f"Template: {template_name}\n"
+            f"Resolusi: {width} × {height} px\n\n"
+            "Selanjutnya data ini akan dikirim "
+            "ke halaman editor template."
+        )
+    
     def show_template_preview_page(self, template_data):
         self.clear_screen()
 
@@ -1192,6 +1225,32 @@ class App(ctk.CTk):
         self.timer_entry.bind("<FocusOut>", self._normalize_timer_input)
         ctk.CTkLabel(timer_control, text="detik", width=48, font=("Segoe UI", 11, "bold"), text_color=FG_MUTED).pack(side="left", padx=(8, 0))
 
+        challenge_card = ctk.CTkFrame(
+            self.sidebar,
+            fg_color=BG_CARD,
+            corner_radius=CORNER_RADIUS,
+            border_width=1,
+            border_color=BORDER
+        )
+        challenge_card.pack(
+            padx=14,
+            pady=(0, 10),
+            fill="x"
+        )
+
+        ctk.CTkLabel(
+            challenge_card,
+            text="🎭 Challenge Pose",
+            font=("Segoe UI", 12, "bold"),
+            text_color=FG_TEXT
+        ).pack(anchor="w", padx=14, pady=(12,4))
+
+        ctk.CTkCheckBox(
+            challenge_card,
+            text="Aktifkan pose challenge acak",
+            variable=self.challenge_pose_var
+        ).pack(anchor="w", padx=14, pady=(0,12))
+        
         self.start_session_button = ctk.CTkButton(
             self.sidebar,
             text="▶  Mulai Sesi Foto",
@@ -1462,6 +1521,7 @@ class App(ctk.CTk):
             self._cam_index(),
             self.live_cam.current_filter,
             self._selected_timer_seconds(),
+            self.challenge_pose_var.get(),
         )
         self.after(
             450,
@@ -1489,13 +1549,14 @@ class App(ctk.CTk):
     def _selected_timer_seconds(self):
         return self._normalize_timer_input()
 
-    def _run_session(self, template_data, cam_index, filter_idx, timer_seconds):
+    def _run_session(self, template_data, cam_index, filter_idx, timer_seconds, challenge_mode=False):
         try:
             engine = PhotoBoothEngine(
                 template_data,
                 camera_index=cam_index,
                 cancel_event=self._session_cancel,
                 timer_seconds=timer_seconds,
+                challenge_mode=challenge_mode
             )
             engine.filter_idx = filter_idx
             success = engine.capture()
@@ -1713,6 +1774,7 @@ class App(ctk.CTk):
                         download_label="Foto + GIF — buka ZIP untuk mengambil keduanya" if include_gif else upload_type,
                         timeout_callback=self._finish_session,
                         wait=False,
+                        parent=self,
                     )
                 else:
                     self._set_status_safe("❌ Upload ke Supabase gagal", ACCENT)
