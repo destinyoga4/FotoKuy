@@ -188,13 +188,19 @@ def decode_jpeg_b64(data_b64: str) -> np.ndarray | None:
         return None
 
 
-def _recv_exact(sock: socket.socket, n: int) -> bytes | None:
-    """Baca tepat n byte dari socket; kembalikan None jika koneksi ditutup."""
+def _recv_exact(sock, n, idle_ok=False):
     chunks = bytearray()
+    deadline = time.monotonic() + 10.0
     while len(chunks) < n:
         try:
             part = sock.recv(n - len(chunks))
-        except (OSError, TimeoutError):
+        except socket.timeout:
+            if idle_ok and not chunks:
+                return b""            # idle biasa, bukan koneksi putus
+            if time.monotonic() < deadline:
+                continue
+            return None
+        except OSError:
             return None
         if not part:
             return None
@@ -219,6 +225,10 @@ class WebSocketConnection:
 
     def __init__(self, sock: socket.socket):
         self.sock = sock
+        try:
+            self.sock.settimeout(5.0)
+        except OSError:
+            pass
         try:
             self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         except OSError:
@@ -263,10 +273,12 @@ class WebSocketConnection:
         message_opcode = None
 
         while not self.closed:
-            first_two = _recv_exact(self.sock, 2)
+            first_two = _recv_exact(self.sock, 2, idle_ok=True)
             if first_two is None:
                 self.closed = True
                 return None
+            if first_two == b"":
+                continue
 
             b1, b2 = first_two[0], first_two[1]
             fin = bool(b1 & 0x80)
@@ -367,6 +379,7 @@ class TogetherRoom:
         self.guest_connected = False
         self.guest_name = "Teman"
         self.state = "waiting"  # waiting | ready | capturing | processing | result
+        self.capture_in_progress = False
 
         self._latest_guest_frame: np.ndarray | None = None
         self._latest_guest_ts: float = 0.0
@@ -443,7 +456,7 @@ class TogetherRoom:
             self._webrtc_negotiate_until = (time.monotonic() + max_seconds) if active else 0.0
 
     def _is_ws_preview_paused(self) -> bool:
-        if self.webrtc_connected:
+        if self.webrtc_connected and self.webrtc_media_ok:
             return True
         if self.webrtc_negotiating:
             if time.monotonic() < self._webrtc_negotiate_until:
@@ -532,6 +545,8 @@ class TogetherRoom:
 
             if frame is None or not connected or paused or ws is None or ws.closed:
                 continue
+            if self.capture_in_progress:
+                continue
 
             try:
                 half_w = self.frame_size[0] // 2
@@ -578,19 +593,31 @@ class TogetherRoom:
 
     def notify_countdown(self, take: int, total: int, seconds_left: int):
         self.state = "capturing"
-        self.send_to_guest({
-            "type": "countdown",
-            "take": take,
-            "total": total,
-            "seconds_left": seconds_left,
-        })
+        self.capture_in_progress = True
+
+        threading.Thread(
+            target=self.send_to_guest,
+            args=({
+                "type": "countdown",
+                "take": take,
+                "total": total,
+                "seconds_left": seconds_left,
+            },),
+            daemon=True,
+        ).start()
 
     def notify_capture_now(self, take: int, total: int):
-        self.send_to_guest({
+        message = {
             "type": "capture_now",
             "take": take,
             "total": total,
-        })
+        }
+
+        threading.Thread(
+            target=self.send_to_guest,
+            args=(message,),
+            daemon=True,
+        ).start()
 
     def notify_take_saved(self, take: int, total: int, merged_bgr: np.ndarray):
         try:
@@ -953,6 +980,8 @@ class _TogetherRequestHandler(BaseHTTPRequestHandler):
             )
         elif msg_type == "webrtc_ice":
             self.room.webrtc.handle_ice_candidate_async(data.get("candidate"))
+        elif msg_type == "webrtc_media_ok":
+            self.room.webrtc_media_ok = True
         elif msg_type == "webrtc_fallback":
             logging.info("[WebRTC] Guest beralih ke WebSocket fallback: %s", data.get("reason", ""))
             self.room.set_webrtc_negotiating(False)

@@ -1549,6 +1549,20 @@ class App(ctk.CTk):
     def _selected_timer_seconds(self):
         return self._normalize_timer_input()
 
+    def _display_session_frame(self, frame):
+        """Render frame sesi pada canvas utama. Dipanggil hanya dari thread UI."""
+        if self._closing or frame is None or not hasattr(self, "live_cam"):
+            return
+        try:
+            if not self.live_cam.winfo_exists():
+                return
+            rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+            image = Image.fromarray(rgb)
+            image = self.live_cam._resize_frame_to_fill(image)
+            self.live_cam._update_canvas(image)
+        except (tk.TclError, cv2.error):
+            logging.exception("Frame sesi gagal ditampilkan")
+
     def _run_session(self, template_data, cam_index, filter_idx, timer_seconds, challenge_mode=False):
         try:
             engine = PhotoBoothEngine(
@@ -1556,7 +1570,10 @@ class App(ctk.CTk):
                 camera_index=cam_index,
                 cancel_event=self._session_cancel,
                 timer_seconds=timer_seconds,
-                challenge_mode=challenge_mode
+                challenge_mode=challenge_mode,
+                frame_callback=lambda frame: self._run_on_ui(
+                    self._display_session_frame, frame
+                ),
             )
             engine.filter_idx = filter_idx
             success = engine.capture()
@@ -1906,7 +1923,7 @@ class App(ctk.CTk):
             retake_one_callback=do_retake_one,
             print_callback=do_print,
         )
-        preview.show(wait=False)
+        preview.show(wait=False, parent=self.capture_area)
 
     def _process_together_single_retake(
         self,

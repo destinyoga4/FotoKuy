@@ -53,12 +53,18 @@ class PreviewWindow:
         self._closed = False
         self._focus_widgets = []
 
-    def show(self, wait=True):
-        """Buka preview; wait=False menjaga antrean UI aplikasi tetap berjalan."""
-        self.root = tk.Toplevel()
-        self.root.title("Preview Hasil Foto")
-        self.root.configure(bg=BG)
-        self.root.transient(self.root.master)
+    def show(self, wait=True, parent=None):
+        """Tampilkan hasil sebagai frame di aplikasi atau Toplevel untuk kompatibilitas."""
+        self._embedded = parent is not None
+        if self._embedded:
+            self.root = tk.Frame(parent, bg=BG)
+            self.root.grid(row=0, column=0, sticky="nsew")
+            self.root.tkraise()
+        else:
+            self.root = tk.Toplevel()
+            self.root.title("Preview Hasil Foto")
+            self.root.configure(bg=BG)
+            self.root.transient(self.root.master)
         self.root.bind("<Destroy>", self._on_destroy, add="+")
         self.root.bind("<Escape>", lambda _event: self._on_save())
 
@@ -68,11 +74,12 @@ class PreviewWindow:
         margin = 32
         window_w = min(1120, max(600, screen_w - margin))
         window_h = min(820, max(500, screen_h - margin))
-        self.root.geometry(f"{window_w}x{window_h}+{max(0, (screen_w-window_w)//2)}+{max(0, (screen_h-window_h)//2)}")
-        self.root.minsize(min(600, screen_w - margin), min(500, screen_h - margin))
-        self.root.maxsize(screen_w - margin, screen_h - margin)
-        self.root.resizable(True, True)
-        self.root.grab_set()
+        if not self._embedded:
+            self.root.geometry(f"{window_w}x{window_h}+{max(0, (screen_w-window_w)//2)}+{max(0, (screen_h-window_h)//2)}")
+            self.root.minsize(min(600, screen_w - margin), min(500, screen_h - margin))
+            self.root.maxsize(screen_w - margin, screen_h - margin)
+            self.root.resizable(True, True)
+            self.root.grab_set()
 
         # Perbesar foto, tetapi tetap sisakan ruang untuk header, tombol, dan panel retake.
         available_h = max(300, screen_h - 270)
@@ -99,15 +106,6 @@ class PreviewWindow:
 
         header = tk.Frame(content, bg=BG)
         header.pack(fill="x", padx=24, pady=(16, 4))
-
-        back_button = tk.Button(
-            header, text="←  Kembali", command=self._on_save,
-            font=("Segoe UI", 10, "bold"), bg=SURFACE, fg=TEXT,
-            activebackground=SURFACE_HOVER, activeforeground=TEXT,
-            relief="flat", cursor="hand2", padx=16, pady=9, bd=0,
-        )
-        back_button.pack(side="left", anchor="n", padx=(0, 16))
-        self._focus_widgets.append(back_button)
 
         title_box = tk.Frame(header, bg=BG)
         title_box.pack(side="left", fill="x", expand=True)
@@ -193,7 +191,7 @@ class PreviewWindow:
         self._idle_timer = IdleTimer(self.root, 120, self._on_idle_timeout)
         if self._focus_widgets:
             self._focus_widgets[0].focus_set()
-        if wait:
+        if wait and not self._embedded:
             self.root.wait_window()
         return self.result
 

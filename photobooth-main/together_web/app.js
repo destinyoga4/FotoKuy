@@ -400,7 +400,7 @@
       const finalOffer = pc.localDescription || offer;
       if (ws && ws.readyState === WebSocket.OPEN && peerConnection === pc) {
         // Mulai batas tunggu SETELAH offer benar-benar dikirim (15 detik agar cukup untuk jaringan seluler + SSH)
-        scheduleWebRTCTimeout(15000, "NAT/CGNAT ketat");
+        scheduleWebRTCTimeout(6000, "NAT/CGNAT ketat");
         ws.send(JSON.stringify({
           type: "webrtc_offer",
           sdp: finalOffer.sdp,
@@ -590,7 +590,7 @@
 
       const halfW = frameSize[0] / 2;
       const halfH = frameSize[1];
-      const sendW = 240;
+      const sendW = 200;
       const sendH = Math.max(140, Math.round(sendW * (halfH / Math.max(1, halfW))));
 
       if (!drawCroppedToCanvas(previewCanvas, sendW, sendH)) return;
@@ -607,9 +607,9 @@
           ws.send(blob);
         },
         "image/jpeg",
-        0.50
+        0.42
       );
-    }, 95);
+    }, 160);
   }
 
   function renderHostViaImg(jpegBlob, onDone) {
@@ -681,21 +681,46 @@
   }
 
   function captureAndSendHD(takeNum) {
-    // Jeda preview sebentar agar foto HD segera terkirim tanpa antre
-    pausePreviewUntil = Date.now() + 900;
+    // Berhentikan sementara preview fallback agar foto tidak antre
+    pausePreviewUntil = Date.now() + 1500;
     triggerFlash();
     countdownOverlayEl.hidden = true;
 
-    const halfW = Math.max(320, Math.round(frameSize[0] / 2));
-    const halfH = Math.max(320, Math.round(frameSize[1]));
-    if (!drawCroppedToCanvas(captureCanvas, halfW, halfH)) {
+    // Jangan ambil snapshot terlalu besar pada perangkat guest.
+    // 640 px cukup untuk setengah frame template dan jauh lebih ringan.
+    const sourceHalfW = Math.max(1, Math.round(frameSize[0] / 2));
+    const sourceHalfH = Math.max(1, Math.round(frameSize[1]));
+    const captureW = Math.min(640, sourceHalfW);
+    const captureH = Math.max(
+      320,
+      Math.round(captureW * (sourceHalfH / sourceHalfW))
+    );
+
+    if (!drawCroppedToCanvas(captureCanvas, captureW, captureH)) {
+      showError("Frame kamera belum siap. Silakan coba kembali.");
       return;
     }
-    const dataUrl = captureCanvas.toDataURL("image/jpeg", 0.92);
-    const b64 = dataUrl.split(",")[1];
-    if (ws && ws.readyState === WebSocket.OPEN && b64) {
-      ws.send(JSON.stringify({ type: "guest_capture", take: takeNum, jpeg_b64: b64 }));
-    }
+
+    // toBlob asinkron sehingga video dan UI tidak membeku.
+    captureCanvas.toBlob(
+      (blob) => {
+        if (!blob) {
+          showError("Foto tidak berhasil diproses.");
+          return;
+        }
+
+        if (!ws || ws.readyState !== WebSocket.OPEN) {
+          showError("Koneksi ke Host terputus saat mengirim foto.");
+          return;
+        }
+
+        // Kirim JPEG biner langsung.
+        // Tidak perlu Base64 dan JSON.stringify untuk file besar.
+        ws.send(blob);
+      },
+      "image/jpeg",
+      0.82
+    );
   }
 
   function handleMessage(msg) {
@@ -718,7 +743,7 @@
       case "webrtc_answer":
         if (peerConnection && msg.sdp) {
           // Perpanjang batas tunggu 10 detik untuk menyelesaikan ICE + DTLS setelah Answer diterima
-          scheduleWebRTCTimeout(10000, "NAT/CGNAT ketat");
+          scheduleWebRTCTimeout(5000, "NAT/CGNAT ketat");
           peerConnection
             .setRemoteDescription({ type: msg.sdp_type || "answer", sdp: msg.sdp })
             .catch(() => {

@@ -106,7 +106,7 @@ class TunnelManager:
         self._stop_event = threading.Event()
         self._lock = threading.Lock()
 
-    def start_async(self, on_ready=None, on_error=None, timeout: float = 18.0):
+    def start_async(self, on_ready=None, on_error=None, timeout: float = 30.0):
         """Jalankan pembuatan tunnel di background thread."""
         self.stop()
         self._stop_event.clear()

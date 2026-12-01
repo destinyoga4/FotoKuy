@@ -422,6 +422,8 @@ class PhotoBoothEngine:
                 challenge_start = time.monotonic()
 
                 while time.monotonic() - challenge_start < 2:
+                    if self.cancel_event.is_set():
+                        return False
                     ret, frame = cap.read()
                     if not ret:
                         continue
@@ -568,14 +570,16 @@ class PhotoBoothEngine:
                 # Flash effect
                 flash = np.ones_like(frame) * 255
                 self._show_frame(flash)
-                time.sleep(0.08)
+                if self.cancel_event.wait(0.08):
+                    return False
 
                 # Beep capture
                 threading.Thread(target=lambda: _beep(1200, 80), daemon=True).start()
 
                 # Show captured frame briefly
                 self._show_frame(frame)
-                time.sleep(0.4)
+                if self.cancel_event.wait(0.4):
+                    return False
 
                 captured_motion.append(self._collect_motion_frames(pre_roll, frame))
 
