@@ -21,9 +21,9 @@ class UploadManager:
     MAX_RETRIES = 1
 
     def __init__(self):
-        self.supabase_url = os.getenv("SUPABASE_URL", "").rstrip("/")
-        self.supabase_key = os.getenv("SUPABASE_KEY", "")
-        self.supabase_bucket = os.getenv("SUPABASE_BUCKET", "")
+        self.supabase_url = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
+        self.supabase_key = os.getenv("SUPABASE_KEY", "").strip()
+        self.supabase_bucket = os.getenv("SUPABASE_BUCKET", "").strip()
 
         self._validate_config()
 
@@ -96,10 +96,14 @@ class UploadManager:
 
         headers = {
             "apikey": self.supabase_key,
-            "Authorization": f"Bearer {self.supabase_key}",
             "Content-Type": content_type,
             "x-upsert": "false",
         }
+        # Key format baru Supabase (sb_secret_ / sb_publishable_) bukan JWT,
+        # sehingga dikirim melalui header `apikey` saja; legacy JWT (eyJ...)
+        # tetap dikirim juga melalui `Authorization: Bearer`.
+        if not self.supabase_key.startswith(("sb_secret_", "sb_publishable_")):
+            headers["Authorization"] = f"Bearer {self.supabase_key}"
 
         for attempt in range(1, self.MAX_RETRIES + 1):
             try:
