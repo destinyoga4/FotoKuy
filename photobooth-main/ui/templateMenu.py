@@ -14,7 +14,8 @@ class TemplatePage(ctk.CTkFrame):
         parent,
         templates,
         on_back=None,
-        on_select=None
+        on_select=None,
+        mode="solo"
     ):
         super().__init__(
             parent,
@@ -24,6 +25,7 @@ class TemplatePage(ctk.CTkFrame):
         self.templates = templates
         self.on_back = on_back
         self.on_select = on_select
+        self.mode = mode
         self.template_images = []
 
         self.build_ui()
@@ -57,9 +59,14 @@ class TemplatePage(ctk.CTkFrame):
             pady=20
         )
 
+        title_text = (
+            "PILIH TEMPLATE  •  PLAY TOGETHER"
+            if self.mode == "together"
+            else "PILIH TEMPLATE"
+        )
         title = ctk.CTkLabel(
             header,
-            text="PILIH TEMPLATE",
+            text=title_text,
             font=("Segoe UI", 25, "bold"),
             text_color="#f4f7fb"
         )

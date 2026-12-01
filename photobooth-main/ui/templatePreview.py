@@ -9,7 +9,8 @@ class TemplatePreviewPage(ctk.CTkFrame):
         parent,
         template_data,
         on_back=None,
-        on_use=None
+        on_use=None,
+        mode="solo"
     ):
         super().__init__(
             parent,
@@ -19,9 +20,33 @@ class TemplatePreviewPage(ctk.CTkFrame):
         self.template_data = template_data
         self.on_back = on_back
         self.on_use = on_use
+        self.mode = mode
         self.preview_image = None
+        self._return_bind_id = None
 
         self.build_ui()
+        self._bind_enter_shortcut()
+
+    def _bind_enter_shortcut(self):
+        top = self.winfo_toplevel()
+        self._return_bind_id = top.bind("<Return>", self._handle_enter_key, add="+")
+        self.bind("<Destroy>", self._unbind_enter_shortcut, add="+")
+
+    def _handle_enter_key(self, _event=None):
+        if self.winfo_exists():
+            self.use_template()
+            return "break"
+        return None
+
+    def _unbind_enter_shortcut(self, event=None):
+        if event is not None and event.widget is not self:
+            return
+        if self._return_bind_id is not None:
+            try:
+                self.winfo_toplevel().unbind("<Return>", self._return_bind_id)
+            except Exception:
+                pass
+            self._return_bind_id = None
 
     def build_ui(self):
         self.build_header()
@@ -186,9 +211,23 @@ class TemplatePreviewPage(ctk.CTkFrame):
             pady=(40, 12)
         )
 
+        is_together = self.mode == "together"
+        detail_heading = "Detail Play Together" if is_together else "Detail sesi foto"
+        warning_text = (
+            f"Room online akan dibuat untuk {slot_count} kali foto bersama "
+            "(1 frame split kiri-kanan). Tekan Enter atau tombol di bawah untuk membuat room."
+            if is_together
+            else f"Kamera akan mengambil {slot_count} foto sesuai jumlah slot pada template."
+        )
+        button_text = (
+            "🌐  BUAT ROOM & GUNAKAN TEMPLATE"
+            if is_together
+            else "GUNAKAN TEMPLATE"
+        )
+
         ctk.CTkLabel(
             information_panel,
-            text="Detail sesi foto",
+            text=detail_heading,
             font=("Segoe UI", 14, "bold"),
             text_color="#34d3ad"
         ).pack(
@@ -202,6 +241,13 @@ class TemplatePreviewPage(ctk.CTkFrame):
             "Jumlah foto",
             f"{slot_count} kali"
         )
+
+        if is_together:
+            self.create_information_row(
+                information_panel,
+                "Mode kamera",
+                "Split 2 (Host & Guest)"
+            )
 
         self.create_information_row(
             information_panel,
@@ -217,10 +263,7 @@ class TemplatePreviewPage(ctk.CTkFrame):
 
         warning = ctk.CTkLabel(
             information_panel,
-            text=(
-                f"Kamera akan mengambil {slot_count} foto "
-                "sesuai jumlah slot pada template."
-            ),
+            text=warning_text,
             font=("Segoe UI", 13),
             text_color="#91a2bb",
             wraplength=340,
@@ -234,10 +277,10 @@ class TemplatePreviewPage(ctk.CTkFrame):
 
         use_button = ctk.CTkButton(
             information_panel,
-            text="GUNAKAN TEMPLATE",
+            text=button_text,
             height=54,
             corner_radius=12,
-            font=("Segoe UI", 17, "bold"),
+            font=("Segoe UI", 16 if is_together else 17, "bold"),
             fg_color="#f0627b",
             hover_color="#ff7f96",
             command=self.use_template

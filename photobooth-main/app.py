@@ -21,6 +21,7 @@ from idle_timer import IdleTimer
 from ui.home import HomePage
 from ui.templateMenu import TemplatePage
 from ui.templatePreview import TemplatePreviewPage
+from ui.togetherRoom import TogetherRoomPage
 
 
 # ── Theme ──────────────────────────────────────────────────────────
@@ -614,6 +615,8 @@ class App(ctk.CTk):
         self._selected_template = None
         self._selected_scale = 1
         self._upscale_window = None
+        self._app_mode = "solo"
+        self._together_page = None
         self.timer_var = ctk.StringVar(value="6")
         self.templates = []
         self._template_cards = []
@@ -643,6 +646,15 @@ class App(ctk.CTk):
     def _handle_escape(self, event=None):
         if self._session_active:
             self._cancel_current_session()
+            return
+
+        # Pada layar Play Together Room, ESC membatalkan capture atau kembali ke preview template.
+        together_page = getattr(self, "_together_page", None)
+        if together_page is not None and not getattr(together_page, "_destroyed", True):
+            if getattr(together_page, "_capturing", False):
+                together_page.cancel_capture()
+                return
+            together_page._handle_back()
             return
 
         # Pada layar persiapan foto, ESC berfungsi sebagai tombol Kembali.
@@ -679,6 +691,10 @@ class App(ctk.CTk):
     def start_selected_template(self, template_data):
         self._selected_template = template_data
 
+        if self._app_mode == "together":
+            self.show_together_room_page(template_data)
+            return
+
         # Hapus halaman preview.
         self.clear_screen()
 
@@ -697,12 +713,13 @@ class App(ctk.CTk):
             "Template"
         )
 
-        self.capture_status.configure(
-            text=(
-                f"{template_name}\n\n"
-                "Atur timer di panel kanan, lalu klik Mulai Sesi Foto."
+        if hasattr(self, "capture_status"):
+            self.capture_status.configure(
+                text=(
+                    f"{template_name}\n\n"
+                    "Atur timer di panel kanan, lalu klik Mulai Sesi Foto."
+                )
             )
-        )
 
         # Jangan mulai otomatis. Pengguna diberi waktu mengatur timer.
         if hasattr(self, "start_session_button"):
@@ -807,16 +824,31 @@ class App(ctk.CTk):
         )
 
     def clear_screen(self):
+        if self._together_page is not None:
+            try:
+                self._together_page.cleanup()
+            except Exception:
+                logging.exception("Gagal membersihkan Play Together room")
+            self._together_page = None
         if self.current_page is not None:
             self.current_page.destroy()
             self.current_page = None
+
+    def start_solo_mode(self):
+        self._app_mode = "solo"
+        self.show_template_page()
+
+    def start_together_mode(self):
+        self._app_mode = "together"
+        self.show_template_page()
 
     def show_home_page(self):
         self.clear_screen()
 
         self.current_page = HomePage(
             self.page_container,
-            on_solo=self.show_template_page
+            on_solo=self.start_solo_mode,
+            on_together=self.start_together_mode,
         )
 
         self.current_page.pack(
@@ -833,7 +865,8 @@ class App(ctk.CTk):
             self.page_container,
             templates=templates,
             on_back=self.show_home_page,
-            on_select=self.show_template_preview_page
+            on_select=self.show_template_preview_page,
+            mode=self._app_mode,
         )
 
         self.current_page.pack(
@@ -848,13 +881,91 @@ class App(ctk.CTk):
             self.page_container,
             template_data=template_data,
             on_back=self.show_template_page,
-            on_use=self.start_selected_template
+            on_use=self.start_selected_template,
+            mode=self._app_mode,
         )
 
         self.current_page.pack(
             fill="both",
             expand=True
         )
+
+    def show_together_room_page(self, template_data):
+        self.clear_screen()
+
+        if not hasattr(self, "page_container") or not self.page_container.winfo_exists():
+            self.page_container = ctk.CTkFrame(self, fg_color="transparent")
+            self.page_container.pack(fill="both", expand=True)
+
+        self._together_page = TogetherRoomPage(
+            self.page_container,
+            template_data=template_data,
+            on_back=lambda: self.show_template_preview_page(template_data),
+            on_session_complete=self._on_together_capture_complete,
+        )
+        self.current_page = self._together_page
+        self.current_page.pack(fill="both", expand=True)
+
+    def _set_status_safe(self, text: str, color: str | None = None):
+        if hasattr(self, "status_label"):
+            try:
+                if self.status_label.winfo_exists():
+                    if color is not None:
+                        self.status_label.configure(text=text, text_color=color)
+                    else:
+                        self.status_label.configure(text=text)
+            except tk.TclError:
+                pass
+        together_page = getattr(self, "_together_page", None)
+        if together_page is not None and not getattr(together_page, "_destroyed", True):
+            try:
+                if together_page.status_lbl.winfo_exists():
+                    if color is not None:
+                        together_page.status_lbl.configure(text=text, text_color=color)
+                    else:
+                        together_page.status_lbl.configure(text=text)
+            except tk.TclError:
+                pass
+
+    def _on_together_capture_complete(
+        self,
+        captured_photos,
+        motion_clips,
+        timer_seconds,
+        filter_idx,
+        camera_index,
+        together_page,
+    ):
+        try:
+            self._session_active = True
+            self._session_cancel.clear()
+            engine = PhotoBoothEngine(
+                together_page.template_data,
+                camera_index=camera_index,
+                cancel_event=self._session_cancel,
+                timer_seconds=timer_seconds,
+            )
+            engine.filter_idx = filter_idx
+            engine.is_together = True
+            engine.together_room = together_page.room
+            engine.together_page = together_page
+            engine.photos = list(captured_photos)
+            engine.motion_clips = list(motion_clips)
+            # Gunakan penuh bidang foto split-2 agar sisi Host & Guest tidak terpotong.
+            engine.photo_boxes = [
+                (0, 0, img.shape[1], img.shape[0]) for img in engine.photos
+            ]
+            engine.save_raw_photos(suffix="raw")
+            self._open_upscale_window(engine)
+        except Exception as exc:
+            logging.exception("Gagal melanjutkan sesi Play Together")
+            self._session_active = False
+            messagebox.showerror(
+                "Sesi Play Together Gagal",
+                f"Tidak dapat melanjutkan ke tahap template:\n{exc}",
+            )
+            if together_page is not None and not getattr(together_page, "_destroyed", True):
+                together_page.reset_room_for_retake()
 
     def _run_on_ui(self, callback, *args):
         if not self._closing:
@@ -1289,7 +1400,24 @@ class App(ctk.CTk):
 
     def _start_configured_session(self, event=None):
         """Mulai sesi hanya setelah pengguna selesai mengatur timer."""
-        if self._closing or self._session_active or self._selected_template is None:
+        if self._closing or self._session_active:
+            return
+
+        # Jika sedang di Play Together Room, Space memulai foto bersama.
+        together_page = getattr(self, "_together_page", None)
+        if together_page is not None and not getattr(together_page, "_destroyed", True):
+            focused = self.focus_get()
+            if event is not None and focused is getattr(together_page, "timer_entry", None):
+                return
+            together_page.start_together_capture()
+            return
+
+        if self._selected_template is None or not hasattr(self, "timer_entry"):
+            return
+        try:
+            if not self.timer_entry.winfo_exists():
+                return
+        except tk.TclError:
             return
 
         # Jangan mulai saat Space dipakai untuk mengetik di Entry.
@@ -1393,10 +1521,7 @@ class App(ctk.CTk):
             self._finish_session_ui()
             return
 
-        self.status_label.configure(
-            text="✨ Pilih skala AI Upscale (1x / 2x / 3x)...",
-            text_color=ORANGE,
-        )
+        self._set_status_safe("✨ Pilih skala AI Upscale (1x / 2x / 3x)...", ORANGE)
 
         def handle_upscale_confirm(upscaled_photos, scale):
             self._upscale_window = None
@@ -1404,15 +1529,28 @@ class App(ctk.CTk):
             engine.output_scale = scale
             engine.photos = upscaled_photos
             # Perbarui koordinat crop agar sesuai dengan dimensi baru setelah upscale
-            engine.photo_boxes = [
-                get_group_guide_box(img.shape[1], img.shape[0])
-                for img in upscaled_photos
-            ]
+            if getattr(engine, "is_together", False):
+                engine.photo_boxes = [
+                    (0, 0, img.shape[1], img.shape[0])
+                    for img in upscaled_photos
+                ]
+                together_room = getattr(engine, "together_room", None)
+                if together_room is not None:
+                    together_room.notify_processing(
+                        f"Host sedang menyusun template ({scale}x)..."
+                    )
+                together_room = getattr(engine, "together_room", None)
+                if together_room is not None:
+                    together_room.notify_processing(
+                        f"Host sedang menyusun template ({scale}x)..."
+                    )
+            else:
+                engine.photo_boxes = [
+                    get_group_guide_box(img.shape[1], img.shape[0])
+                    for img in upscaled_photos
+                ]
 
-            self.status_label.configure(
-                text=f"🎨 Memasukkan foto ({scale}x) ke template...",
-                text_color=ORANGE,
-            )
+            self._set_status_safe(f"🎨 Memasukkan foto ({scale}x) ke template...", ORANGE)
             threading.Thread(
                 target=self._process_after_upscale,
                 args=(engine, scale),
@@ -1421,7 +1559,10 @@ class App(ctk.CTk):
 
         def handle_upscale_cancel():
             self._upscale_window = None
-            self.status_label.configure(text="●  Sesi dibatalkan", text_color=FG_MUTED)
+            self._set_status_safe("●  Sesi dibatalkan", FG_MUTED)
+            together_page = getattr(engine, "together_page", None)
+            if together_page is not None and not getattr(together_page, "_destroyed", True):
+                together_page.reset_room_for_retake()
             self._finish_session_ui()
 
         self._upscale_window = UpscaleWindow(
@@ -1430,6 +1571,84 @@ class App(ctk.CTk):
             on_confirm=handle_upscale_confirm,
             on_cancel=handle_upscale_cancel,
         )
+
+    def _init_shared_upload_state(self, engine):
+        engine.shared_links = {"photo": None, "gif": None, "bundle": None}
+        engine._upload_lock = threading.Lock()
+        engine._kind_locks = {
+            "photo": threading.Lock(),
+            "gif": threading.Lock(),
+            "bundle": threading.Lock(),
+        }
+
+    def _upload_shared_asset(
+        self,
+        engine,
+        kind: str,
+        composite_path: str,
+        gif_path: str | None,
+        force_reupload: bool = False,
+    ) -> str | None:
+        """
+        Upload aset ke Supabase Storage dan simpan link publiknya di cache sesi.
+        Host dan Guest selalu memakai 1 link Supabase yang sama persis.
+        """
+        if not hasattr(engine, "shared_links"):
+            self._init_shared_upload_state(engine)
+
+        kind_lock = engine._kind_locks.get(kind) or engine._upload_lock
+        with kind_lock:
+            if not force_reupload:
+                existing = engine.shared_links.get(kind)
+                if existing:
+                    return existing
+
+            try:
+                if kind == "bundle":
+                    if not gif_path or not os.path.isfile(gif_path):
+                        return None
+                    upload_target = engine.upload_manager.create_bundle(composite_path, gif_path)
+                elif kind == "gif":
+                    if not gif_path or not os.path.isfile(gif_path):
+                        return None
+                    upload_target = gif_path
+                else:
+                    upload_target = composite_path
+
+                link = engine.upload_manager.upload_file(upload_target)
+            except Exception:
+                logging.exception("Gagal mengupload %s ke Supabase", kind)
+                link = None
+
+            together_room = getattr(engine, "together_room", None)
+            if link:
+                engine.shared_links[kind] = link
+                if together_room is not None:
+                    together_room.set_shared_download_link(kind, link)
+            elif together_room is not None:
+                together_room.set_shared_download_link(
+                    kind,
+                    None,
+                    error="Upload ke Supabase gagal. Periksa konfigurasi .env (SUPABASE_URL, SUPABASE_KEY, SUPABASE_BUCKET) dan koneksi internet.",
+                )
+            return link
+
+    def _auto_upload_together_result(self, engine, composite_path: str, gif_path: str | None):
+        """
+        Auto-upload hasil Play Together ke Supabase Storage di background agar
+        Host & Guest langsung mendapatkan link download Supabase yang sama.
+        """
+        together_room = getattr(engine, "together_room", None)
+        if together_room is None:
+            return
+
+        photo_link = self._upload_shared_asset(engine, "photo", composite_path, gif_path)
+        if not photo_link:
+            # Jika Supabase belum dikonfigurasi/gagal, berhenti tanpa spam percobaan
+            return
+        if gif_path and os.path.isfile(gif_path):
+            self._upload_shared_asset(engine, "gif", composite_path, gif_path)
+            self._upload_shared_asset(engine, "bundle", composite_path, gif_path)
 
     def _process_after_upscale(self, engine, scale=1):
         try:
@@ -1440,6 +1659,22 @@ class App(ctk.CTk):
                 self._finish_session()
                 return
             composite_path, gif_path = result
+            self._init_shared_upload_state(engine)
+
+            together_room = getattr(engine, "together_room", None)
+            if together_room is not None:
+                together_room.set_final_result(composite_path, gif_path, uploading=True)
+                together_room.on_guest_upload_request = lambda kind: threading.Thread(
+                    target=self._upload_shared_asset,
+                    args=(engine, kind, composite_path, gif_path, False),
+                    daemon=True,
+                ).start()
+                threading.Thread(
+                    target=self._auto_upload_together_result,
+                    args=(engine, composite_path, gif_path),
+                    daemon=True,
+                ).start()
+
             self._run_on_ui(self._show_preview, engine, composite_path, gif_path)
         except Exception as e:
             logging.exception("Gagal memproses template setelah upscale")
@@ -1451,24 +1686,24 @@ class App(ctk.CTk):
             self._finish_session()
 
     def _show_preview(self, engine, composite_path, gif_path):
-        def do_upload(upload_path=None, include_gif=False):
-            upload_path = upload_path or composite_path
-            upload_type = "foto + GIF (ZIP)" if include_gif else ("GIF" if upload_path == gif_path else "foto")
-            self.status_label.configure(
-                text=f"📤 Mengupload {upload_type}...", text_color=ORANGE
-            )
+        is_together = bool(getattr(engine, "is_together", False))
+        if not hasattr(engine, "shared_links"):
+            self._init_shared_upload_state(engine)
 
-            def on_upload_done(link):
-                self._run_on_ui(handle_upload_done, link)
+        def do_upload(upload_path=None, include_gif=False, force_reupload=False):
+            upload_path = upload_path or composite_path
+            kind = "bundle" if include_gif else ("gif" if upload_path == gif_path else "photo")
+            upload_type = "foto + GIF (ZIP)" if include_gif else ("GIF" if kind == "gif" else "foto")
+            self._set_status_safe(f"📤 Menyiapkan link Supabase ({upload_type})...", ORANGE)
 
             def handle_upload_done(link):
                 if link:
                     qr_path = engine.upload_manager.generate_qr(link)
-                    reupload = lambda: do_upload(upload_path, include_gif=include_gif)
+                    reupload = lambda: do_upload(upload_path, include_gif=include_gif, force_reupload=True)
                     return_to_result = lambda: self._show_preview(
                         engine, composite_path, gif_path
                     )
-                    self.status_label.configure(text="✅ Upload selesai!", text_color=GREEN)
+                    self._set_status_safe("✅ Link Supabase siap (sama untuk Host & Guest)!" if is_together else "✅ Upload selesai!", GREEN)
                     engine.upload_manager.show_qr_window(
                         qr_path,
                         link,
@@ -1480,14 +1715,38 @@ class App(ctk.CTk):
                         wait=False,
                     )
                 else:
-                    self.status_label.configure(text="❌ Upload gagal", text_color=ACCENT)
-                    self.after(0, messagebox.showerror, "Upload Gagal",
-                               "Tidak bisa upload.\nPastikan laptop terhubung internet.\n\nFoto disimpan lokal.")
+                    self._set_status_safe("❌ Upload ke Supabase gagal", ACCENT)
+                    self.after(
+                        0,
+                        messagebox.showerror,
+                        "Upload Supabase Gagal",
+                        "Tidak bisa upload ke Supabase Storage.\n"
+                        "Pastikan laptop terhubung internet dan file .env berisi "
+                        "SUPABASE_URL, SUPABASE_KEY, dan SUPABASE_BUCKET yang valid.\n\n"
+                        "Foto tetap tersimpan lokal.",
+                    )
                     self._finish_session()
 
-            engine.upload_async(upload_path, on_done=on_upload_done, gif_path=gif_path if include_gif else None)
+            def _upload_worker():
+                link = self._upload_shared_asset(
+                    engine,
+                    kind,
+                    composite_path,
+                    gif_path,
+                    force_reupload=force_reupload,
+                )
+                self._run_on_ui(handle_upload_done, link)
+
+            threading.Thread(target=_upload_worker, daemon=True).start()
 
         def do_retake():
+            if is_together:
+                self._session_active = False
+                together_page = getattr(engine, "together_page", None)
+                if together_page is not None and not getattr(together_page, "_destroyed", True):
+                    together_page.reset_room_for_retake()
+                return
+
             # Jalankan ulang sesi tanpa menutup app
             self._session_active = True
             self._session_cancel.clear()
@@ -1496,7 +1755,7 @@ class App(ctk.CTk):
                 self._finish_session_ui()
                 messagebox.showerror("Kamera Sibuk", "Tunggu sebentar lalu pilih template lagi.")
                 return
-            self.status_label.configure(text="🔄 Retake...", text_color=ORANGE)
+            self._set_status_safe("🔄 Retake...", ORANGE)
             retake_args = (
                 engine.config,
                 engine.camera_index,
@@ -1513,6 +1772,31 @@ class App(ctk.CTk):
             )
 
         def do_retake_one(photo_index):
+            if is_together:
+                together_page = getattr(engine, "together_page", None)
+                if together_page is None or getattr(together_page, "_destroyed", True):
+                    self._show_preview(engine, composite_path, gif_path)
+                    return
+
+                def on_single_retake_done(merged_bgr, motion_clip):
+                    if merged_bgr is None:
+                        self._run_on_ui(
+                            self._show_retake_preview,
+                            engine,
+                            composite_path,
+                            gif_path,
+                            "Hasil sebelumnya tetap tersedia",
+                        )
+                        return
+                    threading.Thread(
+                        target=self._process_together_single_retake,
+                        args=(engine, photo_index, merged_bgr, motion_clip, composite_path, gif_path),
+                        daemon=True,
+                    ).start()
+
+                together_page.retake_single_take(photo_index, on_done=on_single_retake_done)
+                return
+
             self._session_cancel.clear()
             self._session_active = True
             self._set_ui_enabled(False)
@@ -1520,7 +1804,7 @@ class App(ctk.CTk):
                 messagebox.showerror("Kamera Sibuk", "Tunggu sebentar lalu coba ulang foto lagi.")
                 self._run_on_ui(self._show_retake_preview, engine, composite_path, gif_path, "Kamera masih sibuk")
                 return
-            self.status_label.configure(text=f"🔄 Mengulang foto {photo_index + 1}...", text_color=ORANGE)
+            self._set_status_safe(f"🔄 Mengulang foto {photo_index + 1}...", ORANGE)
             self.after(
                 450,
                 lambda: threading.Thread(
@@ -1531,19 +1815,12 @@ class App(ctk.CTk):
             )
 
         def do_save():
-            self.status_label.configure(
-                text=f"💾 Tersimpan: {composite_path}", text_color=GREEN
-            )
+            self._set_status_safe(f"💾 Tersimpan: {composite_path}", GREEN)
             self._finish_session()
 
         def do_print(photo_path, parent_window):
             def on_print_status(text, color):
-                if hasattr(self, "status_label"):
-                    try:
-                        if self.status_label.winfo_exists():
-                            self.status_label.configure(text=text, text_color=color)
-                    except tk.TclError:
-                        pass
+                self._set_status_safe(text, color)
 
             def on_print_close():
                 if getattr(preview, "_idle_timer", None) is not None:
@@ -1568,6 +1845,71 @@ class App(ctk.CTk):
             print_callback=do_print,
         )
         preview.show(wait=False)
+
+    def _process_together_single_retake(
+        self,
+        engine,
+        photo_index: int,
+        merged_bgr,
+        motion_clip,
+        old_composite_path: str,
+        old_gif_path: str | None,
+    ):
+        try:
+            scale = getattr(self, "_selected_scale", 1)
+            engine.output_scale = scale
+            photo_img = merged_bgr
+            if scale > 1:
+                upscaler = AIUpscaler()
+                photo_img = upscaler.upscale_image(merged_bgr, scale)
+            engine.photos[photo_index] = photo_img
+            engine.photo_boxes[photo_index] = (0, 0, photo_img.shape[1], photo_img.shape[0])
+            if motion_clip and photo_index < len(engine.motion_clips):
+                engine.motion_clips[photo_index] = motion_clip
+            if scale > 1:
+                engine.save_raw_photos(suffix=f"upscale_{scale}x")
+
+            result = engine.process()
+            if not result:
+                raise RuntimeError("Hasil foto ulang tidak dapat diproses.")
+            new_composite, new_gif = result
+            self._init_shared_upload_state(engine)
+
+            together_room = getattr(engine, "together_room", None)
+            if together_room is not None:
+                together_room.set_final_result(new_composite, new_gif, uploading=True)
+                together_room.on_guest_upload_request = lambda kind: threading.Thread(
+                    target=self._upload_shared_asset,
+                    args=(engine, kind, new_composite, new_gif, False),
+                    daemon=True,
+                ).start()
+                threading.Thread(
+                    target=self._auto_upload_together_result,
+                    args=(engine, new_composite, new_gif),
+                    daemon=True,
+                ).start()
+
+            self._run_on_ui(
+                self._show_retake_preview,
+                engine,
+                new_composite,
+                new_gif,
+                f"✅ Foto {photo_index + 1} sudah diperbarui",
+            )
+        except Exception as exc:
+            logging.exception("Memproses retake 1 foto Play Together gagal")
+            self._run_on_ui(
+                messagebox.showerror,
+                "Retake Gagal",
+                f"Foto sebelumnya tetap tersedia.\n{exc}",
+            )
+            self._run_on_ui(
+                self._show_retake_preview,
+                engine,
+                old_composite_path,
+                old_gif_path,
+                "Hasil sebelumnya tetap tersedia",
+            )
 
     def _run_single_retake(self, engine, photo_index, composite_path, gif_path):
         try:
@@ -1613,7 +1955,7 @@ class App(ctk.CTk):
     def _show_retake_preview(self, engine, composite_path, gif_path, status):
         if self._closing:
             return
-        self.status_label.configure(text=status, text_color=GREEN)
+        self._set_status_safe(status, GREEN)
         self._show_preview(engine, composite_path, gif_path)
 
     def _finish_session(self):
@@ -1634,35 +1976,46 @@ class App(ctk.CTk):
         self._set_ui_enabled(True)
 
         if hasattr(self, "live_cam"):
-            self._start_live_cam()
+            try:
+                if self.live_cam.winfo_exists():
+                    self._start_live_cam()
+            except tk.TclError:
+                pass
 
         if hasattr(self, "status_label"):
-            if self.status_label.cget("text_color") == ORANGE:
-                self.status_label.configure(
-                    text="✅ Siap",
-                    text_color=GREEN
-                )
+            try:
+                if self.status_label.winfo_exists() and self.status_label.cget("text_color") == ORANGE:
+                    self.status_label.configure(
+                        text="✅ Siap",
+                        text_color=GREEN
+                    )
+            except tk.TclError:
+                pass
 
     def _set_ui_enabled(self, enabled: bool):
         state = "normal" if enabled else "disabled"
-        if hasattr(self, "camera_combo"):
-            self.camera_combo.configure(state="readonly" if enabled else "disabled")
-        if hasattr(self, "timer_entry"):
-            self.timer_entry.configure(state=state)
-        if hasattr(self, "start_session_button"):
-            self.start_session_button.configure(state="normal" if enabled else "disabled")
-        if hasattr(self, "cancel_session_button"):
-            self.cancel_session_button.configure(state="disabled" if enabled else "normal")
-        if hasattr(self, "back_button"):
+        for attr, target_state in (
+            ("camera_combo", "readonly" if enabled else "disabled"),
+            ("timer_entry", state),
+            ("start_session_button", "normal" if enabled else "disabled"),
+            ("cancel_session_button", "disabled" if enabled else "normal"),
+            ("back_button", "normal" if enabled else "disabled"),
+        ):
+            widget = getattr(self, attr, None)
+            if widget is not None:
+                try:
+                    if widget.winfo_exists():
+                        widget.configure(state=target_state)
+                except tk.TclError:
+                    pass
+        if hasattr(self, "scroll_frame"):
             try:
-                if self.back_button.winfo_exists():
-                    self.back_button.configure(state="normal" if enabled else "disabled")
+                if self.scroll_frame.winfo_exists():
+                    for widget in self.scroll_frame.winfo_children():
+                        if isinstance(widget, TemplateCard):
+                            widget.btn.configure(state=state)
             except tk.TclError:
                 pass
-        if hasattr(self, "scroll_frame"):
-            for widget in self.scroll_frame.winfo_children():
-                if isinstance(widget, TemplateCard):
-                    widget.btn.configure(state=state)
 
     def on_closing(self):
         if getattr(self, "_closing", False):
@@ -1670,6 +2023,13 @@ class App(ctk.CTk):
 
         self._closing = True
         self._session_cancel.set()
+
+        together_page = getattr(self, "_together_page", None)
+        if together_page is not None:
+            try:
+                together_page.cleanup()
+            except Exception:
+                pass
 
         if hasattr(self, "_idle_timer"):
             try:

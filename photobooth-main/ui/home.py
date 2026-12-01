@@ -3,11 +3,12 @@ import customtkinter as ctk
 
 class HomePage(ctk.CTkFrame):
 
-    def __init__(self, parent, on_solo=None):
+    def __init__(self, parent, on_solo=None, on_together=None):
 
         super().__init__(parent)
 
         self.on_solo = on_solo
+        self.on_together = on_together
 
         self.build_ui()
 
@@ -61,10 +62,13 @@ class HomePage(ctk.CTkFrame):
 
         mabar_btn = ctk.CTkButton(
             button_frame,
-            text="TOGETHER\n\nCOMING SOON",
+            text="PLAY TOGETHER\n\nFoto Bareng Online",
             width=250,
             height=180,
-            font=("Arial", 24)
+            font=("Arial", 22, "bold"),
+            fg_color="#f0627b",
+            hover_color="#ff7f96",
+            command=self.handle_together
         )
 
         mabar_btn.pack(
@@ -76,3 +80,8 @@ class HomePage(ctk.CTkFrame):
 
         if self.on_solo:
             self.on_solo()
+
+    def handle_together(self):
+
+        if self.on_together:
+            self.on_together()

@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <title>Fotoskuy Play Together</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="eyebrow">FOTOSKUY • PLAY TOGETHER</span>
+        <h1>Room <span id="roomCode">------</span></h1>
+      </div>
+      <div class="status-pills">
+        <span id="connBadge" class="pill pill-waiting" role="status" aria-live="polite">Menghubungkan...</span>
+        <span id="transportBadge" class="pill pill-neutral" hidden>WebSocket</span>
+        <span id="takeBadge" class="pill pill-neutral">Take 0 / -</span>
+      </div>
+    </header>
+
+    <main class="workspace-container">
+      <div class="workspace">
+        <!-- Area Utama: 1 Frame Split-2 Live Camera (terpisah dari panel template) -->
+        <section class="stage-card" aria-labelledby="stageHeading">
+          <div class="card-head">
+            <h2 id="stageHeading">Live Split Frame (Kamu &amp; Host)</h2>
+            <p id="stageSubtext" class="muted">Kiri: Host • Kanan: Kamera Kamu</p>
+          </div>
+
+          <div id="splitStage" class="split-stage">
+            <!-- Sisi Kiri: Host -->
+            <div class="half half-host">
+              <video id="hostVideo" class="host-img" autoplay playsinline webkit-playsinline muted hidden></video>
+              <canvas id="hostCanvas" class="host-img" role="img" aria-label="Tampilan live kamera Host" hidden></canvas>
+              <img id="hostImg" class="host-img" alt="Tampilan live kamera Host" hidden>
+              <div id="hostPlaceholder" class="half-placeholder">
+                <span class="placeholder-dot" aria-hidden="true"></span>
+                <strong>HOST</strong>
+                <p>Menunggu kamera Host...</p>
+              </div>
+              <span class="side-tag side-tag-left">HOST</span>
+            </div>
+
+            <div class="split-divider" aria-hidden="true"></div>
+
+            <!-- Sisi Kanan: Guest -->
+            <div class="half half-guest">
+              <video id="guestVideo" class="guest-video is-mirrored" autoplay playsinline webkit-playsinline muted></video>
+              <div id="guestPlaceholder" class="half-placeholder">
+                <span class="placeholder-dot" aria-hidden="true"></span>
+                <strong>KAMERA KAMU</strong>
+                <p id="camMsg">Izinkan akses kamera untuk mulai foto bersama.</p>
+              </div>
+              <span class="side-tag side-tag-right">KAMU</span>
+            </div>
+
+            <!-- Countdown & Flash Overlay -->
+            <div id="countdownOverlay" class="countdown-overlay" hidden>
+              <span id="countdownTake" class="countdown-take">TAKE 1 / 4</span>
+              <span id="countdownNumber" class="countdown-number">3</span>
+            </div>
+            <div id="flashOverlay" class="flash-overlay" aria-hidden="true"></div>
+
+            <!-- Processing Overlay -->
+            <div id="processingOverlay" class="processing-overlay" hidden>
+              <div class="spinner" aria-hidden="true"></div>
+              <p id="processingText">Host sedang memproses template...</p>
+            </div>
+          </div>
+
+          <!-- Kontrol Kamera Guest -->
+          <div class="toolbar" role="group" aria-label="Kontrol kamera">
+            <button id="btnStartCam" type="button" class="btn btn-primary">Aktifkan Kamera</button>
+            <button id="btnFlipCam" type="button" class="btn btn-surface">Ganti Kamera</button>
+            <button id="btnMirror" type="button" class="btn btn-surface" aria-pressed="true">Mirror: Aktif</button>
+          </div>
+
+          <div id="errorBanner" class="error-banner" role="alert" hidden></div>
+        </section>
+
+        <!-- Panel Samping: Template & Progress (terpisah dari frame kamera) -->
+        <aside class="side-panel" aria-label="Informasi template dan hasil">
+          <div class="info-card">
+            <span class="eyebrow eyebrow-green">TEMPLATE TERPILIH</span>
+            <h2 id="templateName">Memuat template...</h2>
+            <p id="templateMeta" class="muted">Jumlah jepretan mengikuti template yang dipilih Host.</p>
+
+            <div class="template-preview-box">
+              <img id="templateImg" alt="Preview template yang dipilih Host" hidden>
+              <span id="templateFallback" class="muted">Memuat preview template...</span>
+            </div>
+
+            <div class="progress-block">
+              <div class="progress-label">
+                <span>Progres Jepretan</span>
+                <strong id="progressText">0 / -</strong>
+              </div>
+              <div id="takeDots" class="take-dots" aria-label="Indikator jumlah take"></div>
+            </div>
+
+            <div id="takeGallery" class="take-gallery" hidden>
+              <h3>Hasil Sementara</h3>
+              <div id="takeThumbs" class="take-thumbs"></div>
+            </div>
+          </div>
+
+          <!-- Kartu Hasil Akhir (disamakan dengan menu download mode Solo via Supabase Storage) -->
+          <div id="resultCard" class="info-card result-card" hidden>
+            <span class="eyebrow eyebrow-green">YOUR MOMENT • SUPABASE STORAGE</span>
+            <h2>Hasil Foto Bersama</h2>
+            <p id="resultSubtext" class="muted">Mengupload ke Supabase agar Host &amp; Guest mendapat link yang sama...</p>
+
+            <div class="result-previews">
+              <figure class="result-figure">
+                <figcaption>FINAL PHOTO</figcaption>
+                <img id="resultImg" class="result-img" alt="Hasil foto bersama dalam template">
+              </figure>
+              <figure id="resultGifBox" class="result-figure" hidden>
+                <figcaption>ANIMATED FRAME</figcaption>
+                <img id="resultGifImg" class="result-img" alt="Animasi GIF hasil foto bersama">
+              </figure>
+            </div>
+
+            <div id="supabaseLinkBox" class="shared-link-box" hidden>
+              <label for="sharedLinkInput" class="shared-link-label">Link Download Bersama (Supabase — sama dengan Host)</label>
+              <div class="shared-link-row">
+                <input id="sharedLinkInput" class="shared-link-input" type="text" readonly>
+                <button id="btnCopySharedLink" type="button" class="btn btn-surface">Salin</button>
+              </div>
+            </div>
+
+            <div id="uploadErrorBox" class="error-banner" role="alert" hidden></div>
+
+            <div class="result-actions">
+              <a id="btnDownloadBundle" class="btn btn-green btn-full" href="#" target="_blank" rel="noopener noreferrer" hidden>📦 Download Foto + GIF (ZIP)</a>
+              <a id="btnDownloadPhoto" class="btn btn-surface" href="#" target="_blank" rel="noopener noreferrer">📸 Download Foto</a>
+              <a id="btnDownloadGif" class="btn btn-surface" href="#" target="_blank" rel="noopener noreferrer" hidden>🎞 Download GIF</a>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </main>
+  </div>
+
+  <!-- Offscreen canvases untuk streaming preview dan snapshot HD -->
+  <canvas id="previewCanvas" hidden></canvas>
+  <canvas id="captureCanvas" hidden></canvas>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

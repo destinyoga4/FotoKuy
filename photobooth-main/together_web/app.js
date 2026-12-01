@@ -1,0 +1,925 @@
+(() => {
+  const pathParts = window.location.pathname.split("/").filter(Boolean);
+  const roomId = (pathParts[1] || "").toUpperCase();
+
+  const roomCodeEl = document.getElementById("roomCode");
+  const connBadgeEl = document.getElementById("connBadge");
+  const transportBadgeEl = document.getElementById("transportBadge");
+  const takeBadgeEl = document.getElementById("takeBadge");
+  const splitStageEl = document.getElementById("splitStage");
+  const hostVideoEl = document.getElementById("hostVideo");
+  const hostCanvasEl = document.getElementById("hostCanvas");
+  const hostCanvasCtx = hostCanvasEl ? hostCanvasEl.getContext("2d") : null;
+  const hostImgEl = document.getElementById("hostImg");
+  const hostPlaceholderEl = document.getElementById("hostPlaceholder");
+  const guestVideoEl = document.getElementById("guestVideo");
+  const guestPlaceholderEl = document.getElementById("guestPlaceholder");
+  const camMsgEl = document.getElementById("camMsg");
+  const countdownOverlayEl = document.getElementById("countdownOverlay");
+  const countdownTakeEl = document.getElementById("countdownTake");
+  const countdownNumberEl = document.getElementById("countdownNumber");
+  const flashOverlayEl = document.getElementById("flashOverlay");
+  const processingOverlayEl = document.getElementById("processingOverlay");
+  const processingTextEl = document.getElementById("processingText");
+  const errorBannerEl = document.getElementById("errorBanner");
+
+  const templateNameEl = document.getElementById("templateName");
+  const templateMetaEl = document.getElementById("templateMeta");
+  const templateImgEl = document.getElementById("templateImg");
+  const templateFallbackEl = document.getElementById("templateFallback");
+  const progressTextEl = document.getElementById("progressText");
+  const takeDotsEl = document.getElementById("takeDots");
+  const takeGalleryEl = document.getElementById("takeGallery");
+  const takeThumbsEl = document.getElementById("takeThumbs");
+
+  const resultCardEl = document.getElementById("resultCard");
+  const resultSubtextEl = document.getElementById("resultSubtext");
+  const resultImgEl = document.getElementById("resultImg");
+  const resultGifBoxEl = document.getElementById("resultGifBox");
+  const resultGifImgEl = document.getElementById("resultGifImg");
+  const supabaseLinkBoxEl = document.getElementById("supabaseLinkBox");
+  const sharedLinkInputEl = document.getElementById("sharedLinkInput");
+  const btnCopySharedLink = document.getElementById("btnCopySharedLink");
+  const uploadErrorBoxEl = document.getElementById("uploadErrorBox");
+  const btnDownloadBundle = document.getElementById("btnDownloadBundle");
+  const btnDownloadPhoto = document.getElementById("btnDownloadPhoto");
+  const btnDownloadGif = document.getElementById("btnDownloadGif");
+
+  const btnStartCam = document.getElementById("btnStartCam");
+  const btnFlipCam = document.getElementById("btnFlipCam");
+  const btnMirror = document.getElementById("btnMirror");
+
+  const previewCanvas = document.getElementById("previewCanvas");
+  const captureCanvas = document.getElementById("captureCanvas");
+
+  let ws = null;
+  let mediaStream = null;
+  let facingMode = "user";
+  let mirrored = true;
+  let totalTakes = 0;
+  let completedTakes = 0;
+  let activeTake = 0;
+  let frameSize = [1280, 800];
+  let previewTimer = null;
+  let reconnectTimer = null;
+  let roomClosed = false;
+  let hasGifResult = false;
+  let localPhotoFallbackUrl = "";
+  let localGifFallbackUrl = "";
+  let sharedDownloadLinks = { photo: null, gif: null, bundle: null };
+
+  function updateSharedDownloadUI(links, uploading = false, errorMsg = "") {
+    if (links && typeof links === "object") {
+      sharedDownloadLinks = {
+        photo: links.photo || sharedDownloadLinks.photo,
+        gif: links.gif || sharedDownloadLinks.gif,
+        bundle: links.bundle || sharedDownloadLinks.bundle,
+      };
+    }
+
+    const photoUrl = sharedDownloadLinks.photo;
+    const gifUrl = sharedDownloadLinks.gif;
+    const bundleUrl = sharedDownloadLinks.bundle;
+
+    if (errorMsg && !photoUrl && !bundleUrl) {
+      uploadErrorBoxEl.textContent = errorMsg;
+      uploadErrorBoxEl.hidden = false;
+      resultSubtextEl.textContent = "Upload Supabase gagal — memakai link sementara dari room.";
+    } else if (photoUrl || bundleUrl) {
+      uploadErrorBoxEl.hidden = true;
+      resultSubtextEl.textContent = "✓ Tersimpan di Supabase Storage — Host & Guest mendapat link download yang sama!";
+    } else if (uploading) {
+      uploadErrorBoxEl.hidden = true;
+      resultSubtextEl.textContent = "⏳ Mengupload hasil ke Supabase Storage agar link sama dengan Host...";
+    }
+
+    const displayLink = bundleUrl || photoUrl || gifUrl || "";
+    if (displayLink) {
+      sharedLinkInputEl.value = displayLink;
+      supabaseLinkBoxEl.hidden = false;
+    } else {
+      supabaseLinkBoxEl.hidden = true;
+    }
+
+    // Tombol Download Foto (prioritas link Supabase bersama, fallback lokal jika Supabase error)
+    if (photoUrl) {
+      btnDownloadPhoto.href = photoUrl;
+      btnDownloadPhoto.removeAttribute("download");
+      btnDownloadPhoto.classList.remove("is-disabled");
+      btnDownloadPhoto.textContent = "📸 Download Foto";
+    } else if (errorMsg && localPhotoFallbackUrl) {
+      btnDownloadPhoto.href = `${localPhotoFallbackUrl}&download=1`;
+      btnDownloadPhoto.setAttribute("download", "");
+      btnDownloadPhoto.classList.remove("is-disabled");
+      btnDownloadPhoto.textContent = "📸 Download Foto (Lokal)";
+    } else {
+      btnDownloadPhoto.href = "#";
+      btnDownloadPhoto.classList.add("is-disabled");
+      btnDownloadPhoto.textContent = "⏳ Menyiapkan Foto...";
+    }
+
+    // Tombol Download GIF
+    if (hasGifResult) {
+      btnDownloadGif.hidden = false;
+      if (gifUrl) {
+        btnDownloadGif.href = gifUrl;
+        btnDownloadGif.removeAttribute("download");
+        btnDownloadGif.classList.remove("is-disabled");
+        btnDownloadGif.textContent = "🎞 Download GIF";
+      } else if (errorMsg && localGifFallbackUrl) {
+        btnDownloadGif.href = `${localGifFallbackUrl}&download=1`;
+        btnDownloadGif.setAttribute("download", "");
+        btnDownloadGif.classList.remove("is-disabled");
+        btnDownloadGif.textContent = "🎞 Download GIF (Lokal)";
+      } else {
+        btnDownloadGif.href = "#";
+        btnDownloadGif.classList.add("is-disabled");
+        btnDownloadGif.textContent = "⏳ Menyiapkan GIF...";
+      }
+
+      // Tombol Bundle ZIP (sama dengan tombol utama di mode Solo)
+      btnDownloadBundle.hidden = false;
+      if (bundleUrl) {
+        btnDownloadBundle.href = bundleUrl;
+        btnDownloadBundle.removeAttribute("download");
+        btnDownloadBundle.classList.remove("is-disabled");
+        btnDownloadBundle.textContent = "📦 Download Foto + GIF (ZIP)";
+      } else if (errorMsg) {
+        btnDownloadBundle.hidden = true;
+      } else {
+        btnDownloadBundle.href = "#";
+        btnDownloadBundle.classList.add("is-disabled");
+        btnDownloadBundle.textContent = "⏳ Menyiapkan ZIP Foto + GIF...";
+      }
+    } else {
+      btnDownloadGif.hidden = true;
+      btnDownloadBundle.hidden = true;
+    }
+  }
+
+  if (btnCopySharedLink) {
+    btnCopySharedLink.addEventListener("click", () => {
+      const val = sharedLinkInputEl.value;
+      if (!val) return;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(val).then(() => {
+          btnCopySharedLink.textContent = "✓ Tersalin";
+          setTimeout(() => {
+            btnCopySharedLink.textContent = "Salin";
+          }, 1500);
+        }).catch(() => {});
+      } else {
+        sharedLinkInputEl.select();
+        document.execCommand("copy");
+      }
+    });
+  }
+  let sendingPreview = false;
+  let sendingPreviewSince = 0;
+  let decodingHost = false;
+  let pendingHostBlob = null;
+  let pausePreviewUntil = 0;
+
+  // State WebRTC P2P (dengan auto-fallback ke WebSocket biner)
+  let webrtcEnabled = false;
+  let webrtcConnected = false;
+  let webrtcConnecting = false;
+  let webrtcTimeoutId = null;
+  let iceServers = [{ urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"] }];
+  let peerConnection = null;
+  let videoSender = null;
+
+  roomCodeEl.textContent = roomId || "------";
+  document.title = roomId ? `Room ${roomId} | Fotoskuy Play Together` : "Fotoskuy Play Together";
+
+  function setStatus(text, tone = "waiting") {
+    connBadgeEl.textContent = text;
+    connBadgeEl.className = `pill pill-${tone}`;
+  }
+
+  function setTransportBadge(mode, detail = "") {
+    if (!transportBadgeEl) return;
+    transportBadgeEl.hidden = false;
+    if (mode === "webrtc") {
+      transportBadgeEl.textContent = "WebRTC 30fps";
+      transportBadgeEl.className = "pill pill-ready";
+    } else if (mode === "connecting") {
+      transportBadgeEl.textContent = "Menyambung WebRTC...";
+      transportBadgeEl.className = "pill pill-waiting";
+    } else {
+      transportBadgeEl.textContent = detail ? `WebSocket Aktif (${detail})` : "WebSocket Aktif";
+      transportBadgeEl.className = "pill pill-info";
+    }
+  }
+
+  function waitForIceGathering(pc, maxWaitMs = 1500) {
+    if (pc.iceGatheringState === "complete") {
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+      let settled = false;
+      let srflxTimer = null;
+
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(hardTimer);
+        if (srflxTimer) clearTimeout(srflxTimer);
+        pc.removeEventListener("icegatheringstatechange", onState);
+        pc.removeEventListener("icecandidate", onCand);
+        resolve();
+      };
+
+      const onState = () => {
+        if (pc.iceGatheringState === "complete") {
+          done();
+        }
+      };
+
+      const onCand = (ev) => {
+        if (!ev.candidate) {
+          done();
+          return;
+        }
+        // Begitu IP publik STUN (srflx) didapat, beri 150ms lalu kirim offer segera
+        if (ev.candidate.candidate && ev.candidate.candidate.includes(" typ srflx ") && !srflxTimer) {
+          srflxTimer = setTimeout(done, 150);
+        }
+      };
+
+      const hardTimer = setTimeout(done, maxWaitMs);
+      pc.addEventListener("icegatheringstatechange", onState);
+      pc.addEventListener("icecandidate", onCand);
+    });
+  }
+
+  function closeWebRTC() {
+    webrtcConnected = false;
+    webrtcConnecting = false;
+    if (webrtcTimeoutId) {
+      clearTimeout(webrtcTimeoutId);
+      webrtcTimeoutId = null;
+    }
+    videoSender = null;
+    if (peerConnection) {
+      try {
+        peerConnection.ontrack = null;
+        peerConnection.onicecandidate = null;
+        peerConnection.onconnectionstatechange = null;
+        peerConnection.oniceconnectionstatechange = null;
+        peerConnection.close();
+      } catch (_err) {
+        // Abaikan error saat menutup peer
+      }
+      peerConnection = null;
+    }
+    if (hostVideoEl) {
+      hostVideoEl.srcObject = null;
+      hostVideoEl.hidden = true;
+    }
+  }
+
+  function fallbackToWebSocket(reason) {
+    closeWebRTC();
+    setTransportBadge("websocket", reason || "Fallback");
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: "webrtc_fallback", reason: reason || "timeout" }));
+    }
+  }
+
+  function scheduleWebRTCTimeout(ms = 14000, reason = "NAT/CGNAT ketat") {
+    if (webrtcTimeoutId) {
+      clearTimeout(webrtcTimeoutId);
+    }
+    webrtcTimeoutId = setTimeout(() => {
+      if (!webrtcConnected && webrtcConnecting) {
+        fallbackToWebSocket(reason);
+      }
+    }, ms);
+  }
+
+  async function startWebRTC() {
+    if (!webrtcEnabled || !mediaStream || !ws || ws.readyState !== WebSocket.OPEN) {
+      return;
+    }
+    if (typeof RTCPeerConnection === "undefined") {
+      setTransportBadge("websocket");
+      return;
+    }
+
+    const videoTrack = mediaStream.getVideoTracks()[0];
+    if (!videoTrack) return;
+
+    // Jika WebRTC sudah hidup dan user hanya ganti kamera, cukup ganti track tanpa putus koneksi
+    if (peerConnection && videoSender && peerConnection.connectionState !== "failed" && peerConnection.connectionState !== "closed") {
+      try {
+        await videoSender.replaceTrack(videoTrack);
+        ws.send(JSON.stringify({ type: "guest_mirror", mirrored }));
+        return;
+      } catch (_err) {
+        // Jika gagal replaceTrack, negosiasi ulang peer baru
+      }
+    }
+
+    closeWebRTC();
+    webrtcConnecting = true;
+    setTransportBadge("connecting");
+
+    try {
+      const pc = new RTCPeerConnection({ iceServers });
+      peerConnection = pc;
+
+      videoSender = pc.addTrack(videoTrack, mediaStream);
+
+      pc.ontrack = (event) => {
+        if (peerConnection !== pc || !hostVideoEl) return;
+        const stream = (event.streams && event.streams[0]) || new MediaStream([event.track]);
+        hostVideoEl.muted = true;
+        hostVideoEl.playsInline = true;
+        hostVideoEl.setAttribute("webkit-playsinline", "true");
+        hostVideoEl.srcObject = stream;
+        // Tampilkan elemen video SEBELUM memanggil play() agar tidak ditolak kebijakan visibilitas mobile
+        hostVideoEl.hidden = false;
+        if (hostCanvasEl) hostCanvasEl.hidden = true;
+        hostImgEl.hidden = true;
+        hostPlaceholderEl.hidden = true;
+
+        const tryPlayHost = () => {
+          hostVideoEl.play().catch(() => {});
+        };
+        hostVideoEl.onloadedmetadata = tryPlayHost;
+        event.track.onunmute = tryPlayHost;
+        tryPlayHost();
+      };
+
+      pc.onicecandidate = (event) => {
+        if (peerConnection !== pc) return;
+        if (event.candidate && ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({
+            type: "webrtc_ice",
+            candidate: event.candidate.toJSON(),
+          }));
+        }
+      };
+
+      const markConnected = () => {
+        webrtcConnected = true;
+        webrtcConnecting = false;
+        if (webrtcTimeoutId) {
+          clearTimeout(webrtcTimeoutId);
+          webrtcTimeoutId = null;
+        }
+        setTransportBadge("webrtc");
+      };
+
+      pc.onconnectionstatechange = () => {
+        if (peerConnection !== pc) return;
+        const state = pc.connectionState;
+        if (state === "connected") {
+          markConnected();
+        } else if (state === "failed" || state === "disconnected" || state === "closed") {
+          fallbackToWebSocket("NAT/Firewall");
+        }
+      };
+
+      pc.oniceconnectionstatechange = () => {
+        if (peerConnection !== pc) return;
+        const iceState = pc.iceConnectionState;
+        if (iceState === "connected" || iceState === "completed") {
+          markConnected();
+        } else if (iceState === "failed") {
+          fallbackToWebSocket("ICE gagal");
+        }
+      };
+
+      ws.send(JSON.stringify({ type: "guest_mirror", mirrored }));
+      const offer = await pc.createOffer({ offerToReceiveVideo: true, offerToReceiveAudio: false });
+      await pc.setLocalDescription(offer);
+      await waitForIceGathering(pc, 1500);
+
+      const finalOffer = pc.localDescription || offer;
+      if (ws && ws.readyState === WebSocket.OPEN && peerConnection === pc) {
+        // Mulai batas tunggu SETELAH offer benar-benar dikirim (15 detik agar cukup untuk jaringan seluler + SSH)
+        scheduleWebRTCTimeout(15000, "NAT/CGNAT ketat");
+        ws.send(JSON.stringify({
+          type: "webrtc_offer",
+          sdp: finalOffer.sdp,
+          sdp_type: finalOffer.type,
+        }));
+      }
+    } catch (_err) {
+      fallbackToWebSocket("Error negosiasi");
+    }
+  }
+
+  function showError(message) {
+    if (!message) {
+      errorBannerEl.hidden = true;
+      errorBannerEl.textContent = "";
+      return;
+    }
+    errorBannerEl.textContent = message;
+    errorBannerEl.hidden = false;
+  }
+
+  function renderTakeDots() {
+    takeDotsEl.replaceChildren();
+    if (!totalTakes) return;
+    for (let i = 1; i <= totalTakes; i += 1) {
+      const dot = document.createElement("span");
+      dot.className = "take-dot";
+      dot.textContent = String(i);
+      if (i <= completedTakes) {
+        dot.classList.add("is-done");
+      } else if (i === activeTake) {
+        dot.classList.add("is-active");
+      }
+      takeDotsEl.appendChild(dot);
+    }
+    progressTextEl.textContent = `${completedTakes} / ${totalTakes}`;
+    takeBadgeEl.textContent = `Take ${Math.min(completedTakes, totalTakes)} / ${totalTakes}`;
+  }
+
+  function applyRoomInfo(info) {
+    totalTakes = Number(info.photo_count) || 1;
+    if (Array.isArray(info.frame_size) && info.frame_size.length === 2) {
+      frameSize = [Number(info.frame_size[0]) || 1280, Number(info.frame_size[1]) || 800];
+    }
+    const ratio = Number(info.slot_ratio) || (frameSize[0] / frameSize[1]);
+    splitStageEl.style.setProperty("--slot-ratio", String(ratio));
+
+    templateNameEl.textContent = info.template_name || "Template";
+    templateMetaEl.textContent = `Total ${totalTakes} kali jepretan • 1 frame split kiri (Host) & kanan (Kamu)`;
+    renderTakeDots();
+
+    const tplUrl = `/api/room/${roomId}/template-preview`;
+    templateImgEl.onload = () => {
+      templateImgEl.hidden = false;
+      templateFallbackEl.hidden = true;
+    };
+    templateImgEl.onerror = () => {
+      templateFallbackEl.textContent = "Preview template tidak tersedia.";
+    };
+    templateImgEl.src = tplUrl;
+  }
+
+  function drawCroppedToCanvas(canvas, targetW, targetH) {
+    const vw = guestVideoEl.videoWidth;
+    const vh = guestVideoEl.videoHeight;
+    if (!vw || !vh) return false;
+
+    if (canvas.width !== targetW) canvas.width = targetW;
+    if (canvas.height !== targetH) canvas.height = targetH;
+    const ctx = canvas.getContext("2d");
+
+    const targetRatio = targetW / targetH;
+    const srcRatio = vw / vh;
+    let sx = 0;
+    let sy = 0;
+    let sw = vw;
+    let sh = vh;
+
+    if (srcRatio > targetRatio) {
+      sw = Math.round(vh * targetRatio);
+      sx = Math.round((vw - sw) / 2);
+    } else {
+      sh = Math.round(vw / targetRatio);
+      sy = Math.round((vh - sh) / 2);
+    }
+
+    ctx.save();
+    if (mirrored) {
+      ctx.translate(targetW, 0);
+      ctx.scale(-1, 1);
+    }
+    ctx.drawImage(guestVideoEl, sx, sy, sw, sh, 0, 0, targetW, targetH);
+    ctx.restore();
+    return true;
+  }
+
+  function ensureVideosPlaying() {
+    if (guestVideoEl && guestVideoEl.srcObject && guestVideoEl.paused) {
+      guestVideoEl.play().catch(() => {});
+    }
+    if (hostVideoEl && hostVideoEl.srcObject && hostVideoEl.paused) {
+      hostVideoEl.play().catch(() => {});
+    }
+  }
+
+  document.addEventListener("pointerdown", ensureVideosPlaying, { passive: true });
+
+  async function startCamera() {
+    showError("");
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      const hint = window.isSecureContext
+        ? "Browser ini tidak mendukung akses kamera."
+        : "Kamera diblokir karena alamat bukan HTTPS. Gunakan link HTTPS dari Host.";
+      camMsgEl.textContent = hint;
+      showError(hint);
+      return;
+    }
+
+    if (mediaStream) {
+      mediaStream.getTracks().forEach((t) => t.stop());
+      mediaStream = null;
+    }
+
+    try {
+      try {
+        mediaStream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: { ideal: facingMode },
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+          },
+          audio: false,
+        });
+      } catch (_constraintErr) {
+        // Fallback jika kamera HP menolak constraint resolusi 720p
+        mediaStream = await navigator.mediaDevices.getUserMedia({
+          video: true,
+          audio: false,
+        });
+      }
+
+      guestVideoEl.muted = true;
+      guestVideoEl.playsInline = true;
+      guestVideoEl.setAttribute("webkit-playsinline", "true");
+      guestVideoEl.hidden = false;
+      guestVideoEl.srcObject = mediaStream;
+      guestPlaceholderEl.hidden = true;
+      btnStartCam.textContent = "Kamera Aktif";
+
+      const tryPlayGuest = () => {
+        guestVideoEl.play().catch(() => {
+          showError("Ketuk layar sekali untuk memutar preview kamera.");
+        });
+      };
+      guestVideoEl.onloadedmetadata = tryPlayGuest;
+      tryPlayGuest();
+
+      startPreviewStream();
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: "guest_ready", name: "Teman" }));
+        if (webrtcEnabled) {
+          startWebRTC();
+        }
+      }
+    } catch (err) {
+      guestPlaceholderEl.hidden = false;
+      const msg =
+        err && err.name === "NotAllowedError"
+          ? "Izin kamera ditolak. Izinkan akses kamera di browser lalu klik Aktifkan Kamera."
+          : `Tidak bisa membuka kamera (${err?.message || "periksa izin/perangkat"}).`;
+      camMsgEl.textContent = msg;
+      showError(msg);
+    }
+  }
+
+  function startPreviewStream() {
+    if (previewTimer) clearInterval(previewTimer);
+    previewTimer = setInterval(() => {
+      // Jeda pengiriman JPEG WebSocket saat WebRTC sedang negosiasi atau sudah aktif
+      if (webrtcConnected || webrtcConnecting) return;
+      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      if (sendingPreview && Date.now() - sendingPreviewSince < 2000) return;
+      if (Date.now() < pausePreviewUntil) return;
+      // Backpressure ketat: jangan menumpuk frame di buffer jaringan saat sinyal lambat
+      if (ws.bufferedAmount > 48 * 1024) return;
+      if (guestVideoEl.readyState < 2) return;
+
+      const halfW = frameSize[0] / 2;
+      const halfH = frameSize[1];
+      const sendW = 240;
+      const sendH = Math.max(140, Math.round(sendW * (halfH / Math.max(1, halfW))));
+
+      if (!drawCroppedToCanvas(previewCanvas, sendW, sendH)) return;
+      sendingPreview = true;
+      sendingPreviewSince = Date.now();
+
+      // toBlob bekerja asinkron di luar main thread & mengirim binary JPEG (33% lebih hemat dari base64)
+      previewCanvas.toBlob(
+        (blob) => {
+          sendingPreview = false;
+          if (!blob || !ws || ws.readyState !== WebSocket.OPEN) return;
+          if (webrtcConnected || webrtcConnecting) return;
+          if (ws.bufferedAmount > 64 * 1024 || Date.now() < pausePreviewUntil) return;
+          ws.send(blob);
+        },
+        "image/jpeg",
+        0.50
+      );
+    }, 95);
+  }
+
+  function renderHostViaImg(jpegBlob, onDone) {
+    const url = URL.createObjectURL(jpegBlob);
+    hostImgEl.onload = () => {
+      URL.revokeObjectURL(url);
+      hostImgEl.hidden = false;
+      if (hostCanvasEl) hostCanvasEl.hidden = true;
+      hostPlaceholderEl.hidden = true;
+      onDone();
+    };
+    hostImgEl.onerror = () => {
+      URL.revokeObjectURL(url);
+      onDone();
+    };
+    hostImgEl.src = url;
+  }
+
+  function renderHostBlob(blob) {
+    if (!blob || webrtcConnected) return;
+    if (decodingHost) {
+      // Drop frame lama, simpan hanya frame terbaru agar tidak ada delay menumpuk
+      pendingHostBlob = blob;
+      return;
+    }
+    decodingHost = true;
+
+    const finishDecode = () => {
+      decodingHost = false;
+      if (pendingHostBlob) {
+        const nextBlob = pendingHostBlob;
+        pendingHostBlob = null;
+        renderHostBlob(nextBlob);
+      }
+    };
+
+    // WebSocket binary Blob memiliki type kosong ("") — pastikan bertipe image/jpeg agar semua browser mau decode
+    const jpegBlob = blob.type ? blob : new Blob([blob], { type: "image/jpeg" });
+
+    if (hostCanvasEl && hostCanvasCtx && typeof createImageBitmap === "function") {
+      createImageBitmap(jpegBlob)
+        .then((bitmap) => {
+          if (hostCanvasEl.width !== bitmap.width || hostCanvasEl.height !== bitmap.height) {
+            hostCanvasEl.width = bitmap.width;
+            hostCanvasEl.height = bitmap.height;
+          }
+          hostCanvasCtx.drawImage(bitmap, 0, 0);
+          bitmap.close();
+          hostCanvasEl.hidden = false;
+          hostImgEl.hidden = true;
+          hostPlaceholderEl.hidden = true;
+          finishDecode();
+        })
+        .catch(() => {
+          renderHostViaImg(jpegBlob, finishDecode);
+        });
+    } else {
+      renderHostViaImg(jpegBlob, finishDecode);
+    }
+  }
+
+  function triggerFlash() {
+    flashOverlayEl.classList.add("is-flashing");
+    requestAnimationFrame(() => {
+      setTimeout(() => {
+        flashOverlayEl.classList.remove("is-flashing");
+      }, 90);
+    });
+  }
+
+  function captureAndSendHD(takeNum) {
+    // Jeda preview sebentar agar foto HD segera terkirim tanpa antre
+    pausePreviewUntil = Date.now() + 900;
+    triggerFlash();
+    countdownOverlayEl.hidden = true;
+
+    const halfW = Math.max(320, Math.round(frameSize[0] / 2));
+    const halfH = Math.max(320, Math.round(frameSize[1]));
+    if (!drawCroppedToCanvas(captureCanvas, halfW, halfH)) {
+      return;
+    }
+    const dataUrl = captureCanvas.toDataURL("image/jpeg", 0.92);
+    const b64 = dataUrl.split(",")[1];
+    if (ws && ws.readyState === WebSocket.OPEN && b64) {
+      ws.send(JSON.stringify({ type: "guest_capture", take: takeNum, jpeg_b64: b64 }));
+    }
+  }
+
+  function handleMessage(msg) {
+    switch (msg.type) {
+      case "welcome":
+        applyRoomInfo(msg);
+        webrtcEnabled = Boolean(msg.webrtc_enabled);
+        if (Array.isArray(msg.ice_servers) && msg.ice_servers.length > 0) {
+          iceServers = msg.ice_servers;
+        }
+        setStatus("Terhubung ke Host", "ready");
+        showError("");
+        if (webrtcEnabled && mediaStream) {
+          startWebRTC();
+        } else if (!webrtcEnabled) {
+          setTransportBadge("websocket", "Host tanpa aiortc");
+        }
+        break;
+
+      case "webrtc_answer":
+        if (peerConnection && msg.sdp) {
+          // Perpanjang batas tunggu 10 detik untuk menyelesaikan ICE + DTLS setelah Answer diterima
+          scheduleWebRTCTimeout(10000, "NAT/CGNAT ketat");
+          peerConnection
+            .setRemoteDescription({ type: msg.sdp_type || "answer", sdp: msg.sdp })
+            .catch(() => {
+              fallbackToWebSocket("Answer error");
+            });
+        }
+        break;
+
+      case "webrtc_unavailable":
+        closeWebRTC();
+        setTransportBadge("websocket");
+        break;
+
+      case "host_frame":
+        if (msg.jpeg_b64) {
+          hostImgEl.src = `data:image/jpeg;base64,${msg.jpeg_b64}`;
+          hostImgEl.hidden = false;
+          hostPlaceholderEl.hidden = true;
+        }
+        break;
+
+      case "countdown":
+        processingOverlayEl.hidden = true;
+        activeTake = Number(msg.take) || 1;
+        totalTakes = Number(msg.total) || totalTakes;
+        countdownTakeEl.textContent = `TAKE ${activeTake} / ${totalTakes}`;
+        countdownNumberEl.textContent = String(msg.seconds_left);
+        countdownOverlayEl.hidden = false;
+        renderTakeDots();
+        break;
+
+      case "capture_now":
+        captureAndSendHD(Number(msg.take) || activeTake || 1);
+        break;
+
+      case "take_saved":
+        completedTakes = Math.max(completedTakes, Number(msg.take) || 0);
+        activeTake = 0;
+        renderTakeDots();
+        if (msg.preview_b64) {
+          takeGalleryEl.hidden = false;
+          const img = document.createElement("img");
+          img.src = `data:image/jpeg;base64,${msg.preview_b64}`;
+          img.alt = `Hasil take ${msg.take} dari ${msg.total}`;
+          takeThumbsEl.appendChild(img);
+        }
+        break;
+
+      case "processing":
+        countdownOverlayEl.hidden = true;
+        processingTextEl.textContent = msg.message || "Host sedang memproses hasil foto...";
+        processingOverlayEl.hidden = false;
+        setStatus("Memproses hasil...", "waiting");
+        break;
+
+      case "result":
+        countdownOverlayEl.hidden = true;
+        processingOverlayEl.hidden = true;
+        setStatus("Foto selesai!", "ready");
+        sharedDownloadLinks = { photo: null, gif: null, bundle: null };
+        localPhotoFallbackUrl = msg.photo_preview_url || msg.photo_url || "";
+        localGifFallbackUrl = msg.gif_preview_url || msg.gif_url || "";
+        hasGifResult = Boolean(localGifFallbackUrl);
+
+        if (localPhotoFallbackUrl) {
+          resultImgEl.src = localPhotoFallbackUrl;
+          resultCardEl.hidden = false;
+          resultCardEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        }
+        if (hasGifResult) {
+          resultGifImgEl.src = localGifFallbackUrl;
+          resultGifBoxEl.hidden = false;
+        } else {
+          resultGifBoxEl.hidden = true;
+        }
+        updateSharedDownloadUI(msg.download_links || {}, Boolean(msg.uploading), "");
+        break;
+
+      case "download_links":
+        updateSharedDownloadUI(msg.links || {}, Boolean(msg.uploading), msg.error || "");
+        break;
+
+      case "reset":
+        completedTakes = 0;
+        activeTake = 0;
+        hasGifResult = false;
+        sharedDownloadLinks = { photo: null, gif: null, bundle: null };
+        countdownOverlayEl.hidden = true;
+        processingOverlayEl.hidden = true;
+        resultCardEl.hidden = true;
+        resultGifBoxEl.hidden = true;
+        supabaseLinkBoxEl.hidden = true;
+        uploadErrorBoxEl.hidden = true;
+        takeGalleryEl.hidden = true;
+        takeThumbsEl.replaceChildren();
+        renderTakeDots();
+        setStatus("Siap foto ulang", "ready");
+        break;
+
+      case "room_full":
+        roomClosed = true;
+        setStatus("Room penuh", "error");
+        showError(msg.message || "Room ini sudah penuh (2/2 peserta).");
+        break;
+
+      case "room_closed":
+        roomClosed = true;
+        countdownOverlayEl.hidden = true;
+        processingOverlayEl.hidden = true;
+        setStatus("Room ditutup", "error");
+        showError(msg.reason || "Room telah ditutup oleh Host.");
+        break;
+
+      case "error":
+        showError(msg.message || "Terjadi kesalahan koneksi.");
+        break;
+
+      default:
+        break;
+    }
+  }
+
+  function connectWebSocket() {
+    if (!roomId || roomClosed) return;
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+
+    const wsProto = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const wsUrl = `${wsProto}//${window.location.host}/ws/${roomId}`;
+    setStatus("Menghubungkan...", "waiting");
+
+    ws = new WebSocket(wsUrl);
+    ws.binaryType = "blob";
+    ws.onopen = () => {
+      setStatus("Terhubung ke Host", "ready");
+      if (mediaStream) {
+        ws.send(JSON.stringify({ type: "guest_ready", name: "Teman" }));
+      }
+    };
+
+    ws.onmessage = (event) => {
+      if (event.data instanceof Blob) {
+        renderHostBlob(event.data);
+        return;
+      }
+      try {
+        const parsed = JSON.parse(event.data);
+        handleMessage(parsed);
+      } catch (_err) {
+        // Abaikan pesan yang tidak valid
+      }
+    };
+
+    ws.onclose = () => {
+      closeWebRTC();
+      if (roomClosed) return;
+      setStatus("Terputus — menyambung ulang...", "waiting");
+      reconnectTimer = setTimeout(connectWebSocket, 2500);
+    };
+
+    ws.onerror = () => {
+      // Penanganan reconnect dilakukan oleh onclose
+    };
+  }
+
+  btnStartCam.addEventListener("click", () => {
+    startCamera();
+  });
+
+  btnFlipCam.addEventListener("click", () => {
+    facingMode = facingMode === "user" ? "environment" : "user";
+    mirrored = facingMode === "user";
+    guestVideoEl.classList.toggle("is-mirrored", mirrored);
+    btnMirror.setAttribute("aria-pressed", String(mirrored));
+    btnMirror.textContent = mirrored ? "Mirror: Aktif" : "Mirror: Mati";
+    startCamera();
+  });
+
+  btnMirror.addEventListener("click", () => {
+    mirrored = !mirrored;
+    guestVideoEl.classList.toggle("is-mirrored", mirrored);
+    btnMirror.setAttribute("aria-pressed", String(mirrored));
+    btnMirror.textContent = mirrored ? "Mirror: Aktif" : "Mirror: Mati";
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: "guest_mirror", mirrored }));
+    }
+  });
+
+  // Muat info awal room via HTTP, hubungkan WebSocket, dan coba aktifkan kamera otomatis
+  fetch(`/api/room/${roomId}/info`)
+    .then((res) => (res.ok ? res.json() : Promise.reject(new Error("Room tidak ditemukan"))))
+    .then((info) => {
+      applyRoomInfo(info);
+      connectWebSocket();
+      startCamera();
+    })
+    .catch((err) => {
+      roomClosed = true;
+      setStatus("Room tidak tersedia", "error");
+      showError(err.message || "Room tidak ditemukan atau sudah ditutup.");
+    });
+})();

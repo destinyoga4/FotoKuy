@@ -1,0 +1,1172 @@
+import logging
+import os
+import threading
+import time
+import tkinter as tk
+from tkinter import messagebox
+import webbrowser
+
+import customtkinter as ctk
+import cv2
+import numpy as np
+import qrcode
+from PIL import Image, ImageTk
+
+from camera_engine import (
+    PRE_ROLL_FRAMES,
+    _beep,
+    _shrink_motion_frame,
+    configure_camera,
+    list_available_cameras,
+)
+from filter_engine import FILTER_COUNT, apply_filter, get_filter_name
+from together_server import (
+    TogetherRoom,
+    TogetherServer,
+    compose_split_frame,
+)
+from tunnel_manager import TunnelManager, get_local_ip
+
+
+ACCENT = "#f0627b"
+ACCENT_HOVER = "#ff7f96"
+BG_DARK = "#0b1220"
+BG_MID = "#111c31"
+BG_CARD = "#17243b"
+BG_SURFACE = "#1d2d48"
+BORDER = "#2b4163"
+FG_TEXT = "#f4f7fb"
+FG_MUTED = "#91a2bb"
+GREEN = "#34d3ad"
+ORANGE = "#f6b756"
+BLUE = "#60a5fa"
+
+
+class TogetherRoomPage(ctk.CTkFrame):
+    """
+    Halaman Play Together Room untuk Host (desktop app.py):
+    - Kiri: 1 frame live split-2 (Host Kiri | Guest Kanan) dengan countdown sinkron
+    - Kanan: Panel terpisah berisi Link Internet + QR, Preview Template, dan Kontrol Sesi
+    """
+
+    def __init__(
+        self,
+        parent,
+        template_data: dict,
+        on_back=None,
+        on_session_complete=None,
+    ):
+        super().__init__(parent, fg_color=BG_DARK)
+        self.template_data = template_data
+        self.on_back = on_back
+        self.on_session_complete = on_session_complete
+
+        self.photo_count = max(
+            1,
+            int(template_data.get("photo_count", len(template_data.get("layout", [])) or 1)),
+        )
+        self.timer_var = ctk.StringVar(value="5")
+        self.link_var = ctk.StringVar(value="Menyiapkan link internet...")
+        self.current_filter = 0
+
+        self._destroyed = False
+        self._capturing = False
+        self._capture_cancel = threading.Event()
+        self._cam_stop = threading.Event()
+        self._cam_thread = None
+        self._cam_lock = threading.Lock()
+        self._latest_host_frame: np.ndarray | None = None
+        self._latest_host_preview: np.ndarray | None = None
+        self._host_frame_seq: int = 0
+        self._last_render_key = None
+        self._host_cam_status = "Menghubungkan kamera..."
+
+        # Overlay state untuk live canvas
+        self._countdown_text: str | None = None
+        self._countdown_take_text: str | None = None
+        self._flash_until: float = 0.0
+        self._take_preview_frame: np.ndarray | None = None
+        self._take_preview_until: float = 0.0
+        self._completed_takes: int = 0
+        self._active_take: int = 0
+
+        self._render_after = None
+        self._canvas_img_ref = None
+        self._qr_img_ref = None
+        self._tpl_img_ref = None
+        self._take_dot_widgets = []
+
+        # Inisialisasi room, server lokal, dan tunnel internet HTTPS
+        self.room = TogetherRoom(template_data, timer_seconds=5)
+        self.room.on_guest_change = self._on_guest_change_threadsafe
+        self.room.on_transport_change = self._on_transport_change_threadsafe
+        self.server = TogetherServer(self.room)
+        self.port = self.server.start()
+        self.tunnel = TunnelManager(self.port)
+        self._active_share_url = self.server.local_url()
+
+        self._build_ui()
+        self._start_camera()
+        self._start_tunnel()
+        self._schedule_render()
+
+    # ── UI Builders ────────────────────────────────────────────────
+
+    def _build_ui(self):
+        self.grid_rowconfigure(0, weight=0)
+        self.grid_rowconfigure(1, weight=1)
+        self.grid_columnconfigure(0, weight=1)
+        self.grid_columnconfigure(1, weight=0, minsize=380)
+
+        self._build_header()
+        self._build_stage()
+        self._build_sidebar()
+
+    def _build_header(self):
+        header = ctk.CTkFrame(self, fg_color=BG_MID, corner_radius=0, height=76)
+        header.grid(row=0, column=0, columnspan=2, sticky="ew")
+        header.grid_propagate(False)
+        header.grid_columnconfigure(1, weight=1)
+
+        self.back_btn = ctk.CTkButton(
+            header,
+            text="←  Kembali",
+            command=self._handle_back,
+            width=112,
+            height=36,
+            corner_radius=10,
+            fg_color=BG_SURFACE,
+            hover_color=BORDER,
+            text_color=FG_TEXT,
+            font=("Segoe UI", 11, "bold"),
+        )
+        self.back_btn.grid(row=0, column=0, padx=(18, 10), pady=18, sticky="w")
+
+        title_box = ctk.CTkFrame(header, fg_color="transparent")
+        title_box.grid(row=0, column=1, padx=8, pady=10, sticky="w")
+
+        ctk.CTkLabel(
+            title_box,
+            text=f"PLAY TOGETHER  •  ROOM #{self.room.room_id}",
+            font=("Segoe UI", 11, "bold"),
+            text_color=ACCENT,
+        ).pack(anchor="w")
+        ctk.CTkLabel(
+            title_box,
+            text="🌐  Split-2 Live Photo Room",
+            font=("Segoe UI", 20, "bold"),
+            text_color=FG_TEXT,
+        ).pack(anchor="w")
+
+        right_box = ctk.CTkFrame(header, fg_color="transparent")
+        right_box.grid(row=0, column=2, padx=18, pady=12, sticky="e")
+
+        self.guest_badge = ctk.CTkLabel(
+            right_box,
+            text="⏳  Menunggu Guest...",
+            font=("Segoe UI", 11, "bold"),
+            text_color=ORANGE,
+            fg_color=BG_CARD,
+            corner_radius=16,
+            padx=12,
+            pady=5,
+        )
+        self.guest_badge.pack(side="left", padx=(0, 10))
+
+        cameras = list_available_cameras()
+        self.camera_var = ctk.StringVar(value=cameras[0])
+        self.camera_combo = ctk.CTkComboBox(
+            right_box,
+            variable=self.camera_var,
+            values=cameras,
+            command=lambda _v: self._restart_camera(),
+            state="readonly",
+            width=138,
+            height=34,
+            fg_color=BG_SURFACE,
+            border_color=BORDER,
+            button_color=BORDER,
+            font=("Segoe UI", 11),
+        )
+        self.camera_combo.pack(side="left", padx=(0, 8))
+
+        self.filter_btn = ctk.CTkButton(
+            right_box,
+            text=f"🎨 {get_filter_name(self.current_filter)}",
+            command=self._next_filter,
+            width=124,
+            height=34,
+            corner_radius=10,
+            fg_color=BG_SURFACE,
+            hover_color=BORDER,
+            font=("Segoe UI", 11, "bold"),
+        )
+        self.filter_btn.pack(side="left")
+
+    def _build_stage(self):
+        stage_wrap = ctk.CTkFrame(self, fg_color="#070b13", corner_radius=0)
+        stage_wrap.grid(row=1, column=0, sticky="nsew")
+        stage_wrap.grid_rowconfigure(1, weight=1)
+        stage_wrap.grid_columnconfigure(0, weight=1)
+
+        top_bar = ctk.CTkFrame(stage_wrap, fg_color="transparent")
+        top_bar.grid(row=0, column=0, sticky="ew", padx=20, pady=(14, 6))
+
+        ctk.CTkLabel(
+            top_bar,
+            text="1 Frame Split-2  •  Kiri: Host (Kamu)   |   Kanan: Guest (Teman)",
+            font=("Segoe UI", 12, "bold"),
+            text_color=FG_MUTED,
+        ).pack(side="left")
+
+        self.stage_hint = ctk.CTkLabel(
+            top_bar,
+            text=f"0 / {self.photo_count} Take",
+            font=("Segoe UI", 12, "bold"),
+            text_color=GREEN,
+        )
+        self.stage_hint.pack(side="right")
+
+        self.stage_canvas = tk.Canvas(
+            stage_wrap,
+            bg="#070b13",
+            highlightthickness=0,
+            bd=0,
+        )
+        self.stage_canvas.grid(row=1, column=0, sticky="nsew", padx=20, pady=(0, 18))
+
+    def _build_sidebar(self):
+        sidebar = ctk.CTkScrollableFrame(
+            self,
+            fg_color=BG_MID,
+            corner_radius=0,
+            width=360,
+        )
+        sidebar.grid(row=1, column=1, sticky="nsew")
+
+        # ── Kartu 1: Link Room Internet + QR ──
+        link_card = ctk.CTkFrame(
+            sidebar,
+            fg_color=BG_CARD,
+            corner_radius=14,
+            border_width=1,
+            border_color=BORDER,
+        )
+        link_card.pack(fill="x", padx=14, pady=(14, 10))
+
+        ctk.CTkLabel(
+            link_card,
+            text="BAGIKAN LINK ROOM",
+            font=("Segoe UI", 10, "bold"),
+            text_color=BLUE,
+        ).pack(anchor="w", padx=14, pady=(12, 2))
+
+        self.tunnel_status_lbl = ctk.CTkLabel(
+            link_card,
+            text="🌐 Menyiapkan link internet (HTTPS)...",
+            font=("Segoe UI", 11),
+            text_color=ORANGE,
+            wraplength=316,
+            justify="left",
+        )
+        self.tunnel_status_lbl.pack(anchor="w", padx=14, pady=(0, 8))
+
+        self.link_entry = ctk.CTkEntry(
+            link_card,
+            textvariable=self.link_var,
+            state="readonly",
+            height=36,
+            corner_radius=8,
+            fg_color=BG_DARK,
+            border_color=BORDER,
+            text_color=FG_TEXT,
+            font=("Consolas", 11),
+        )
+        self.link_entry.pack(fill="x", padx=14, pady=(0, 8))
+
+        link_btn_row = ctk.CTkFrame(link_card, fg_color="transparent")
+        link_btn_row.pack(fill="x", padx=14, pady=(0, 10))
+
+        self.copy_btn = ctk.CTkButton(
+            link_btn_row,
+            text="📋 Salin Link",
+            command=self._copy_link,
+            height=34,
+            corner_radius=8,
+            fg_color=GREEN,
+            hover_color="#57e0bd",
+            text_color=BG_DARK,
+            font=("Segoe UI", 11, "bold"),
+        )
+        self.copy_btn.pack(side="left", fill="x", expand=True, padx=(0, 5))
+
+        self.retry_tunnel_btn = ctk.CTkButton(
+            link_btn_row,
+            text="🔄 Ulang",
+            command=self._start_tunnel,
+            width=76,
+            height=34,
+            corner_radius=8,
+            fg_color=BG_SURFACE,
+            hover_color=BORDER,
+            font=("Segoe UI", 11, "bold"),
+        )
+        self.retry_tunnel_btn.pack(side="left", padx=(0, 5))
+
+        self.open_local_btn = ctk.CTkButton(
+            link_btn_row,
+            text="🌐 Tes",
+            command=self._open_in_browser,
+            width=66,
+            height=34,
+            corner_radius=8,
+            fg_color=BG_SURFACE,
+            hover_color=BORDER,
+            font=("Segoe UI", 11, "bold"),
+        )
+        self.open_local_btn.pack(side="left")
+
+        self.qr_label = ctk.CTkLabel(
+            link_card,
+            text="Membuat QR...",
+            font=("Segoe UI", 10),
+            text_color=FG_MUTED,
+        )
+        self.qr_label.pack(pady=(2, 12))
+
+        # ── Kartu 2: Template Terpilih (Terpisah dari frame kamera) ──
+        tpl_card = ctk.CTkFrame(
+            sidebar,
+            fg_color=BG_CARD,
+            corner_radius=14,
+            border_width=1,
+            border_color=BORDER,
+        )
+        tpl_card.pack(fill="x", padx=14, pady=(0, 10))
+
+        ctk.CTkLabel(
+            tpl_card,
+            text="TEMPLATE TERPILIH",
+            font=("Segoe UI", 10, "bold"),
+            text_color=GREEN,
+        ).pack(anchor="w", padx=14, pady=(12, 4))
+
+        tpl_body = ctk.CTkFrame(tpl_card, fg_color="transparent")
+        tpl_body.pack(fill="x", padx=14, pady=(0, 10))
+
+        thumb_path = self.template_data.get("thumbnail_path") or self.template_data.get("overlay_full_path")
+        if thumb_path and os.path.exists(thumb_path):
+            try:
+                with Image.open(thumb_path) as im:
+                    thumb = im.copy()
+                    thumb.thumbnail((84, 110), Image.LANCZOS)
+                self._tpl_img_ref = ctk.CTkImage(light_image=thumb, dark_image=thumb, size=thumb.size)
+                ctk.CTkLabel(tpl_body, text="", image=self._tpl_img_ref).pack(side="left", padx=(0, 12))
+            except Exception:
+                pass
+
+        tpl_meta = ctk.CTkFrame(tpl_body, fg_color="transparent")
+        tpl_meta.pack(side="left", fill="both", expand=True)
+
+        ctk.CTkLabel(
+            tpl_meta,
+            text=self.template_data.get("name", "Template"),
+            font=("Segoe UI", 15, "bold"),
+            text_color=FG_TEXT,
+            anchor="w",
+            wraplength=200,
+            justify="left",
+        ).pack(anchor="w")
+
+        ctk.CTkLabel(
+            tpl_meta,
+            text=f"Jumlah jepretan: {self.photo_count} kali\nMode: 1 Frame Split-2",
+            font=("Segoe UI", 11),
+            text_color=FG_MUTED,
+            justify="left",
+        ).pack(anchor="w", pady=(4, 8))
+
+        dots_row = ctk.CTkFrame(tpl_meta, fg_color="transparent")
+        dots_row.pack(anchor="w")
+        for idx in range(1, self.photo_count + 1):
+            dot = ctk.CTkLabel(
+                dots_row,
+                text=str(idx),
+                width=28,
+                height=28,
+                corner_radius=14,
+                fg_color=BG_SURFACE,
+                text_color=FG_MUTED,
+                font=("Segoe UI", 11, "bold"),
+            )
+            dot.pack(side="left", padx=(0, 6))
+            self._take_dot_widgets.append(dot)
+
+        # ── Kartu 3: Kontrol Foto Bersama ──
+        ctrl_card = ctk.CTkFrame(
+            sidebar,
+            fg_color=BG_CARD,
+            corner_radius=14,
+            border_width=1,
+            border_color=BORDER,
+        )
+        ctrl_card.pack(fill="x", padx=14, pady=(0, 16))
+
+        ctk.CTkLabel(
+            ctrl_card,
+            text="KONTROL SESI",
+            font=("Segoe UI", 10, "bold"),
+            text_color=ORANGE,
+        ).pack(anchor="w", padx=14, pady=(12, 6))
+
+        timer_row = ctk.CTkFrame(ctrl_card, fg_color="transparent")
+        timer_row.pack(fill="x", padx=14, pady=(0, 10))
+        ctk.CTkLabel(
+            timer_row,
+            text="Timer per take (detik):",
+            font=("Segoe UI", 12),
+            text_color=FG_TEXT,
+        ).pack(side="left")
+
+        vcmd = (self.register(lambda v: v == "" or (v.isdigit() and len(v) <= 2)), "%P")
+        self.timer_entry = ctk.CTkEntry(
+            timer_row,
+            textvariable=self.timer_var,
+            width=64,
+            height=34,
+            justify="center",
+            fg_color=BG_DARK,
+            border_color=BORDER,
+            font=("Segoe UI", 12, "bold"),
+            validate="key",
+            validatecommand=vcmd,
+        )
+        self.timer_entry.pack(side="right")
+
+        self.start_btn = ctk.CTkButton(
+            ctrl_card,
+            text=f"📸  Mulai Foto Bersama ({self.photo_count} Take)",
+            command=self.start_together_capture,
+            height=46,
+            corner_radius=10,
+            fg_color=ACCENT,
+            hover_color=ACCENT_HOVER,
+            font=("Segoe UI", 14, "bold"),
+        )
+        self.start_btn.pack(fill="x", padx=14, pady=(0, 8))
+
+        self.cancel_btn = ctk.CTkButton(
+            ctrl_card,
+            text="✕  Batalkan Jepretan",
+            command=self.cancel_capture,
+            height=36,
+            corner_radius=10,
+            fg_color=BG_SURFACE,
+            hover_color=BORDER,
+            state="disabled",
+            font=("Segoe UI", 12, "bold"),
+        )
+        self.cancel_btn.pack(fill="x", padx=14, pady=(0, 8))
+
+        self.status_lbl = ctk.CTkLabel(
+            ctrl_card,
+            text="Bagikan link di atas agar temanmu masuk ke room ini.",
+            font=("Segoe UI", 11),
+            text_color=FG_MUTED,
+            wraplength=316,
+            justify="left",
+        )
+        self.status_lbl.pack(anchor="w", padx=14, pady=(0, 12))
+
+    # ── Tunnel & Link Sharing ──────────────────────────────────────
+
+    def _start_tunnel(self):
+        if self._destroyed:
+            return
+        self.tunnel_status_lbl.configure(
+            text="🌐 Menghubungkan tunnel internet (HTTPS)...",
+            text_color=ORANGE,
+        )
+        self.link_var.set("Menyiapkan link internet...")
+        self.retry_tunnel_btn.configure(state="disabled")
+
+        def _on_ready(public_base_url, provider):
+            full_url = f"{public_base_url}{self.server.room_path()}"
+            self._safe_ui(self._apply_share_url, full_url, f"✅ Online via {provider} (HTTPS)", GREEN)
+
+        def _on_error(err_msg):
+            lan_ip = get_local_ip()
+            fallback_url = f"http://{lan_ip}:{self.port}{self.server.room_path()}"
+            hint = (
+                "⚠ Tunnel internet belum tersambung (pakai link lokal/LAN).\n"
+                "Untuk akses internet paling stabil, pasang cloudflared."
+            )
+            logging.warning("[TogetherRoom] Tunnel error: %s", err_msg)
+            self._safe_ui(self._apply_share_url, fallback_url, hint, ORANGE)
+
+        self.tunnel.start_async(on_ready=_on_ready, on_error=_on_error, timeout=18.0)
+
+    def _apply_share_url(self, url: str, status_text: str, status_color: str):
+        if self._destroyed:
+            return
+        self._active_share_url = url
+        self.link_var.set(url)
+        self.tunnel_status_lbl.configure(text=status_text, text_color=status_color)
+        self.retry_tunnel_btn.configure(state="normal")
+        self._update_qr_code(url)
+
+    def _update_qr_code(self, url: str):
+        try:
+            qr = qrcode.QRCode(box_size=6, border=2)
+            qr.add_data(url)
+            qr.make(fit=True)
+            img = qr.make_image(fill_color="#0b1220", back_color="white").convert("RGB")
+            img = img.resize((152, 152), Image.LANCZOS)
+            self._qr_img_ref = ctk.CTkImage(light_image=img, dark_image=img, size=(152, 152))
+            self.qr_label.configure(text="", image=self._qr_img_ref)
+        except Exception:
+            logging.exception("Gagal membuat QR room")
+
+    def _copy_link(self):
+        url = self._active_share_url
+        if not url:
+            return
+        try:
+            self.clipboard_clear()
+            self.clipboard_append(url)
+            self.update()
+            self.copy_btn.configure(text="✓ Tersalin!")
+            self.after(1600, lambda: self._safe_ui(self.copy_btn.configure, text="📋 Salin Link"))
+        except Exception:
+            pass
+
+    def _open_in_browser(self):
+        url = self.server.local_url()
+        try:
+            webbrowser.open(url)
+        except Exception:
+            pass
+
+    # ── Host Camera Loop ───────────────────────────────────────────
+
+    def _cam_index(self) -> int:
+        selected = self.camera_var.get()
+        try:
+            return int(selected.split(" ")[1])
+        except Exception:
+            return 0
+
+    def _start_camera(self):
+        if self._destroyed:
+            return
+        self._cam_stop.clear()
+        idx = self._cam_index()
+        self._cam_thread = threading.Thread(
+            target=self._camera_loop,
+            args=(idx, self._cam_stop),
+            daemon=True,
+        )
+        self._cam_thread.start()
+
+    def _stop_camera(self):
+        self._cam_stop.set()
+        t = self._cam_thread
+        self._cam_thread = None
+        if t is not None and t.is_alive():
+            t.join(timeout=1.5)
+
+    def _restart_camera(self):
+        if self._capturing:
+            return
+        self._stop_camera()
+        self._start_camera()
+
+    def _camera_loop(self, cam_index: int, stop_event: threading.Event):
+        cap = None
+        try:
+            self._host_cam_status = "Menghubungkan kamera..."
+            cap = cv2.VideoCapture(cam_index, cv2.CAP_DSHOW)
+            if not cap.isOpened():
+                cap.release()
+                cap = cv2.VideoCapture(cam_index)
+            if not cap.isOpened():
+                self._host_cam_status = "Kamera Host tidak tersedia"
+                return
+
+            configure_camera(cap)
+            self._host_cam_status = "Aktif"
+            while not stop_event.is_set():
+                ok, frame = cap.read()
+                if stop_event.is_set():
+                    break
+                if not ok or frame is None or frame.size == 0:
+                    stop_event.wait(0.08)
+                    continue
+                frame = cv2.flip(frame, 1)
+                frame = apply_filter(frame, self.current_filter)
+
+                # Downscale ringan di thread background agar UI Tkinter tidak terbebani 1080p
+                fh, fw = frame.shape[:2]
+                if fw > 640:
+                    scale = 640 / fw
+                    preview_frame = cv2.resize(
+                        frame,
+                        (640, max(1, int(round(fh * scale)))),
+                        interpolation=cv2.INTER_LINEAR,
+                    )
+                else:
+                    preview_frame = frame
+
+                with self._cam_lock:
+                    self._latest_host_frame = frame
+                    self._latest_host_preview = preview_frame
+                    self._host_frame_seq += 1
+                # Antrekan ke background sender (non-blocking, drop-oldest)
+                self.room.send_host_preview(preview_frame)
+                stop_event.wait(0.03)
+        except Exception:
+            self._host_cam_status = "Kamera Host error"
+            logging.exception("Loop kamera Host Together gagal")
+        finally:
+            if cap is not None:
+                cap.release()
+
+    def _get_latest_host_frame(self) -> np.ndarray | None:
+        with self._cam_lock:
+            if self._latest_host_frame is None:
+                return None
+            return self._latest_host_frame.copy()
+
+    def _get_latest_host_preview(self) -> tuple[np.ndarray | None, int]:
+        with self._cam_lock:
+            return self._latest_host_preview, self._host_frame_seq
+
+    def _next_filter(self):
+        self.current_filter = (self.current_filter + 1) % FILTER_COUNT
+        self.filter_btn.configure(text=f"🎨 {get_filter_name(self.current_filter)}")
+
+    # ── Guest Connection Events ────────────────────────────────────
+
+    def _on_guest_change_threadsafe(self, connected: bool, guest_name: str):
+        self._safe_ui(self._update_guest_ui, connected, guest_name)
+
+    def _on_transport_change_threadsafe(self, mode: str):
+        self._safe_ui(self._update_transport_ui, mode)
+
+    def _update_transport_ui(self, mode: str):
+        if self._destroyed or not self.room.guest_connected:
+            return
+        if mode == "webrtc":
+            self.guest_badge.configure(
+                text=f"⚡  {self.room.guest_name}  •  WebRTC 30fps",
+                text_color=GREEN,
+            )
+            self.status_lbl.configure(
+                text="Video P2P WebRTC aktif (30 FPS)! Siap klik Mulai Foto Bersama.",
+                text_color=GREEN,
+            )
+        else:
+            self.guest_badge.configure(
+                text=f"●  {self.room.guest_name}  •  WebSocket",
+                text_color=GREEN,
+            )
+
+    def _update_guest_ui(self, connected: bool, guest_name: str):
+        if self._destroyed:
+            return
+        if connected:
+            if self.room.webrtc_connected:
+                self._update_transport_ui("webrtc")
+            else:
+                self.guest_badge.configure(
+                    text=f"●  {guest_name} Terhubung",
+                    text_color=GREEN,
+                )
+                self.status_lbl.configure(
+                    text="Temanmu sudah masuk! Menyambungkan video WebRTC...",
+                    text_color=GREEN,
+                )
+        else:
+            self.guest_badge.configure(
+                text="⏳  Menunggu Guest...",
+                text_color=ORANGE,
+            )
+            self.status_lbl.configure(
+                text="Menunggu teman membuka link room...",
+                text_color=FG_MUTED,
+            )
+
+    def _update_take_dots(self):
+        if self._destroyed:
+            return
+        for idx, widget in enumerate(self._take_dot_widgets, start=1):
+            if idx <= self._completed_takes:
+                widget.configure(fg_color=GREEN, text_color=BG_DARK)
+            elif idx == self._active_take:
+                widget.configure(fg_color=ACCENT, text_color=FG_TEXT)
+            else:
+                widget.configure(fg_color=BG_SURFACE, text_color=FG_MUTED)
+        self.stage_hint.configure(text=f"{self._completed_takes} / {self.photo_count} Take")
+
+    # ── Render Loop (1 Frame Split-2 on Desktop Canvas) ───────────
+
+    def _schedule_render(self):
+        if self._destroyed:
+            return
+        self._render_after = self.after(33, self._render_tick)
+
+    def _render_tick(self):
+        self._render_after = None
+        if self._destroyed or not self.winfo_exists():
+            return
+        try:
+            canvas_w = self.stage_canvas.winfo_width()
+            canvas_h = self.stage_canvas.winfo_height()
+            if canvas_w >= 40 and canvas_h >= 40:
+                now = time.monotonic()
+                is_flash = now < self._flash_until
+                is_take_preview = self._take_preview_frame is not None and now < self._take_preview_until
+                host_preview, host_seq = self._get_latest_host_preview()
+                guest_seq = self.room.guest_frame_seq
+
+                render_key = (
+                    canvas_w,
+                    canvas_h,
+                    host_seq,
+                    guest_seq,
+                    self._countdown_text,
+                    self._countdown_take_text,
+                    is_flash,
+                    is_take_preview,
+                    self.room.guest_connected,
+                )
+                if render_key == self._last_render_key:
+                    return
+                self._last_render_key = render_key
+
+                target_ratio = self.room.frame_size[0] / self.room.frame_size[1]
+                if canvas_w / canvas_h > target_ratio:
+                    draw_h = canvas_h - 8
+                    draw_w = int(round(draw_h * target_ratio))
+                else:
+                    draw_w = canvas_w - 8
+                    draw_h = int(round(draw_w / target_ratio))
+                draw_w = max(80, draw_w - (draw_w % 2))
+                draw_h = max(60, draw_h)
+
+                if is_flash:
+                    frame_bgr = np.full((draw_h, draw_w, 3), 255, dtype=np.uint8)
+                elif is_take_preview:
+                    frame_bgr = cv2.resize(
+                        self._take_preview_frame, (draw_w, draw_h), interpolation=cv2.INTER_LINEAR
+                    )
+                else:
+                    guest_frame = self.room.get_latest_guest_frame()
+                    frame_bgr = compose_split_frame(
+                        host_preview,
+                        guest_frame,
+                        target_size=(draw_w, draw_h),
+                        draw_divider=True,
+                        fast=True,
+                    )
+
+                rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
+                pil_img = Image.fromarray(rgb)
+                tk_img = ImageTk.PhotoImage(pil_img)
+                self._canvas_img_ref = tk_img
+
+                cx, cy = canvas_w // 2, canvas_h // 2
+                left_x = cx - draw_w // 2
+                top_y = cy - draw_h // 2
+
+                self.stage_canvas.delete("all")
+                self.stage_canvas.create_image(cx, cy, image=tk_img, anchor="center")
+                self.stage_canvas.create_rectangle(
+                    left_x, top_y, left_x + draw_w, top_y + draw_h,
+                    outline=BORDER, width=2,
+                )
+
+                # Label sisi kiri & kanan
+                self.stage_canvas.create_rectangle(
+                    left_x + 12, top_y + 12, left_x + 132, top_y + 38,
+                    fill=BG_DARK, outline=BORDER, width=1,
+                )
+                self.stage_canvas.create_text(
+                    left_x + 72, top_y + 25,
+                    text="HOST (KAMU)",
+                    fill=FG_TEXT,
+                    font=("Segoe UI", 9, "bold"),
+                )
+
+                guest_tag_color = GREEN if self.room.guest_connected else ORANGE
+                self.stage_canvas.create_rectangle(
+                    left_x + draw_w - 142, top_y + 12, left_x + draw_w - 12, top_y + 38,
+                    fill=BG_DARK, outline=BORDER, width=1,
+                )
+                self.stage_canvas.create_text(
+                    left_x + draw_w - 77, top_y + 25,
+                    text="GUEST (TEMAN)",
+                    fill=guest_tag_color,
+                    font=("Segoe UI", 9, "bold"),
+                )
+
+                # Overlay countdown sinkron
+                if self._countdown_text:
+                    self.stage_canvas.create_oval(
+                        cx - 72, cy - 72, cx + 72, cy + 72,
+                        fill=BG_DARK, outline=ACCENT, width=4,
+                    )
+                    self.stage_canvas.create_text(
+                        cx, cy,
+                        text=self._countdown_text,
+                        fill="#ffffff",
+                        font=("Segoe UI", 56, "bold"),
+                    )
+                    if self._countdown_take_text:
+                        self.stage_canvas.create_rectangle(
+                            cx - 78, top_y + 14, cx + 78, top_y + 42,
+                            fill=BG_DARK, outline=GREEN, width=1,
+                        )
+                        self.stage_canvas.create_text(
+                            cx, top_y + 28,
+                            text=self._countdown_take_text,
+                            fill=GREEN,
+                            font=("Segoe UI", 11, "bold"),
+                        )
+        except Exception:
+            logging.exception("Gagal merender split canvas")
+        finally:
+            self._schedule_render()
+
+    # ── Synchronized Multi-Take Capture ────────────────────────────
+
+    def _selected_timer_seconds(self) -> int:
+        try:
+            val = int(self.timer_var.get().strip())
+        except (TypeError, ValueError):
+            val = 5
+        val = max(2, min(10, val))
+        self.timer_var.set(str(val))
+        return val
+
+    def start_together_capture(self, _event=None):
+        if self._destroyed or self._capturing:
+            return
+        if not self.room.guest_connected:
+            proceed = messagebox.askyesno(
+                "Teman Belum Bergabung",
+                "Guest belum terhubung ke room ini.\n\n"
+                "Apakah kamu tetap ingin mencoba foto sekarang (sisi kanan akan kosong), "
+                "atau klik No untuk menunggu teman masuk lewat link?",
+            )
+            if not proceed:
+                return
+
+        if self._get_latest_host_frame() is None:
+            messagebox.showerror(
+                "Kamera Host Belum Siap",
+                "Kamera Host belum mengirim gambar. Periksa pilihan kamera terlebih dahulu.",
+            )
+            return
+
+        timer_sec = self._selected_timer_seconds()
+        self.room.timer_seconds = timer_sec
+        self._capturing = True
+        self._capture_cancel.clear()
+        self._completed_takes = 0
+        self._active_take = 1
+        self._set_capture_controls(True)
+        self._update_take_dots()
+
+        threading.Thread(
+            target=self._capture_worker,
+            args=(timer_sec,),
+            daemon=True,
+        ).start()
+
+    def cancel_capture(self):
+        if not self._capturing:
+            return
+        self._capture_cancel.set()
+        self.status_lbl.configure(text="⏳ Membatalkan sesi foto...", text_color=ORANGE)
+
+    def _set_capture_controls(self, capturing: bool):
+        if self._destroyed:
+            return
+        self.start_btn.configure(state="disabled" if capturing else "normal")
+        self.cancel_btn.configure(state="normal" if capturing else "disabled")
+        self.back_btn.configure(state="disabled" if capturing else "normal")
+        self.camera_combo.configure(state="disabled" if capturing else "readonly")
+        self.timer_entry.configure(state="disabled" if capturing else "normal")
+
+    def _capture_worker(self, timer_sec: int):
+        captured_photos = []
+        motion_clips = []
+        target_size = self.room.frame_size
+
+        try:
+            for take_idx in range(1, self.photo_count + 1):
+                if self._capture_cancel.is_set() or self._destroyed:
+                    break
+
+                self._active_take = take_idx
+                self._safe_ui(self._update_take_dots)
+                self._safe_ui(
+                    self.status_lbl.configure,
+                    text=f"🎬 Bersiap untuk Take {take_idx} dari {self.photo_count}...",
+                    text_color=ORANGE,
+                )
+
+                pre_roll = []
+                # Hitung mundur sinkron ke Host & Guest
+                for sec in range(timer_sec, 0, -1):
+                    if self._capture_cancel.is_set() or self._destroyed:
+                        break
+                    self._countdown_take_text = f"TAKE {take_idx} / {self.photo_count}"
+                    self._countdown_text = str(sec)
+                    self.room.notify_countdown(take_idx, self.photo_count, sec)
+                    threading.Thread(target=lambda: _beep(760, 75), daemon=True).start()
+
+                    # Kumpulkan frame gerakan untuk GIF selama detik countdown berjalan
+                    step_end = time.monotonic() + 1.0
+                    while time.monotonic() < step_end:
+                        if self._capture_cancel.is_set() or self._destroyed:
+                            break
+                        if len(pre_roll) < PRE_ROLL_FRAMES:
+                            h_frame = self._get_latest_host_frame()
+                            g_frame = self.room.get_latest_guest_frame()
+                            if h_frame is not None:
+                                mini = compose_split_frame(h_frame, g_frame, target_size=(640, 400))
+                                pre_roll.append(_shrink_motion_frame(mini))
+                        time.sleep(0.14)
+
+                if self._capture_cancel.is_set() or self._destroyed:
+                    break
+
+                # Momen JEPRET serentak!
+                self._countdown_text = None
+                self._countdown_take_text = None
+                self.room.prepare_take_capture(take_idx)
+                self.room.notify_capture_now(take_idx, self.photo_count)
+
+                host_hd = self._get_latest_host_frame()
+                self._flash_until = time.monotonic() + 0.14
+                threading.Thread(target=lambda: _beep(1250, 95), daemon=True).start()
+
+                guest_hd = self.room.wait_guest_capture(take_idx, timeout=4.0)
+                merged_bgr = compose_split_frame(
+                    host_hd,
+                    guest_hd,
+                    target_size=target_size,
+                    draw_divider=False,
+                )
+                captured_photos.append(merged_bgr)
+                motion_clips.append(pre_roll + [_shrink_motion_frame(merged_bgr)])
+
+                self._completed_takes = take_idx
+                self._active_take = 0
+                self._take_preview_frame = merged_bgr
+                self._take_preview_until = time.monotonic() + 1.1
+                self.room.notify_take_saved(take_idx, self.photo_count, merged_bgr)
+                self._safe_ui(self._update_take_dots)
+
+                if take_idx < self.photo_count:
+                    # Jeda singkat antar take supaya peserta bisa ganti pose
+                    pause_end = time.monotonic() + 1.25
+                    while time.monotonic() < pause_end:
+                        if self._capture_cancel.is_set() or self._destroyed:
+                            break
+                        time.sleep(0.05)
+
+            self._countdown_text = None
+            self._countdown_take_text = None
+
+            if self._capture_cancel.is_set() or self._destroyed or len(captured_photos) != self.photo_count:
+                self.room.reset_for_retake()
+                self._safe_ui(self._finish_cancelled_ui)
+                return
+
+            self.room.notify_processing("Host sedang memilih AI Upscale & menyusun template...")
+            self._safe_ui(self._finish_capture_success_ui, captured_photos, motion_clips, timer_sec)
+        except Exception as exc:
+            logging.exception("Sesi foto Play Together gagal")
+            self._countdown_text = None
+            self._countdown_take_text = None
+            self._safe_ui(self._finish_error_ui, exc)
+
+    def _finish_cancelled_ui(self):
+        if self._destroyed:
+            return
+        self._capturing = False
+        self._completed_takes = 0
+        self._active_take = 0
+        self._set_capture_controls(False)
+        self._update_take_dots()
+        self.status_lbl.configure(text="Sesi dibatalkan. Siap dicoba lagi.", text_color=FG_MUTED)
+
+    def _finish_error_ui(self, exc: Exception):
+        if self._destroyed:
+            return
+        self._capturing = False
+        self._set_capture_controls(False)
+        self.status_lbl.configure(text="❌ Sesi foto gagal", text_color=ACCENT)
+        messagebox.showerror("Sesi Foto Gagal", f"Terjadi kesalahan saat foto bersama:\n{exc}")
+
+    def _finish_capture_success_ui(self, captured_photos, motion_clips, timer_sec: int):
+        if self._destroyed:
+            return
+        self._capturing = False
+        self._set_capture_controls(False)
+        self.status_lbl.configure(
+            text="✨ Semua take selesai! Memilih skala AI Upscale...",
+            text_color=GREEN,
+        )
+        if self.on_session_complete:
+            self.on_session_complete(
+                captured_photos=captured_photos,
+                motion_clips=motion_clips,
+                timer_seconds=timer_sec,
+                filter_idx=self.current_filter,
+                camera_index=self._cam_index(),
+                together_page=self,
+            )
+
+    def reset_room_for_retake(self):
+        """Dipanggil saat Host klik Ulang Semua dari PreviewWindow."""
+        if self._destroyed:
+            return
+        self._completed_takes = 0
+        self._active_take = 0
+        self._take_preview_frame = None
+        self.room.reset_for_retake()
+        self._update_take_dots()
+        self._set_capture_controls(False)
+        self.status_lbl.configure(
+            text="Siap mengulang sesi foto bersama di room yang sama!",
+            text_color=GREEN,
+        )
+
+    def retake_single_take(self, photo_index: int, on_done):
+        """Ambil ulang 1 take tertentu secara sinkron bersama Guest di room yang sama."""
+        if self._destroyed or self._capturing:
+            if on_done:
+                on_done(None, None)
+            return
+
+        timer_sec = self._selected_timer_seconds()
+        take_num = photo_index + 1
+        self._capturing = True
+        self._capture_cancel.clear()
+        self._active_take = take_num
+        self._set_capture_controls(True)
+        self._update_take_dots()
+        self.status_lbl.configure(
+            text=f"🔄 Mengulang Foto {take_num} dari {self.photo_count} bersama Guest...",
+            text_color=ORANGE,
+        )
+
+        def _worker():
+            merged_bgr = None
+            motion_clip = None
+            try:
+                pre_roll = []
+                for sec in range(timer_sec, 0, -1):
+                    if self._capture_cancel.is_set() or self._destroyed:
+                        break
+                    self._countdown_take_text = f"ULANG FOTO {take_num} / {self.photo_count}"
+                    self._countdown_text = str(sec)
+                    self.room.notify_countdown(take_num, self.photo_count, sec)
+                    threading.Thread(target=lambda: _beep(760, 75), daemon=True).start()
+
+                    step_end = time.monotonic() + 1.0
+                    while time.monotonic() < step_end:
+                        if self._capture_cancel.is_set() or self._destroyed:
+                            break
+                        if len(pre_roll) < PRE_ROLL_FRAMES:
+                            h_frame = self._get_latest_host_frame()
+                            g_frame = self.room.get_latest_guest_frame()
+                            if h_frame is not None:
+                                mini = compose_split_frame(h_frame, g_frame, target_size=(640, 400), fast=True)
+                                pre_roll.append(_shrink_motion_frame(mini))
+                        time.sleep(0.14)
+
+                self._countdown_text = None
+                self._countdown_take_text = None
+
+                if not self._capture_cancel.is_set() and not self._destroyed:
+                    self.room.prepare_take_capture(take_num)
+                    self.room.notify_capture_now(take_num, self.photo_count)
+                    host_hd = self._get_latest_host_frame()
+                    self._flash_until = time.monotonic() + 0.14
+                    threading.Thread(target=lambda: _beep(1250, 95), daemon=True).start()
+
+                    guest_hd = self.room.wait_guest_capture(take_num, timeout=4.0)
+                    merged_bgr = compose_split_frame(
+                        host_hd,
+                        guest_hd,
+                        target_size=self.room.frame_size,
+                        draw_divider=False,
+                    )
+                    motion_clip = pre_roll + [_shrink_motion_frame(merged_bgr)]
+                    self._take_preview_frame = merged_bgr
+                    self._take_preview_until = time.monotonic() + 1.0
+                    self.room.notify_take_saved(take_num, self.photo_count, merged_bgr)
+                    self.room.notify_processing(f"Memperbarui Foto {take_num} ke template...")
+            except Exception:
+                logging.exception("Retake 1 foto Play Together gagal")
+                merged_bgr = None
+                motion_clip = None
+            finally:
+                self._countdown_text = None
+                self._countdown_take_text = None
+                self._safe_ui(self._finish_single_retake_ui, merged_bgr, motion_clip, on_done)
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _finish_single_retake_ui(self, merged_bgr, motion_clip, on_done):
+        if not self._destroyed:
+            self._capturing = False
+            self._active_take = 0
+            self._set_capture_controls(False)
+            self._update_take_dots()
+        if on_done:
+            on_done(merged_bgr, motion_clip)
+
+    # ── Lifecycle & Cleanup ────────────────────────────────────────
+
+    def _safe_ui(self, fn, *args, **kwargs):
+        if self._destroyed:
+            return
+        try:
+            if self.winfo_exists():
+                self.after(0, lambda: fn(*args, **kwargs))
+        except tk.TclError:
+            pass
+
+    def _handle_back(self):
+        if self._capturing:
+            return
+        self.cleanup()
+        if self.on_back:
+            self.on_back()
+
+    def cleanup(self):
+        if self._destroyed:
+            return
+        self._destroyed = True
+        self._capture_cancel.set()
+        if self._render_after is not None:
+            try:
+                self.after_cancel(self._render_after)
+            except tk.TclError:
+                pass
+            self._render_after = None
+        self._stop_camera()
+        try:
+            self.tunnel.stop()
+        except Exception:
+            pass
+        try:
+            self.server.stop()
+        except Exception:
+            pass
