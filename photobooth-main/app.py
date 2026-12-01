@@ -23,6 +23,8 @@ from ui.templateMenu import TemplatePage
 from ui.templatePreview import TemplatePreviewPage
 from ui.togetherRoom import TogetherRoomPage
 from ui.templateSetup import TemplateSetupPage
+from ui.templateUpload import TemplateUploadPage
+from ui.templateSlotEditor import TemplateSlotEditorPage
 
 
 # ── Theme ──────────────────────────────────────────────────────────
@@ -901,16 +903,41 @@ class App(ctk.CTk):
         )
 
     def handle_template_setup(self, setup_data):
-        template_name = setup_data["name"]
-        width = setup_data["width"]
-        height = setup_data["height"]
+        self.show_template_upload_page(setup_data)
 
-        messagebox.showinfo(
-            "Setup berhasil",
-            f"Template: {template_name}\n"
-            f"Resolusi: {width} × {height} px\n\n"
-            "Selanjutnya data ini akan dikirim "
-            "ke halaman editor template."
+    def show_template_upload_page(self, setup_data):
+        try:
+            new_page = TemplateUploadPage(
+                self.page_container,
+                setup_data=setup_data,
+                on_back=self.show_template_setup_page,
+                on_continue=self.handle_template_upload
+            )
+
+        except Exception as error:
+            logging.exception(
+                "Gagal membuka halaman upload template"
+            )
+
+            messagebox.showerror(
+                "Halaman upload gagal dibuka",
+                f"Terjadi error saat membuka halaman upload.\n\n"
+                f"{error}"
+            )
+            return
+
+        self.clear_screen()
+
+        self.current_page = new_page
+
+        self.current_page.pack(
+            fill="both",
+            expand=True
+        )
+
+    def handle_template_upload(self, editor_data):
+        self.show_template_slot_editor(
+            editor_data
         )
     
     def show_template_preview_page(self, template_data):
@@ -944,6 +971,36 @@ class App(ctk.CTk):
         )
         self.current_page = self._together_page
         self.current_page.pack(fill="both", expand=True)
+
+    def show_template_slot_editor(self, editor_data):
+        try:
+            new_page = TemplateSlotEditorPage(
+                self.page_container,
+                editor_data=editor_data,
+                on_back=self.show_template_upload_page,
+                on_saved=self.show_template_page
+            )
+
+        except Exception as error:
+            logging.exception(
+                "Gagal membuka editor slot"
+            )
+
+            messagebox.showerror(
+                "Editor slot gagal dibuka",
+                f"Terjadi error saat membuka editor slot.\n\n"
+                f"{error}"
+            )
+            return
+
+        self.clear_screen()
+
+        self.current_page = new_page
+
+        self.current_page.pack(
+            fill="both",
+            expand=True
+        )
 
     def _set_status_safe(self, text: str, color: str | None = None):
         if hasattr(self, "status_label"):

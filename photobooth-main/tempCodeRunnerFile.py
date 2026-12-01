@@ -1,1 +1,0 @@
-def overlay_png(background, overlay, x, y):

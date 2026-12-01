@@ -366,7 +366,7 @@ class TemplateSetupPage(ctk.CTkFrame):
         input_row.grid_columnconfigure(1, weight=0)
         input_row.grid_columnconfigure(2, weight=1)
 
-        width_entry = ctk.CTkEntry(
+        self.width_entry = ctk.CTkEntry(
             input_row,
             textvariable=self.custom_width_var,
             placeholder_text="Lebar",
@@ -375,7 +375,7 @@ class TemplateSetupPage(ctk.CTkFrame):
             fg_color="#0b1220",
             border_color="#2b4163"
         )
-        width_entry.grid(
+        self.width_entry.grid(
             row=0,
             column=0,
             sticky="ew"
@@ -392,7 +392,7 @@ class TemplateSetupPage(ctk.CTkFrame):
             padx=12
         )
 
-        height_entry = ctk.CTkEntry(
+        self.height_entry = ctk.CTkEntry(
             input_row,
             textvariable=self.custom_height_var,
             placeholder_text="Tinggi",
@@ -401,11 +401,52 @@ class TemplateSetupPage(ctk.CTkFrame):
             fg_color="#0b1220",
             border_color="#2b4163"
         )
-        height_entry.grid(
+        self.height_entry.grid(
             row=0,
             column=2,
             sticky="ew"
         )
+
+        self.width_entry.bind(
+            "<KeyRelease>",
+            self.on_custom_size_changed
+        )
+
+        self.height_entry.bind(
+            "<KeyRelease>",
+            self.on_custom_size_changed
+        )
+
+        self.width_entry.bind(
+            "<FocusOut>",
+            self.on_custom_size_changed
+        )
+
+        self.height_entry.bind(
+            "<FocusOut>",
+            self.on_custom_size_changed
+        )
+
+    def on_custom_size_changed(self, event=None):
+        if self.resolution_var.get() != "custom":
+            return
+
+        width_text = self.custom_width_var.get().strip()
+        height_text = self.custom_height_var.get().strip()
+
+        if not width_text.isdigit():
+            return
+
+        if not height_text.isdigit():
+            return
+
+        width = int(width_text)
+        height = int(height_text)
+
+        if width <= 0 or height <= 0:
+            return
+
+        self.update_preview()
 
     def build_preview_panel(self, parent):
         preview_panel = ctk.CTkFrame(
