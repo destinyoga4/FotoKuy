@@ -1,6 +1,8 @@
 import os
 import uuid
 import mimetypes
+import logging
+import socket
 import requests
 import qrcode
 import tkinter as tk
@@ -16,14 +18,24 @@ import math
 load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
 load_dotenv()
 
+_MIME_TYPES = {
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+    ".zip": "application/zip",
+}
+
 
 class UploadManager:
-    MAX_RETRIES = 1
+    MAX_RETRIES = 2
 
     def __init__(self):
         self.supabase_url = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
         self.supabase_key = os.getenv("SUPABASE_KEY", "").strip()
         self.supabase_bucket = os.getenv("SUPABASE_BUCKET", "").strip()
+        self.last_error = ""
 
         self._validate_config()
 
@@ -58,6 +70,35 @@ class UploadManager:
         print(f"[Supabase] Bucket: {self.supabase_bucket}")
         print("[Supabase] Key: berhasil dibaca")
 
+    @staticmethod
+    def _has_ipv4_route() -> bool:
+        """Periksa cepat lewat tabel routing OS apakah laptop memiliki rute IPv4 keluar."""
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            sock.connect(("1.1.1.1", 53))
+            local_ip = sock.getsockname()[0]
+            return bool(local_ip) and not local_ip.startswith("169.254.")
+        except OSError:
+            return False
+        finally:
+            sock.close()
+
+    @staticmethod
+    def _extract_error_detail(response) -> str:
+        try:
+            payload = response.json()
+            if isinstance(payload, dict):
+                parts = [
+                    str(payload.get(k)).strip()
+                    for k in ("error", "message")
+                    if payload.get(k)
+                ]
+                if parts:
+                    return " - ".join(dict.fromkeys(parts))
+        except Exception:
+            pass
+        return (response.text or "").strip()[:300]
+
     # ─────────────────────────────────────────────────────────────
     # UPLOAD
     # ─────────────────────────────────────────────────────────────
@@ -69,8 +110,11 @@ class UploadManager:
         Mendukung gambar, GIF, dan ZIP.
         Return URL publik jika berhasil atau None jika gagal.
         """
+        self.last_error = ""
         if not os.path.isfile(filepath):
-            print(f"Upload gagal: file tidak ditemukan: {filepath}")
+            self.last_error = f"File tidak ditemukan: {filepath}"
+            logging.error("[Supabase] %s", self.last_error)
+            print(f"Upload gagal: {self.last_error}")
             return None
 
         original_filename = os.path.basename(filepath)
@@ -82,9 +126,10 @@ class UploadManager:
         # Nama acak agar file tidak menimpa file sebelumnya
         remote_filename = f"{uuid.uuid4().hex}{extension}"
 
-        # Deteksi Content-Type secara otomatis
-        content_type, _ = mimetypes.guess_type(filepath)
-
+        # Deteksi Content-Type standar (hindari MIME non-standar dari registry Windows)
+        content_type = _MIME_TYPES.get(extension)
+        if content_type is None:
+            content_type, _ = mimetypes.guess_type(filepath)
         if content_type is None:
             content_type = "application/octet-stream"
 
@@ -102,8 +147,11 @@ class UploadManager:
         # Key format baru Supabase (sb_secret_ / sb_publishable_) bukan JWT,
         # sehingga dikirim melalui header `apikey` saja; legacy JWT (eyJ...)
         # tetap dikirim juga melalui `Authorization: Bearer`.
-        if not self.supabase_key.startswith(("sb_secret_", "sb_publishable_")):
+        is_modern_key = self.supabase_key.startswith(("sb_secret_", "sb_publishable_"))
+        if not is_modern_key:
             headers["Authorization"] = f"Bearer {self.supabase_key}"
+
+        retried_with_bearer = False
 
         for attempt in range(1, self.MAX_RETRIES + 1):
             try:
@@ -121,7 +169,7 @@ class UploadManager:
                         upload_url,
                         headers=headers,
                         data=file,
-                        timeout=(5, 20),
+                        timeout=(10, 45),
                     )
 
                 print(f"[Supabase] Respons diterima: HTTP {response.status_code}")
@@ -132,72 +180,138 @@ class UploadManager:
                         f"{self.supabase_bucket}/{remote_filename}"
                     )
 
+                    self.last_error = ""
+                    logging.info("[Supabase] Upload berhasil: %s", public_url)
                     print("Upload ke Supabase berhasil!")
                     print(f"Link publik: {public_url}")
 
                     return public_url
 
+                detail = self._extract_error_detail(response)
+                logging.error(
+                    "[Supabase] Upload gagal (HTTP %s): %s",
+                    response.status_code,
+                    detail,
+                )
                 print(
                     f"Upload gagal (HTTP {response.status_code}): "
-                    f"{response.text[:500]}"
+                    f"{detail}"
                 )
+
+                # Fallback bila gateway Supabase Storage meminta header Authorization
+                if (
+                    is_modern_key
+                    and not retried_with_bearer
+                    and response.status_code in (400, 401, 403)
+                    and "authorization" in detail.lower()
+                ):
+                    retried_with_bearer = True
+                    headers["Authorization"] = f"Bearer {self.supabase_key}"
+                    logging.info("[Supabase] Mencoba ulang dengan header Authorization Bearer...")
+                    with open(filepath, "rb") as file:
+                        response = requests.post(
+                            upload_url,
+                            headers=headers,
+                            data=file,
+                            timeout=(10, 45),
+                        )
+                    if response.status_code in (200, 201):
+                        public_url = (
+                            f"{self.supabase_url}/storage/v1/object/public/"
+                            f"{self.supabase_bucket}/{remote_filename}"
+                        )
+                        self.last_error = ""
+                        logging.info("[Supabase] Upload berhasil (fallback Bearer): %s", public_url)
+                        return public_url
+                    detail = self._extract_error_detail(response)
 
                 # Error konfigurasi tidak perlu dicoba berulang
                 if response.status_code == 400:
-                    print(
+                    self.last_error = (
+                        f"Permintaan ditolak Supabase (HTTP 400): {detail}\n"
                         "Periksa format file dan pengaturan bucket."
                     )
                     return None
 
                 if response.status_code == 401:
-                    print(
-                        "Key Supabase tidak valid. "
-                        "Periksa SUPABASE_KEY di .env."
+                    self.last_error = (
+                        f"Key Supabase tidak valid (HTTP 401): {detail}\n"
+                        "Periksa SUPABASE_KEY di file .env."
                     )
                     return None
 
                 if response.status_code == 403:
-                    print(
-                        "Akses ditolak. Periksa key dan izin Storage."
+                    self.last_error = (
+                        f"Akses ke Storage ditolak (HTTP 403): {detail}\n"
+                        "Periksa key Supabase dan policy/izin bucket."
                     )
                     return None
 
                 if response.status_code == 404:
-                    print(
-                        "Project atau bucket tidak ditemukan. "
-                        "Periksa SUPABASE_URL dan SUPABASE_BUCKET."
+                    self.last_error = (
+                        f"Project atau bucket '{self.supabase_bucket}' tidak ditemukan (HTTP 404): {detail}\n"
+                        "Periksa SUPABASE_URL dan SUPABASE_BUCKET di file .env."
                     )
                     return None
 
                 if response.status_code == 413:
-                    print(
-                        "Ukuran file melebihi batas bucket."
+                    self.last_error = (
+                        f"Ukuran file ({file_size // 1024} KB) melebihi batas bucket Supabase (HTTP 413)."
                     )
                     return None
 
+                self.last_error = f"Server Supabase mengembalikan HTTP {response.status_code}: {detail}"
+
             except requests.Timeout:
-                print(
-                    f"Upload timeout pada percobaan {attempt}."
+                self.last_error = (
+                    "Koneksi ke Supabase timeout saat mengupload file. "
+                    "Periksa kecepatan/kestabilan internet lalu coba lagi."
                 )
+                logging.warning("[Supabase] Upload timeout pada percobaan %s.", attempt)
+                print(f"Upload timeout pada percobaan {attempt}.")
 
             except requests.ConnectionError as error:
-                print(
-                    f"Tidak dapat terhubung ke Supabase: {error}"
+                err_str = str(error)
+                if not self._has_ipv4_route() and (
+                    "getaddrinfo" in err_str.lower()
+                    or "11001" in err_str
+                    or "11004" in err_str
+                    or "10051" in err_str
+                    or "nameresolutionerror" in err_str.lower()
+                ):
+                    self.last_error = (
+                        "Jaringan Wi-Fi laptop saat ini tidak memiliki koneksi IPv4 "
+                        "(hanya IPv6 / gagal mendapat IP dari DHCP), sedangkan server "
+                        "Supabase Storage membutuhkan koneksi IPv4.\n\n"
+                        "Solusi: putuskan lalu sambungkan ulang Wi-Fi, jalankan 'ipconfig /renew', "
+                        "atau ganti ke hotspot/Wi-Fi lain."
+                    )
+                    logging.error("[Supabase] Tidak ada rute IPv4 ke Supabase: %s", error)
+                    print(f"Tidak dapat terhubung ke Supabase (IPv4 tidak tersedia): {error}")
+                    return None
+                self.last_error = (
+                    f"Tidak dapat terhubung ke server Supabase ({self.supabase_url}).\n"
+                    f"Detail: {error}"
                 )
+                logging.error("[Supabase] Gagal koneksi (percobaan %s): %s", attempt, error)
+                print(f"Tidak dapat terhubung ke Supabase: {error}")
 
             except requests.RequestException as error:
-                print(
-                    f"Request upload gagal: {error}"
-                )
+                self.last_error = f"Request upload gagal: {error}"
+                logging.error("[Supabase] Request upload gagal: %s", error)
+                print(f"Request upload gagal: {error}")
 
             except OSError as error:
-                print(f"File tidak dapat dibaca: {error}")
+                self.last_error = f"File tidak dapat dibaca: {error}"
+                logging.error("[Supabase] %s", self.last_error)
+                print(self.last_error)
                 return None
 
             if attempt < self.MAX_RETRIES:
                 print("Mencoba ulang dalam 2 detik...")
                 time.sleep(2)
 
+        logging.error("[Supabase] Upload gagal setelah semua percobaan: %s", self.last_error)
         print("Upload gagal setelah semua percobaan.")
         return None
 

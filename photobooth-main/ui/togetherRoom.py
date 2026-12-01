@@ -95,6 +95,7 @@ class TogetherRoomPage(ctk.CTkFrame):
         self._qr_img_ref = None
         self._tpl_img_ref = None
         self._take_dot_widgets = []
+        self.on_edit_photo_click = None
 
         # Inisialisasi room, server lokal, dan tunnel internet HTTPS
         self.room = TogetherRoom(template_data, timer_seconds=5)
@@ -208,6 +209,7 @@ class TogetherRoomPage(ctk.CTkFrame):
         stage_wrap.grid(row=1, column=0, sticky="nsew")
         stage_wrap.grid_rowconfigure(1, weight=1)
         stage_wrap.grid_columnconfigure(0, weight=1)
+        self.stage_wrap = stage_wrap
 
         top_bar = ctk.CTkFrame(stage_wrap, fg_color="transparent")
         top_bar.grid(row=0, column=0, sticky="ew", padx=20, pady=(14, 6))
@@ -236,13 +238,23 @@ class TogetherRoomPage(ctk.CTkFrame):
         self.stage_canvas.grid(row=1, column=0, sticky="nsew", padx=20, pady=(0, 18))
 
     def _build_sidebar(self):
-        sidebar = ctk.CTkScrollableFrame(
+        self.sidebar_host = ctk.CTkFrame(
             self,
+            fg_color=BG_MID,
+            corner_radius=0,
+            width=380,
+        )
+        self.sidebar_host.grid(row=1, column=1, sticky="nsew")
+        self.sidebar_host.grid_propagate(False)
+
+        sidebar = ctk.CTkScrollableFrame(
+            self.sidebar_host,
             fg_color=BG_MID,
             corner_radius=0,
             width=360,
         )
-        sidebar.grid(row=1, column=1, sticky="nsew")
+        sidebar.pack(fill="both", expand=True)
+        self.default_sidebar = sidebar
 
         # ── Kartu 1: Link Room Internet + QR ──
         link_card = ctk.CTkFrame(
@@ -468,6 +480,20 @@ class TogetherRoomPage(ctk.CTkFrame):
         )
         self.cancel_btn.pack(fill="x", padx=14, pady=(0, 8))
 
+        self.edit_photo_btn = ctk.CTkButton(
+            ctrl_card,
+            text="✏️  Edit Hasil Foto",
+            command=self._handle_edit_photo_click,
+            height=38,
+            corner_radius=10,
+            fg_color=BG_SURFACE,
+            hover_color="#818cf8",
+            text_color=FG_MUTED,
+            state="disabled",
+            font=("Segoe UI", 12, "bold"),
+        )
+        self.edit_photo_btn.pack(fill="x", padx=14, pady=(0, 8))
+
         self.status_lbl = ctk.CTkLabel(
             ctrl_card,
             text="Bagikan link di atas agar temanmu masuk ke room ini.",
@@ -477,6 +503,59 @@ class TogetherRoomPage(ctk.CTkFrame):
             justify="left",
         )
         self.status_lbl.pack(anchor="w", padx=14, pady=(0, 12))
+
+    def _handle_edit_photo_click(self):
+        if self._destroyed:
+            return
+        if callable(self.on_edit_photo_click):
+            self.on_edit_photo_click()
+
+    def set_edit_photo_enabled(self, enabled: bool):
+        if self._destroyed:
+            return
+        btn = getattr(self, "edit_photo_btn", None)
+        if btn is None:
+            return
+        try:
+            if btn.winfo_exists():
+                if enabled:
+                    btn.configure(
+                        state="normal",
+                        fg_color="#6366f1",
+                        hover_color="#818cf8",
+                        text_color="#ffffff",
+                    )
+                else:
+                    btn.configure(
+                        state="disabled",
+                        fg_color=BG_SURFACE,
+                        hover_color=BORDER,
+                        text_color=FG_MUTED,
+                    )
+        except tk.TclError:
+            pass
+
+    def hide_default_sidebar(self):
+        if self._destroyed:
+            return
+        sidebar = getattr(self, "default_sidebar", None)
+        if sidebar is not None:
+            try:
+                if sidebar.winfo_exists():
+                    sidebar.pack_forget()
+            except tk.TclError:
+                pass
+
+    def show_default_sidebar(self):
+        if self._destroyed:
+            return
+        sidebar = getattr(self, "default_sidebar", None)
+        if sidebar is not None:
+            try:
+                if sidebar.winfo_exists():
+                    sidebar.pack(fill="both", expand=True)
+            except tk.TclError:
+                pass
 
     # ── Tunnel & Link Sharing ──────────────────────────────────────
 

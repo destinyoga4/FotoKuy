@@ -616,6 +616,7 @@ class App(ctk.CTk):
         self._selected_template = None
         self._selected_scale = 1
         self._upscale_window = None
+        self._active_preview = None
         self._app_mode = "solo"
         self._together_page = None
         self.timer_var = ctk.StringVar(value="6")
@@ -646,6 +647,11 @@ class App(ctk.CTk):
         self.show_home_page()
 
     def _handle_escape(self, event=None):
+        active_preview = getattr(self, "_active_preview", None)
+        if active_preview is not None and getattr(active_preview, "is_editing", False):
+            active_preview.cancel_edit_mode()
+            return
+
         if self._session_active:
             self._cancel_current_session()
             return
@@ -1189,33 +1195,42 @@ class App(ctk.CTk):
     # ── Sidebar ─────────────────────────────────────────────────
 
     def _build_sidebar(self):
-        self.sidebar = ctk.CTkFrame(self, fg_color=BG_MID, corner_radius=0, width=286)
-        self.sidebar.grid(row=1, column=1, padx=0, pady=0, sticky="ns")
+        self.sidebar = ctk.CTkFrame(self, fg_color=BG_MID, corner_radius=0, width=370)
+        self.sidebar.grid(row=1, column=1, padx=0, pady=0, sticky="nsew")
         self.sidebar.grid_propagate(False)
 
+        self.sidebar_default_frame = ctk.CTkFrame(self.sidebar, fg_color="transparent")
+        self.sidebar_default_frame.pack(fill="both", expand=True)
+
         ctk.CTkLabel(
-            self.sidebar,
+            self.sidebar_default_frame,
             text="YOUR STUDIO",
             font=("Segoe UI", 10, "bold"),
             text_color=GREEN,
-        ).pack(anchor="w", padx=18, pady=(18, 0))
+        ).pack(anchor="w", padx=18, pady=(14, 0))
         ctk.CTkLabel(
-            self.sidebar,
+            self.sidebar_default_frame,
             text="Preview & controls",
             font=("Segoe UI", 16, "bold"),
             text_color=FG_TEXT,
-        ).pack(anchor="w", padx=18, pady=(2, 10))
+        ).pack(anchor="w", padx=18, pady=(2, 8))
 
         # Timer manual 2-10 detik.
-        timer_card = ctk.CTkFrame(self.sidebar, fg_color=BG_CARD, corner_radius=CORNER_RADIUS, border_width=1, border_color=BORDER)
-        timer_card.pack(padx=14, pady=(0, 10), fill="x")
-        ctk.CTkLabel(timer_card, text="⏱  Timer sebelum foto", font=("Segoe UI", 12, "bold"), text_color=FG_TEXT).pack(anchor="w", padx=14, pady=(12, 2))
-        ctk.CTkLabel(timer_card, text="Ketik angka 2 sampai 10 detik", font=("Segoe UI", 9), text_color=FG_MUTED).pack(anchor="w", padx=14, pady=(0, 8))
+        timer_card = ctk.CTkFrame(
+            self.sidebar_default_frame,
+            fg_color=BG_CARD,
+            corner_radius=CORNER_RADIUS,
+            border_width=1,
+            border_color=BORDER,
+        )
+        timer_card.pack(padx=14, pady=(0, 8), fill="x")
+        ctk.CTkLabel(timer_card, text="⏱  Timer sebelum foto", font=("Segoe UI", 12, "bold"), text_color=FG_TEXT).pack(anchor="w", padx=14, pady=(10, 2))
+        ctk.CTkLabel(timer_card, text="Ketik angka 2 sampai 10 detik", font=("Segoe UI", 9), text_color=FG_MUTED).pack(anchor="w", padx=14, pady=(0, 6))
         timer_control = ctk.CTkFrame(timer_card, fg_color="transparent")
-        timer_control.pack(padx=12, pady=(0, 12), fill="x")
+        timer_control.pack(padx=12, pady=(0, 10), fill="x")
         validate_timer = (self.register(self._validate_timer_keystroke), "%P")
         self.timer_entry = ctk.CTkEntry(
-            timer_control, textvariable=self.timer_var, height=38, justify="center",
+            timer_control, textvariable=self.timer_var, height=36, justify="center",
             placeholder_text="2-10", font=("Segoe UI", 13, "bold"),
             text_color=ORANGE, fg_color=BG_SURFACE, border_color=BORDER,
             corner_radius=10, validate="key", validatecommand=validate_timer,
@@ -1226,55 +1241,81 @@ class App(ctk.CTk):
         ctk.CTkLabel(timer_control, text="detik", width=48, font=("Segoe UI", 11, "bold"), text_color=FG_MUTED).pack(side="left", padx=(8, 0))
 
         challenge_card = ctk.CTkFrame(
-            self.sidebar,
+            self.sidebar_default_frame,
             fg_color=BG_CARD,
             corner_radius=CORNER_RADIUS,
             border_width=1,
-            border_color=BORDER
+            border_color=BORDER,
         )
         challenge_card.pack(
             padx=14,
-            pady=(0, 10),
-            fill="x"
+            pady=(0, 8),
+            fill="x",
         )
 
         ctk.CTkLabel(
             challenge_card,
             text="🎭 Challenge Pose",
             font=("Segoe UI", 12, "bold"),
-            text_color=FG_TEXT
-        ).pack(anchor="w", padx=14, pady=(12,4))
+            text_color=FG_TEXT,
+        ).pack(anchor="w", padx=14, pady=(10, 4))
 
         ctk.CTkCheckBox(
             challenge_card,
             text="Aktifkan pose challenge acak",
-            variable=self.challenge_pose_var
-        ).pack(anchor="w", padx=14, pady=(0,12))
-        
+            variable=self.challenge_pose_var,
+        ).pack(anchor="w", padx=14, pady=(0, 10))
+
         self.start_session_button = ctk.CTkButton(
-            self.sidebar,
+            self.sidebar_default_frame,
             text="▶  Mulai Sesi Foto",
             command=self._start_configured_session,
             fg_color=GREEN,
             hover_color="#2bbf9d",
             text_color=BG_DARK,
             font=("Segoe UI", 11, "bold"),
-            height=42,
+            height=40,
             corner_radius=10,
             state="normal",
         )
-        self.start_session_button.pack(padx=14, pady=(0, 8), fill="x")
+        self.start_session_button.pack(padx=14, pady=(0, 6), fill="x")
 
         self.cancel_session_button = ctk.CTkButton(
-            self.sidebar, text="✕  Batalkan sesi", command=self._cancel_current_session,
-            fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color=FG_TEXT,
-            font=("Segoe UI", 11, "bold"), height=38, corner_radius=10,
+            self.sidebar_default_frame,
+            text="✕  Batalkan sesi",
+            command=self._cancel_current_session,
+            fg_color=ACCENT,
+            hover_color=ACCENT_HOVER,
+            text_color=FG_TEXT,
+            font=("Segoe UI", 11, "bold"),
+            height=36,
+            corner_radius=10,
             state="disabled",
         )
-        self.cancel_session_button.pack(padx=14, pady=(0, 10), fill="x")
+        self.cancel_session_button.pack(padx=14, pady=(0, 6), fill="x")
+
+        self.edit_photo_button = ctk.CTkButton(
+            self.sidebar_default_frame,
+            text="✏️  Edit Hasil Foto",
+            command=self._enter_photo_edit_mode,
+            fg_color=BG_SURFACE,
+            hover_color="#818cf8",
+            text_color=FG_MUTED,
+            font=("Segoe UI", 11, "bold"),
+            height=38,
+            corner_radius=10,
+            state="disabled",
+        )
+        self.edit_photo_button.pack(padx=14, pady=(0, 8), fill="x")
 
         # Info card
-        info = ctk.CTkFrame(self.sidebar, fg_color=BG_CARD, corner_radius=CORNER_RADIUS, border_width=1, border_color=BORDER)
+        info = ctk.CTkFrame(
+            self.sidebar_default_frame,
+            fg_color=BG_CARD,
+            corner_radius=CORNER_RADIUS,
+            border_width=1,
+            border_color=BORDER,
+        )
         info.pack(padx=14, pady=0, fill="x")
 
         ctk.CTkLabel(
@@ -1282,7 +1323,7 @@ class App(ctk.CTk):
             text="⌨  Pintasan cepat",
             font=("Segoe UI", 12, "bold"),
             text_color=FG_TEXT,
-        ).pack(anchor="w", padx=14, pady=(13, 9))
+        ).pack(anchor="w", padx=14, pady=(10, 6))
 
         controls = [
             ("SPACE", "Mulai sesi foto"),
@@ -1293,7 +1334,7 @@ class App(ctk.CTk):
         ]
         for key, desc in controls:
             row = ctk.CTkFrame(info, fg_color="transparent")
-            row.pack(fill="x", padx=12, pady=2)
+            row.pack(fill="x", padx=12, pady=1)
             ctk.CTkLabel(
                 row,
                 text=key,
@@ -1302,7 +1343,7 @@ class App(ctk.CTk):
                 fg_color=BG_SURFACE,
                 corner_radius=6,
                 width=52,
-                height=24,
+                height=22,
             ).pack(side="left")
             ctk.CTkLabel(
                 row,
@@ -1312,7 +1353,67 @@ class App(ctk.CTk):
                 anchor="w",
             ).pack(side="left", padx=9)
 
-        ctk.CTkLabel(info, text="", height=8).pack()
+        ctk.CTkLabel(info, text="", height=6).pack()
+
+    def _set_edit_photo_enabled(self, enabled: bool):
+        edit_btn = getattr(self, "edit_photo_button", None)
+        if edit_btn is not None:
+            try:
+                if edit_btn.winfo_exists():
+                    if enabled:
+                        edit_btn.configure(
+                            state="normal",
+                            fg_color="#6366f1",
+                            hover_color="#818cf8",
+                            text_color="#ffffff",
+                        )
+                    else:
+                        edit_btn.configure(
+                            state="disabled",
+                            fg_color=BG_SURFACE,
+                            hover_color=BORDER,
+                            text_color=FG_MUTED,
+                        )
+            except tk.TclError:
+                pass
+
+        together_page = getattr(self, "_together_page", None)
+        if together_page is not None and not getattr(together_page, "_destroyed", True):
+            together_page.set_edit_photo_enabled(enabled)
+
+    def _enter_photo_edit_mode(self):
+        preview = getattr(self, "_active_preview", None)
+        if preview is None or getattr(preview, "_closed", True) or preview.is_editing:
+            return
+
+        together_page = getattr(self, "_together_page", None)
+        if together_page is not None and not getattr(together_page, "_destroyed", True):
+            together_page.hide_default_sidebar()
+            preview.enter_edit_mode(sidebar_parent=together_page.sidebar_host)
+        elif hasattr(self, "sidebar") and self.sidebar.winfo_exists():
+            if hasattr(self, "sidebar_default_frame") and self.sidebar_default_frame.winfo_exists():
+                self.sidebar_default_frame.pack_forget()
+            preview.enter_edit_mode(sidebar_parent=self.sidebar)
+        else:
+            preview.enter_edit_mode(sidebar_parent=None)
+
+        self._set_status_safe(
+            "✏️ Mode Edit Foto — Klik 'Tambahkan Stiker' lalu atur posisinya di preview",
+            "#60a5fa",
+        )
+
+    def _on_preview_edit_mode_change(self, is_editing: bool):
+        if is_editing:
+            return
+        together_page = getattr(self, "_together_page", None)
+        if together_page is not None and not getattr(together_page, "_destroyed", True):
+            together_page.show_default_sidebar()
+        elif hasattr(self, "sidebar_default_frame"):
+            try:
+                if self.sidebar_default_frame.winfo_exists():
+                    self.sidebar_default_frame.pack(fill="both", expand=True)
+            except tk.TclError:
+                pass
 
     def _build_footer(self):
         footer = ctk.CTkFrame(self, fg_color=BG_MID, corner_radius=0, height=38, border_width=0)
@@ -1704,10 +1805,12 @@ class App(ctk.CTk):
                 if together_room is not None:
                     together_room.set_shared_download_link(kind, link)
             elif together_room is not None:
+                detail = getattr(engine.upload_manager, "last_error", "").strip()
                 together_room.set_shared_download_link(
                     kind,
                     None,
-                    error="Upload ke Supabase gagal. Periksa konfigurasi .env (SUPABASE_URL, SUPABASE_KEY, SUPABASE_BUCKET) dan koneksi internet.",
+                    error=detail
+                    or "Upload ke Supabase gagal. Periksa konfigurasi .env (SUPABASE_URL, SUPABASE_KEY, SUPABASE_BUCKET) dan koneksi internet.",
                 )
             return link
 
@@ -1794,17 +1897,30 @@ class App(ctk.CTk):
                         parent=self,
                     )
                 else:
+                    detail = getattr(engine.upload_manager, "last_error", "").strip()
+                    if detail:
+                        err_body = (
+                            "Tidak bisa upload ke Supabase Storage.\n\n"
+                            f"Penyebab:\n{detail}\n\n"
+                            "Foto tetap tersimpan lokal dan kamu dapat mencoba upload lagi "
+                            "dari halaman preview."
+                        )
+                    else:
+                        err_body = (
+                            "Tidak bisa upload ke Supabase Storage.\n"
+                            "Pastikan laptop terhubung internet dan file .env berisi "
+                            "SUPABASE_URL, SUPABASE_KEY, dan SUPABASE_BUCKET yang valid.\n\n"
+                            "Foto tetap tersimpan lokal."
+                        )
                     self._set_status_safe("❌ Upload ke Supabase gagal", ACCENT)
+                    # Kembalikan halaman preview agar hasil foto & edit tidak hilang dan bisa dicoba ulang
+                    self._show_preview(engine, composite_path, gif_path)
                     self.after(
                         0,
                         messagebox.showerror,
                         "Upload Supabase Gagal",
-                        "Tidak bisa upload ke Supabase Storage.\n"
-                        "Pastikan laptop terhubung internet dan file .env berisi "
-                        "SUPABASE_URL, SUPABASE_KEY, dan SUPABASE_BUCKET yang valid.\n\n"
-                        "Foto tetap tersimpan lokal.",
+                        err_body,
                     )
-                    self._finish_session()
 
             def _upload_worker():
                 link = self._upload_shared_asset(
@@ -1912,6 +2028,41 @@ class App(ctk.CTk):
                 on_close=on_print_close,
             )
 
+        def on_photo_edited(edited_path):
+            # Hapus cache link foto & bundle agar upload/QR memakai foto hasil edit terbaru
+            engine.shared_links["photo"] = None
+            engine.shared_links["bundle"] = None
+            self._set_status_safe("✅ Hasil edit foto berhasil disimpan!", GREEN)
+            together_room = getattr(engine, "together_room", None)
+            if together_room is not None:
+                together_room.set_final_result(edited_path, gif_path, uploading=True)
+                threading.Thread(
+                    target=self._auto_upload_together_result,
+                    args=(engine, edited_path, gif_path),
+                    daemon=True,
+                ).start()
+
+        def on_preview_close():
+            if getattr(self, "_active_preview", None) is preview:
+                self._active_preview = None
+            self._set_edit_photo_enabled(False)
+            self._on_preview_edit_mode_change(False)
+
+        together_page = getattr(engine, "together_page", None)
+        preview_parent = None
+        preview_rowspan = 1
+        if is_together and together_page is not None and not getattr(together_page, "_destroyed", True):
+            together_page.on_edit_photo_click = self._enter_photo_edit_mode
+            if hasattr(together_page, "stage_wrap") and together_page.stage_wrap.winfo_exists():
+                preview_parent = together_page.stage_wrap
+                preview_rowspan = 2
+        elif hasattr(self, "capture_area"):
+            try:
+                if self.capture_area.winfo_exists():
+                    preview_parent = self.capture_area
+            except tk.TclError:
+                preview_parent = None
+
         preview = PreviewWindow(
             composite_path,
             do_upload,
@@ -1922,8 +2073,13 @@ class App(ctk.CTk):
             photo_previews=[engine.get_photo_preview(i) for i in range(len(engine.photos))],
             retake_one_callback=do_retake_one,
             print_callback=do_print,
+            on_photo_edited=on_photo_edited,
+            on_edit_mode_change=self._on_preview_edit_mode_change,
+            on_close_callback=on_preview_close,
         )
-        preview.show(wait=False, parent=self.capture_area)
+        self._active_preview = preview
+        preview.show(wait=False, parent=preview_parent, rowspan=preview_rowspan)
+        self._set_edit_photo_enabled(True)
 
     def _process_together_single_retake(
         self,
@@ -2048,6 +2204,9 @@ class App(ctk.CTk):
 
         self._session_active = False
         self._preview_paused = False
+        self._active_preview = None
+        self._set_edit_photo_enabled(False)
+        self._on_preview_edit_mode_change(False)
 
         if hasattr(self, "_idle_timer"):
             self._idle_timer.touch()
