@@ -23,46 +23,51 @@ import customtkinter as ctk
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageTk
 
-
-# ── Palet Warna Terpadu FotoSkuy (Ocean / Royal Blue) ─────────────
-BG_DARK = "#04133b"           # Deep ocean navy utama
-BG_MID = "#081e59"            # Panel header / sidebar / footer
-BG_CARD = "#0c266b"           # Kartu utama (template, kontrol studio)
-BG_SURFACE = "#12348a"        # Permukaan tombol / input / sub-kartu
-BG_SURFACE_HOVER = "#1b49b8"  # Hover permukaan biru laut
-BG_INPUT = "#091e56"          # Kolom input (search, nama, timer)
-
-BORDER = "#2a5ec7"            # Garis tepi biru bercahaya halus
-BORDER_GLOW = "#489dff"       # Garis tepi aktif / hover
-BORDER_DASHED = "#38c0ff"     # Garis tepi cyan untuk "Buat Template"
-
-FG_TEXT = "#f8fbff"           # Teks utama putih cerah
-FG_SOFT = "#cde0ff"           # Teks sekunder biru es (kontras tinggi)
-FG_MUTED = "#90b4ec"          # Teks label kecil / keterangan
-FG_DARK = "#05143c"           # Teks gelap di atas tombol terang / Home
-
-BLUE = "#2484ff"              # Biru elektrik utama
-BLUE_HOVER = "#4ba0ff"
-BLUE_LIGHT = "#62b5ff"
-CYAN = "#38c6ff"
-
-ACCENT = "#f54b7e"            # Pink coral (Play Together, Cancel, Camera dropdown)
-ACCENT_HOVER = "#ff6d99"
-
-GREEN = "#29d9a4"             # Mint cerah (Mulai Sesi, Download, Status Siap)
-GREEN_HOVER = "#4de8ba"
-
-ORANGE = "#fbbf24"            # Kuning aksen (garis bawah, sparkle, retake)
-YELLOW = "#fbbf24"
-
-INDIGO = "#4f6ef7"
-INDIGO_HOVER = "#6b85ff"
-
-# Warna khusus area tengah terang di Home
-HOME_TEXT_DARK = "#08195a"
-HOME_SUB_DARK = "#14307c"
-HOME_PILL_BG = "#cde3ff"
-HOME_PILL_BORDER = "#89b7ff"
+from ui.tokens import (
+    ACCENT,
+    ACCENT_HOVER,
+    BG_CARD,
+    BG_DARK,
+    BG_INPUT,
+    BG_MID,
+    BG_SURFACE,
+    BG_SURFACE_HOVER,
+    BLUE,
+    BLUE_HOVER,
+    BLUE_LIGHT,
+    BORDER,
+    BORDER_DASHED,
+    BORDER_GLOW,
+    CYAN,
+    EMERALD,
+    EMERALD_HOVER,
+    EMERALD_TEXT,
+    FG_DARK,
+    FG_MUTED,
+    FG_SOFT,
+    FG_TEXT,
+    FONT_MONO,
+    GREEN,
+    GREEN_HOVER,
+    HOME_PILL_BG,
+    HOME_PILL_BORDER,
+    HOME_SUB_DARK,
+    HOME_TEXT_DARK,
+    INDIGO,
+    INDIGO_HOVER,
+    ORANGE,
+    PINK,
+    PINK_DISABLED_BG,
+    PINK_DISABLED_TEXT,
+    PINK_HOVER,
+    ROYAL_BLUE,
+    ROYAL_BLUE_BRIGHT,
+    YELLOW,
+    YELLOW_SOFT,
+    get_display_font,
+    get_heading_font,
+    get_ui_font,
+)
 
 
 # ── LRU Cache untuk gambar latar belakang agar pindah halaman instan ──
@@ -573,37 +578,37 @@ def render_wave_strip(width: int, height: int, style: str = "header_sub") -> Ima
     arr[..., 3] = 255.0
 
     if style == "footer_studio":
-        top_c = np.array([4, 19, 59], dtype=np.float32)
-        bot_c = np.array([9, 34, 108], dtype=np.float32)
+        top_c = np.array([7, 16, 43], dtype=np.float32)
+        bot_c = np.array([11, 27, 89], dtype=np.float32)
         v = ny[..., None]
         arr[..., :3] = top_c * (1.0 - v) + bot_c * v
         w1 = ny - (0.34 + 0.24 * np.sin(nx * 6.5 - 0.5))
-        _blend_layer(arr, np.clip(w1 * 12.0, 0.0, 1.0), (20, 74, 204), 0.58)
+        _blend_layer(arr, np.clip(w1 * 12.0, 0.0, 1.0), (29, 78, 216), 0.50)
         w2 = ny - (0.62 + 0.18 * np.cos(nx * 8.0 + 1.0))
-        _blend_layer(arr, np.clip(w2 * 14.0, 0.0, 1.0), (46, 134, 255), 0.45)
+        _blend_layer(arr, np.clip(w2 * 14.0, 0.0, 1.0), (59, 130, 246), 0.36)
         pil_img = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), mode="RGBA").resize((w, h), Image.BILINEAR)
         return _cache_put(key, pil_img.convert("RGB"))
 
-    # Header biru laut mengalir mulus ke BG_DARK (#04133b) di bagian bawah
-    top_c = np.array([10, 42, 128], dtype=np.float32)
-    bot_c = np.array([4, 19, 59], dtype=np.float32)
+    # Header royal-blue mengalir mulus ke Studio Deep Navy (#07102B) di bagian bawah
+    top_c = np.array([11, 27, 89], dtype=np.float32)
+    bot_c = np.array([7, 16, 43], dtype=np.float32)
     v = np.clip(ny, 0.0, 1.0)[..., None]
     arr[..., :3] = top_c * (1.0 - v) + bot_c * v
 
-    # Gelombang laut lapis 1 & 2 (lebih berkarakter & hidup)
+    # Gelombang royal-blue (#1D4ED8 & #3B82F6)
     w1 = (0.62 + 0.24 * np.sin(nx * 5.8 - 0.7) + 0.15 * nx) - ny
-    _blend_layer(arr, np.clip(w1 * 12.0, 0.0, 1.0), (18, 68, 196), 0.58)
+    _blend_layer(arr, np.clip(w1 * 12.0, 0.0, 1.0), (29, 78, 216), 0.56)
 
     w2 = (0.36 + 0.22 * np.sin(nx * 7.2 + 0.8) + 0.18 * nx) - ny
-    _blend_layer(arr, np.clip(w2 * 12.0, 0.0, 1.0), (42, 128, 255), 0.48)
+    _blend_layer(arr, np.clip(w2 * 12.0, 0.0, 1.0), (59, 130, 246), 0.45)
 
-    # Kilau biru aqua halus di sudut kanan atas
+    # Kilau biru terang di sudut kanan atas
     tr_glow = np.exp(-(((nx - 0.88) * 2.2) ** 2 + ((ny - 0.22) * 1.8) ** 2) * 1.8)
-    _blend_layer(arr, tr_glow, (72, 166, 255), 0.48)
+    _blend_layer(arr, tr_glow, (96, 165, 250), 0.44)
 
-    # Haluskan tepi bawah agar 100% menyatu ke BG_DARK (#04133b) tanpa garis potong
+    # Haluskan tepi bawah agar 100% menyatu ke #07102B (BG_DARK) tanpa garis potong
     fade = np.clip((ny - 0.80) / 0.20, 0.0, 1.0)
-    _blend_layer(arr, fade, (4, 19, 59), 1.0)
+    _blend_layer(arr, fade, (7, 16, 43), 1.0)
 
     pil_img = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), mode="RGBA").resize((w, h), Image.BILINEAR)
     draw = ImageDraw.Draw(pil_img)
@@ -702,6 +707,149 @@ def render_glossy_button_image(
     border_layer = border_layer.resize((w, h), Image.LANCZOS)
     img = Image.alpha_composite(img, border_layer)
     return _cache_put(key, img)
+
+
+def render_home_cta_card(
+    width: int,
+    height: int,
+    variant: str = "solo",
+    hovered: bool = False,
+) -> Image.Image:
+    """Render kartu CTA glossy Home (Solo Biru / Group Pink) lengkap dengan ikon vektor & shadow."""
+    w, h = max(180, int(width)), max(120, int(height))
+    key = ("home_cta", w, h, variant, hovered)
+    cached = _cache_get(key)
+    if cached is not None:
+        return cached
+
+    pad_x = 12
+    pad_top = 8
+    pad_bot = 16
+    cw, ch = w, h
+    total_w = cw + pad_x * 2
+    total_h = ch + pad_top + pad_bot
+
+    if variant == "solo":
+        top_rgb = (96, 180, 255) if hovered else (68, 152, 255)
+        bot_rgb = (34, 102, 238) if hovered else (24, 78, 214)
+        border_rgb = (210, 238, 255) if hovered else (147, 197, 253)
+        shadow_col = (14, 52, 168, 130 if hovered else 95)
+    else:
+        top_rgb = (255, 134, 174) if hovered else (251, 92, 136)
+        bot_rgb = (236, 72, 153) if hovered else (225, 42, 108)
+        border_rgb = (255, 214, 232) if hovered else (253, 164, 195)
+        shadow_col = (150, 22, 78, 130 if hovered else 95)
+
+    out = Image.new("RGBA", (total_w, total_h), (0, 0, 0, 0))
+
+    # Bayangan lembut di bawah kartu
+    sh = Image.new("RGBA", (total_w, total_h), (0, 0, 0, 0))
+    sd = ImageDraw.Draw(sh)
+    sh_y = pad_top + (10 if hovered else 7)
+    sd.rounded_rectangle(
+        (pad_x + 4, sh_y, pad_x + cw - 4, sh_y + ch),
+        radius=26,
+        fill=shadow_col,
+    )
+    sh = sh.filter(ImageFilter.GaussianBlur(radius=9 if hovered else 7))
+    out = Image.alpha_composite(out, sh)
+
+    # Badan kartu glossy
+    card_img = render_glossy_button_image(cw, ch, top_rgb, bot_rgb, border_rgb, radius=24).copy()
+
+    # Kilau diagonal halus + badge ikon vektor di kiri-tengah atas
+    s = 2
+    ov = Image.new("RGBA", (cw * s, ch * s), (0, 0, 0, 0))
+    od = ImageDraw.Draw(ov)
+
+    # Diagonal sheen
+    sheen_a = 46 if hovered else 30
+    od.polygon(
+        [(0, 0), (int(cw * s * 0.52), 0), (int(cw * s * 0.28), ch * s), (0, ch * s)],
+        fill=(255, 255, 255, sheen_a),
+    )
+
+    # Lingkaran kaca translucent untuk ikon vektor di sisi kiri kartu
+    badge_r = int(min(cw, ch) * 0.245 * s)
+    bcx = int(cw * s * 0.20)
+    bcy = int(ch * s * 0.48)
+    od.ellipse(
+        (bcx - badge_r, bcy - badge_r, bcx + badge_r, bcy + badge_r),
+        fill=(255, 255, 255, 58 if hovered else 46),
+        outline=(255, 255, 255, 160),
+        width=4,
+    )
+
+    if variant == "solo":
+        # Ikon vektor 1 orang + bingkai viewfinder sudut
+        head_r = int(badge_r * 0.29)
+        od.ellipse(
+            (bcx - head_r, bcy - int(badge_r * 0.48), bcx + head_r, bcy - int(badge_r * 0.48) + head_r * 2),
+            fill=(255, 255, 255, 248),
+        )
+        # Bahu melengkung
+        bw = int(badge_r * 0.56)
+        bh = int(badge_r * 0.46)
+        od.pieslice(
+            (bcx - bw, bcy + int(badge_r * 0.04), bcx + bw, bcy + int(badge_r * 0.04) + bh * 2),
+            180,
+            360,
+            fill=(255, 255, 255, 248),
+        )
+        # Sparkle kuning mungil di sudut lingkaran
+        _draw_sparkle(od, bcx + badge_r * 0.72, bcy - badge_r * 0.68, badge_r * 0.24, (250, 204, 21, 255))
+    else:
+        # Ikon vektor 2 orang berdampingan (Group / Play Together)
+        r_small = int(badge_r * 0.23)
+        for dx_sign, alpha in ((-0.26, 250), (0.26, 232)):
+            px = bcx + int(badge_r * dx_sign)
+            py = bcy - int(badge_r * 0.36)
+            od.ellipse((px - r_small, py - r_small, px + r_small, py + r_small), fill=(255, 255, 255, alpha))
+            sw = int(badge_r * 0.38)
+            sh_b = int(badge_r * 0.42)
+            od.pieslice((px - sw, bcy + int(badge_r * 0.02), px + sw, bcy + int(badge_r * 0.02) + sh_b * 2), 180, 360, fill=(255, 255, 255, alpha))
+        _draw_sparkle(od, bcx, bcy - badge_r * 0.76, badge_r * 0.24, (250, 204, 21, 255))
+
+    # Pill action halus di kanan bawah ("Mulai →")
+    pill_w = int(cw * s * 0.34)
+    pill_h = int(ch * s * 0.19)
+    px0 = int(cw * s * 0.39)
+    py0 = int(ch * s * 0.71)
+    od.rounded_rectangle(
+        (px0, py0, px0 + pill_w, py0 + pill_h),
+        radius=pill_h // 2,
+        fill=(255, 255, 255, 62 if hovered else 44),
+        outline=(255, 255, 255, 130),
+        width=2,
+    )
+
+    # Klip overlay ke mask membulat kartu
+    ov_small = ov.resize((cw, ch), Image.LANCZOS)
+    ov_small.putalpha(Image.composite(ov_small.getchannel("A"), Image.new("L", (cw, ch), 0), card_img.getchannel("A")))
+    card_img = Image.alpha_composite(card_img, ov_small)
+
+    out.alpha_composite(card_img, (pad_x, pad_top))
+    return _cache_put(key, out)
+
+
+def render_slot_badge_bg(width: int = 74, height: int = 24) -> Image.Image:
+    """Render pill glass gelap tipis untuk badge jumlah slot foto ('3 Foto', '4 Foto')."""
+    key = ("slot_badge", width, height)
+    cached = _cache_get(key)
+    if cached is not None:
+        return cached
+    s = 2
+    W, H = width * s, height * s
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle(
+        (2, 2, W - 3, H - 3),
+        radius=H // 2 - 2,
+        fill=(7, 16, 43, 215),
+        outline=(125, 211, 252, 165),
+        width=3,
+    )
+    return _cache_put(key, img.resize((width, height), Image.LANCZOS))
 
 
 def render_create_template_icon(size: int = 72) -> Image.Image:
@@ -882,14 +1030,15 @@ def render_template_card_bg(width: int, height: int, hovered: bool = False) -> I
 
     arr = np.zeros((h, w, 4), dtype=np.float32)
     arr[..., 3] = 255.0
-    top_rgb = (22, 62, 164) if hovered else (14, 42, 118)
-    bot_rgb = (13, 38, 108) if hovered else (9, 28, 82)
+    # Glass surface di atas Deep Studio Navy (#07102B -> #0B1B59)
+    top_rgb = (24, 58, 156) if hovered else (15, 36, 102)
+    bot_rgb = (14, 34, 96) if hovered else (10, 24, 72)
     v = ny[..., None]
     arr[..., :3] = np.array(top_rgb, dtype=np.float32) * (1.0 - v) + np.array(bot_rgb, dtype=np.float32) * v
 
     # Kilau bawah lembut di area judul kartu
     bot_band = np.clip((ny - 0.78) * 5.0, 0.0, 1.0)
-    _blend_layer(arr, bot_band, (28, 76, 194) if hovered else (18, 52, 144), 0.35)
+    _blend_layer(arr, bot_band, (34, 82, 206) if hovered else (20, 50, 134), 0.36)
 
     img = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), mode="RGBA")
 
@@ -897,14 +1046,15 @@ def render_template_card_bg(width: int, height: int, hovered: bool = False) -> I
     W, H = w * s, h * s
     mask = Image.new("L", (W, H), 0)
     md = ImageDraw.Draw(mask)
-    rad = 34
+    rad = 36
     md.rounded_rectangle((4, 4, W - 5, H - 5), radius=rad, fill=255)
     img.putalpha(mask.resize((w, h), Image.LANCZOS))
 
     overlay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(overlay)
-    border_col = (94, 184, 255, 255) if hovered else (54, 112, 224, 225)
-    glow_col = (72, 168, 255, 110) if hovered else (40, 96, 204, 65)
+    # Thin light-cyan glass border rgba(125, 211, 252, 0.25) -> bright glow on hover
+    border_col = (125, 211, 252, 230) if hovered else (125, 211, 252, 92)
+    glow_col = (59, 130, 246, 135) if hovered else (29, 78, 216, 65)
     d.rounded_rectangle((3, 3, W - 4, H - 4), radius=rad, outline=glow_col, width=7)
     d.rounded_rectangle((6, 6, W - 7, H - 7), radius=rad - 2, outline=border_col, width=4)
 
@@ -914,9 +1064,9 @@ def render_template_card_bg(width: int, height: int, hovered: bool = False) -> I
     stage_bot = int(H * 0.77)
     d.rounded_rectangle(
         (pad_x, pad_top, W - pad_x, stage_bot),
-        radius=22,
-        fill=(7, 22, 68, 175),
-        outline=(44, 96, 206, 95),
+        radius=24,
+        fill=(7, 16, 43, 190),
+        outline=(125, 211, 252, 72),
         width=2,
     )
 

@@ -422,13 +422,13 @@ class UploadManager:
 
         is_embedded = parent is not None
         if is_embedded:
-            root = tk.Frame(parent, bg="#05143c")
+            root = tk.Frame(parent, bg="#07102B")
             root.place(x=0, y=0, relwidth=1, relheight=1)
             root.lift()
         else:
             root = tk.Toplevel()
             root.title(f"Scan untuk Download {download_label}")
-            root.configure(bg="#05143c")
+            root.configure(bg="#07102B")
             root.resizable(False, False)
             root.grab_set()
 
@@ -461,15 +461,15 @@ class UploadManager:
             if reupload_callback:
                 reupload_callback()
 
-        top_bar = tk.Frame(root, bg="#05143c")
+        top_bar = tk.Frame(root, bg="#07102B")
         top_bar.pack(fill="x", padx=18, pady=(14, 0))
         tk.Button(
             top_bar,
             text="✕",
             font=("Segoe UI", 12, "bold"),
-            bg="#133180",
+            bg="#142D80",
             fg="#f8fbff",
-            activebackground="#f54b7e",
+            activebackground="#F43F5E",
             activeforeground="white",
             relief="flat",
             cursor="hand2",
@@ -481,7 +481,7 @@ class UploadManager:
             root,
             text="📸 SCAN UNTUK DOWNLOAD",
             font=("Segoe UI", 18, "bold"),
-            bg="#05143c",
+            bg="#07102B",
             fg="#f8fbff",
         ).pack(pady=(6, 2))
 
@@ -490,15 +490,15 @@ class UploadManager:
             root,
             text=f"👤 {display_owner}  •  {download_label}",
             font=("Segoe UI", 12, "bold"),
-            bg="#05143c",
-            fg="#29d9a4",
+            bg="#07102B",
+            fg="#10B981",
         ).pack(pady=4)
 
         tk.Label(
             root,
             text="Scan QR dengan kamera HP untuk mengunduh, mengedit teks, atau membagikan foto.",
             font=("Segoe UI", 10),
-            bg="#05143c",
+            bg="#07102B",
             fg="#c9dcff",
         ).pack(padx=20)
 
@@ -512,7 +512,7 @@ class UploadManager:
             root,
             text=url_display,
             font=("Consolas", 10, "underline"),
-            bg="#05143c",
+            bg="#07102B",
             fg="#60b0ff",
             cursor="hand2",
             wraplength=420,
@@ -524,8 +524,8 @@ class UploadManager:
             root,
             text="",
             font=("Segoe UI", 9, "bold"),
-            bg="#05143c",
-            fg="#29d9a4",
+            bg="#07102B",
+            fg="#10B981",
         )
         copy_status.pack(pady=(0, 6))
 
@@ -538,16 +538,16 @@ class UploadManager:
             except Exception:
                 copy_status.configure(text="Gagal menyalin link")
 
-        btn_frame = tk.Frame(root, bg="#05143c")
+        btn_frame = tk.Frame(root, bg="#07102B")
         btn_frame.pack(pady=12)
 
         tk.Button(
             btn_frame,
             text="📋  Salin Link",
             font=("Segoe UI", 11, "bold"),
-            bg="#133180",
+            bg="#142D80",
             fg="#f8fbff",
-            activebackground="#1c43a8",
+            activebackground="#1D40AD",
             activeforeground="white",
             relief="flat",
             cursor="hand2",
@@ -561,10 +561,10 @@ class UploadManager:
                 btn_frame,
                 text="🔄  Upload Ulang",
                 font=("Segoe UI", 11, "bold"),
-                bg="#0d2566",
-                fg="#29d9a4",
-                activebackground="#29d9a4",
-                activeforeground="#05143c",
+                bg="#0E2266",
+                fg="#10B981",
+                activebackground="#10B981",
+                activeforeground="#07102B",
                 relief="flat",
                 cursor="hand2",
                 padx=16,
@@ -576,9 +576,9 @@ class UploadManager:
             btn_frame,
             text="Tutup",
             font=("Segoe UI", 11, "bold"),
-            bg="#f54b7e",
+            bg="#F43F5E",
             fg="white",
-            activebackground="#ff6c98",
+            activebackground="#EC4899",
             relief="flat",
             cursor="hand2",
             padx=18,

@@ -10,14 +10,19 @@ from ui.theme import (
     HOME_TEXT_DARK,
     YELLOW,
     _draw_cute_camera,
-    render_glossy_button_image,
+    get_display_font,
+    get_heading_font,
+    get_ui_font,
     render_home_background,
+    render_home_cta_card,
     render_underline_accent,
 )
 
 
 class HomePage(ctk.CTkFrame):
-    """Halaman utama FotoSkuy tema laut cerah dengan tata letak DPI-safe & kartu mode glossy."""
+    """Halaman utama FotoSkuy — 'Playful Pop-Blue' dengan kartu CTA glossy & efek hover lift."""
+
+    HOVER_LIFT_PX = 5
 
     def __init__(self, parent, on_solo=None, on_together=None):
         super().__init__(parent, fg_color=BG_DARK, corner_radius=0)
@@ -88,8 +93,8 @@ class HomePage(ctk.CTkFrame):
         d.rounded_rectangle(
             (3, 3, W - 4, H - 4),
             radius=H // 2 - 2,
-            fill=(208, 230, 255, 224),
-            outline=(132, 182, 255, 245),
+            fill=(219, 234, 254, 232),
+            outline=(147, 197, 253, 250),
             width=4,
         )
         return img.resize((width, height), Image.LANCZOS)
@@ -126,71 +131,67 @@ class HomePage(ctk.CTkFrame):
         w = max(self.canvas.winfo_width(), 1)
         h = max(self.canvas.winfo_height(), 1)
         if w < 120 or h < 120:
-            w, h = 1200, 750
+            w, h = 1280, 720
 
         size_key = (w, h)
         if size_key == self._last_size and self._bg_tk is not None:
             return
         self._last_size = size_key
 
-        scale = max(0.68, min(1.18, min(w / 1200.0, h / 720.0)))
+        scale = max(0.72, min(1.25, min(w / 1280.0, h / 720.0)))
+        display_font = get_display_font()
+        heading_font = get_heading_font()
+        ui_font = get_ui_font()
 
-        # 1. Background tema laut cerah (di-cache di ui.theme)
+        # 1. Background tema Pop-Blue bergelombang (LRU cached)
         self._bg_tk = ImageTk.PhotoImage(render_home_background(w, h), master=self)
 
-        # 2. Aset ikon kamera logo + garis bawah kuning + pil pertanyaan
-        cam_w = max(50, int(76 * scale))
+        # 2. Aset ikon kamera logo + garis bawah lengkung kuning
+        cam_w = max(52, int(78 * scale))
         self._cam_tk = ImageTk.PhotoImage(self._render_logo_camera(cam_w), master=self)
         self._underline_tk = ImageTk.PhotoImage(
-            render_underline_accent(max(130, int(196 * scale)), max(12, int(18 * scale))),
+            render_underline_accent(max(138, int(206 * scale)), max(12, int(18 * scale))),
             master=self,
         )
 
-        # 3. Kartu SOLO & PLAY TOGETHER glossy
-        card_w = max(240, min(370, int(336 * scale)))
-        card_h = max(148, min(215, int(194 * scale)))
-        card_gap = max(20, int(30 * scale))
-        radius = max(18, int(26 * scale))
+        # 3. Kartu CTA raksasa (Solo Biru & Group Pink) dengan ikon vektor + shadow + glossy sheen
+        card_w = max(290, min(440, int(390 * scale)))
+        card_h = max(154, min(226, int(196 * scale)))
+        card_gap = max(22, int(32 * scale))
 
         self._solo_normal_tk = ImageTk.PhotoImage(
-            render_glossy_button_image(
-                card_w, card_h, (66, 168, 255), (20, 108, 255), (150, 212, 255), radius=radius
-            ),
+            render_home_cta_card(card_w, card_h, variant="solo", hovered=False),
             master=self,
         )
         self._solo_hover_tk = ImageTk.PhotoImage(
-            render_glossy_button_image(
-                card_w, card_h, (94, 186, 255), (38, 130, 255), (214, 238, 255), radius=radius
-            ),
+            render_home_cta_card(card_w, card_h, variant="solo", hovered=True),
             master=self,
         )
         self._together_normal_tk = ImageTk.PhotoImage(
-            render_glossy_button_image(
-                card_w, card_h, (255, 118, 164), (244, 54, 116), (255, 178, 206), radius=radius
-            ),
+            render_home_cta_card(card_w, card_h, variant="group", hovered=False),
             master=self,
         )
         self._together_hover_tk = ImageTk.PhotoImage(
-            render_glossy_button_image(
-                card_w, card_h, (255, 144, 182), (255, 76, 136), (255, 214, 230), radius=radius
-            ),
+            render_home_cta_card(card_w, card_h, variant="group", hovered=True),
             master=self,
         )
 
-        # 4. Gambar ulang seluruh elemen secara DPI-safe menggunakan bbox teks asli
+        # 4. Gambar ulang seluruh elemen secara DPI-safe
         c = self.canvas
         c.delete("all")
+        self._solo_hovered = False
+        self._together_hovered = False
         c.create_image(0, 0, anchor="nw", image=self._bg_tk)
 
         cx = w // 2
 
-        # Judul "FotoSkuy" + kamera miring di sebelah kiri + garis lengkung kuning tepat di bawahnya
+        # Brand "FotoSkuy" (rounded display font) + kamera miring + swoosh kuning
         brand_y = int(h * 0.165)
         brand_id = c.create_text(
             cx + int(42 * scale),
             brand_y,
             text="FotoSkuy",
-            font=("Segoe UI", max(26, int(44 * scale)), "bold"),
+            font=(display_font, max(28, int(44 * scale)), "bold"),
             fill=HOME_TEXT_DARK,
         )
         bb = c.bbox(brand_id)
@@ -206,13 +207,13 @@ class HomePage(ctk.CTkFrame):
             )
             c.create_image((bb[0] + bb[2]) // 2, bb[3] + int(4 * scale), image=self._underline_tk)
 
-        # "Welcome to FotoSkuy!" + burst kuning tepat di kiri & kanan teks
-        welcome_y = int(h * 0.315)
+        # "Welcome to FotoSkuy!" + burst kuning
+        welcome_y = int(h * 0.312)
         welcome_id = c.create_text(
             cx,
             welcome_y,
             text="Welcome to FotoSkuy!",
-            font=("Segoe UI", max(19, int(29 * scale)), "bold"),
+            font=(display_font, max(20, int(29 * scale)), "bold"),
             fill=HOME_TEXT_DARK,
         )
         wb = c.bbox(welcome_id)
@@ -220,34 +221,34 @@ class HomePage(ctk.CTkFrame):
             self._draw_canvas_burst(wb[0] - 18, welcome_y, (162, 194), max(14, 22 * scale), max(4, 5 * scale))
             self._draw_canvas_burst(wb[2] + 18, welcome_y, (-14, 18), max(14, 22 * scale), max(4, 5 * scale))
 
-        # Subtitle
+        # Tagline
         c.create_text(
             cx,
-            int(h * 0.382),
+            int(h * 0.378),
             text="Software Photobooth terseru sedunia.",
-            font=("Segoe UI", max(11, int(14 * scale)), "bold"),
+            font=(heading_font, max(11, int(14 * scale)), "bold"),
             fill=HOME_SUB_DARK,
         )
 
-        # Pill pertanyaan (ukuran menyesuaikan teks asli agar tidak pernah kepotong di DPI 125/150%)
-        pill_y = int(h * 0.455)
+        # Pil pertanyaan
+        pill_y = int(h * 0.452)
         q_id = c.create_text(
             cx,
             pill_y,
             text="Apakah anda ingin foto sendiri atau bersama teman?",
-            font=("Segoe UI", max(10, int(13 * scale)), "bold"),
+            font=(ui_font, max(10, int(13 * scale)), "bold"),
             fill=HOME_TEXT_DARK,
         )
         qb = c.bbox(q_id)
         if qb:
-            pill_w = min(w - 60, (qb[2] - qb[0]) + int(64 * scale))
+            pill_w = min(w - 60, (qb[2] - qb[0]) + int(68 * scale))
             pill_h = max(36, (qb[3] - qb[1]) + int(18 * scale))
             self._pill_tk = ImageTk.PhotoImage(self._render_question_pill(pill_w, pill_h), master=self)
             pill_id = c.create_image(cx, pill_y, image=self._pill_tk)
             c.tag_lower(pill_id, q_id)
 
-        # Dua kartu mode besar
-        cards_cy = int(h * 0.675)
+        # Posisi dua kartu CTA besar
+        cards_cy = int(h * 0.68)
         solo_cx = cx - (card_w // 2 + card_gap // 2)
         together_cx = cx + (card_w // 2 + card_gap // 2)
 
@@ -264,60 +265,96 @@ class HomePage(ctk.CTkFrame):
             cards_cy + card_h // 2,
         )
 
-        # Kartu SOLO
+        # ── Kartu 1: SOLO (Biru Royal Glossy) ──
         self._solo_img_id = c.create_image(
             solo_cx,
-            cards_cy,
-            image=self._solo_hover_tk if self._solo_hovered else self._solo_normal_tk,
+            cards_cy + 4,
+            image=self._solo_normal_tk,
+            tags=("solo_group",),
+        )
+        solo_text_x = solo_cx - card_w // 2 + int(card_w * 0.39)
+        solo_top_y = cards_cy - card_h // 2
+        c.create_text(
+            solo_text_x,
+            solo_top_y + int(card_h * 0.22),
+            text="SOLO MODE",
+            anchor="w",
+            font=(ui_font, max(9, int(10 * scale)), "bold"),
+            fill="#FEF08A",
+            tags=("solo_group",),
         )
         c.create_text(
-            solo_cx,
-            cards_cy - int(card_h * 0.22),
-            text="📸",
-            font=("Segoe UI", max(18, int(28 * scale))),
-            fill="#ffffff",
+            solo_text_x,
+            solo_top_y + int(card_h * 0.40),
+            text="Foto Sendiri",
+            anchor="w",
+            font=(display_font, max(17, int(23 * scale)), "bold"),
+            fill="#FFFFFF",
+            tags=("solo_group",),
         )
         c.create_text(
-            solo_cx,
-            cards_cy + int(card_h * 0.05),
-            text="SOLO",
-            font=("Segoe UI", max(18, int(27 * scale)), "bold"),
-            fill="#ffffff",
+            solo_text_x,
+            solo_top_y + int(card_h * 0.57),
+            text="Ekspresi bebas • Template & filter",
+            anchor="w",
+            font=(ui_font, max(9, int(10.5 * scale))),
+            fill="#E0F2FE",
+            tags=("solo_group",),
         )
         c.create_text(
-            solo_cx,
-            cards_cy + int(card_h * 0.28),
-            text="Foto Sendiri  •  Pilih Template & Pose",
-            font=("Segoe UI", max(9, int(11 * scale)), "bold"),
-            fill="#e4f2ff",
+            solo_text_x + int(card_w * 0.17),
+            solo_top_y + int(card_h * 0.805),
+            text="Mulai Solo  →",
+            anchor="center",
+            font=(ui_font, max(9, int(11 * scale)), "bold"),
+            fill="#FFFFFF",
+            tags=("solo_group",),
         )
 
-        # Kartu PLAY TOGETHER
+        # ── Kartu 2: GROUP / PLAY TOGETHER (Pink-Coral Glossy) ──
         self._together_img_id = c.create_image(
             together_cx,
-            cards_cy,
-            image=self._together_hover_tk if self._together_hovered else self._together_normal_tk,
+            cards_cy + 4,
+            image=self._together_normal_tk,
+            tags=("together_group",),
+        )
+        tog_text_x = together_cx - card_w // 2 + int(card_w * 0.39)
+        tog_top_y = cards_cy - card_h // 2
+        c.create_text(
+            tog_text_x,
+            tog_top_y + int(card_h * 0.22),
+            text="GROUP • PLAY TOGETHER",
+            anchor="w",
+            font=(ui_font, max(9, int(10 * scale)), "bold"),
+            fill="#FEF08A",
+            tags=("together_group",),
         )
         c.create_text(
-            together_cx,
-            cards_cy - int(card_h * 0.22),
-            text="👥",
-            font=("Segoe UI", max(18, int(28 * scale))),
-            fill="#ffffff",
+            tog_text_x,
+            tog_top_y + int(card_h * 0.40),
+            text="Foto Bareng Teman",
+            anchor="w",
+            font=(display_font, max(15, int(20 * scale)), "bold"),
+            fill="#FFFFFF",
+            tags=("together_group",),
         )
         c.create_text(
-            together_cx,
-            cards_cy + int(card_h * 0.05),
-            text="PLAY TOGETHER",
-            font=("Segoe UI", max(16, int(22 * scale)), "bold"),
-            fill="#ffffff",
+            tog_text_x,
+            tog_top_y + int(card_h * 0.57),
+            text="Split-2 online • Undang via link",
+            anchor="w",
+            font=(ui_font, max(9, int(10.5 * scale))),
+            fill="#FCE7F3",
+            tags=("together_group",),
         )
         c.create_text(
-            together_cx,
-            cards_cy + int(card_h * 0.28),
-            text="Foto Bareng Online  •  Mode Split-2",
-            font=("Segoe UI", max(9, int(11 * scale)), "bold"),
-            fill="#ffe5ef",
+            tog_text_x + int(card_w * 0.17),
+            tog_top_y + int(card_h * 0.805),
+            text="Buat Room  →",
+            anchor="center",
+            font=(ui_font, max(9, int(11 * scale)), "bold"),
+            fill="#FFFFFF",
+            tags=("together_group",),
         )
 
     @staticmethod
@@ -327,6 +364,8 @@ class HomePage(ctk.CTkFrame):
     def _set_hover_state(self, solo: bool, together: bool):
         if solo != self._solo_hovered:
             self._solo_hovered = solo
+            dy = -self.HOVER_LIFT_PX if solo else self.HOVER_LIFT_PX
+            self.canvas.move("solo_group", 0, dy)
             if self._solo_img_id is not None:
                 self.canvas.itemconfigure(
                     self._solo_img_id,
@@ -334,6 +373,8 @@ class HomePage(ctk.CTkFrame):
                 )
         if together != self._together_hovered:
             self._together_hovered = together
+            dy = -self.HOVER_LIFT_PX if together else self.HOVER_LIFT_PX
+            self.canvas.move("together_group", 0, dy)
             if self._together_img_id is not None:
                 self.canvas.itemconfigure(
                     self._together_img_id,

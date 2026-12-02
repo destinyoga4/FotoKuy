@@ -10,17 +10,17 @@ from sticker_editor import StickerEditorCanvas, StickerEditorSidebar
 from ui.theme import bind_smooth_scroll
 
 
-BG = "#05143c"
-SURFACE = "#091d54"
-CARD = "#0d2566"
-SURFACE_HOVER = "#1c43a8"
-BORDER = "#2958bd"
-TEXT = "#f8fbff"
-MUTED = "#8eb0e8"
-ACCENT = "#f54b7e"
-GREEN = "#29d9a4"
-ORANGE = "#fbbf24"
-BLUE = "#60b0ff"
+BG = "#07102B"
+SURFACE = "#0B1B59"
+CARD = "#0E2266"
+SURFACE_HOVER = "#1D40AD"
+BORDER = "#24479C"
+TEXT = "#F8FAFC"
+MUTED = "#94A3B8"
+ACCENT = "#F43F5E"
+GREEN = "#10B981"
+ORANGE = "#FACC15"
+BLUE = "#60A5FA"
 
 
 class PreviewWindow:
