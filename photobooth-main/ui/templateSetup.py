@@ -283,21 +283,54 @@ class TemplateSetupPage(ctk.CTkFrame):
 
         self.build_custom_size_inputs()
 
-        continue_button = ctk.CTkButton(
+        action_row = ctk.CTkFrame(
             setup_panel,
-            text="LANJUT KE EDITOR →",
+            fg_color="transparent"
+        )
+        action_row.pack(
+            fill="x",
+            padx=28,
+            pady=(12, 28)
+        )
+        action_row.grid_columnconfigure(0, weight=1)
+        action_row.grid_columnconfigure(1, weight=1)
+
+        self.paint_button = ctk.CTkButton(
+            action_row,
+            text="🎨 GAMBAR TEMPLATE (PAINT) →",
             height=50,
             corner_radius=12,
             fg_color="#34d3ad",
             hover_color="#2bbf9d",
             text_color="#07111d",
-            font=("Segoe UI", 14, "bold"),
-            command=self.continue_to_editor
+            font=("Segoe UI", 13, "bold"),
+            command=lambda: self.continue_to_editor("paint")
         )
-        continue_button.pack(
-            fill="x",
-            padx=28,
-            pady=(12, 28)
+        self.paint_button.grid(
+            row=0,
+            column=0,
+            padx=(0, 8),
+            sticky="ew"
+        )
+
+        self.upload_button = ctk.CTkButton(
+            action_row,
+            text="⬆ UPLOAD GAMBAR →",
+            height=50,
+            corner_radius=12,
+            fg_color="#1d2d48",
+            hover_color="#2b4163",
+            border_width=2,
+            border_color="#34d3ad",
+            text_color="#f4f7fb",
+            font=("Segoe UI", 13, "bold"),
+            command=lambda: self.continue_to_editor("upload")
+        )
+        self.upload_button.grid(
+            row=0,
+            column=1,
+            padx=(8, 0),
+            sticky="ew"
         )
 
     def create_resolution_card(
@@ -654,7 +687,7 @@ class TemplateSetupPage(ctk.CTkFrame):
             justify="center"
         )
 
-    def continue_to_editor(self):
+    def continue_to_editor(self, editor_mode="upload"):
         template_name = (
             self.template_name_var.get().strip()
         )
@@ -695,7 +728,8 @@ class TemplateSetupPage(ctk.CTkFrame):
             "name": template_name,
             "width": width,
             "height": height,
-            "resolution": f"{width}x{height}"
+            "resolution": f"{width}x{height}",
+            "editor_mode": editor_mode
         }
 
         if self.on_continue:

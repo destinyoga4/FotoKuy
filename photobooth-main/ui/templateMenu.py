@@ -146,7 +146,7 @@ class TemplatePage(ctk.CTkFrame):
 
         create_card = ctk.CTkButton(
             self.template_grid,
-            text="+\n\nBUAT TEMPLATE\nCOMING SOON",
+            text="+\n\nBUAT TEMPLATE",
             width=self.CARD_WIDTH,
             height=self.CARD_HEIGHT,
             corner_radius=16,

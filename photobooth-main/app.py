@@ -24,6 +24,7 @@ from ui.templateMenu import TemplatePage
 from ui.templatePreview import TemplatePreviewPage
 from ui.togetherRoom import TogetherRoomPage
 from ui.templateSetup import TemplateSetupPage
+from ui.templatePaint import TemplatePaintPage
 from ui.templateUpload import TemplateUploadPage
 from ui.templateSlotEditor import TemplateSlotEditorPage
 
@@ -842,7 +843,7 @@ class App(ctk.CTk):
             self._start_live_cam
         )
 
-    def clear_screen(self):
+    def clear_screen(self, exclude=None):
         self._session_cancel.set()
         self._session_active = False
 
@@ -892,7 +893,7 @@ class App(ctk.CTk):
             except Exception:
                 pass
 
-        if self.current_page is not None:
+        if self.current_page is not None and self.current_page is not exclude:
             try:
                 if self.current_page.winfo_exists():
                     self.current_page.destroy()
@@ -905,6 +906,8 @@ class App(ctk.CTk):
             try:
                 if self.page_container.winfo_exists():
                     for child in list(self.page_container.winfo_children()):
+                        if child is exclude:
+                            continue
                         try:
                             child.destroy()
                         except tk.TclError:
@@ -968,7 +971,45 @@ class App(ctk.CTk):
         )
 
     def handle_template_setup(self, setup_data):
-        self.show_template_upload_page(setup_data)
+        if setup_data.get("editor_mode") == "paint":
+            self.show_template_paint_page(setup_data)
+        else:
+            self.show_template_upload_page(setup_data)
+
+    def show_template_paint_page(self, setup_data):
+        try:
+            new_page = TemplatePaintPage(
+                self.page_container,
+                setup_data=setup_data,
+                on_back=self.show_template_setup_page,
+                on_continue=self.handle_template_paint
+            )
+
+        except Exception as error:
+            logging.exception(
+                "Gagal membuka halaman paint template"
+            )
+
+            messagebox.showerror(
+                "Halaman paint gagal dibuka",
+                f"Terjadi error saat membuka halaman paint.\n\n"
+                f"{error}"
+            )
+            return
+
+        self.clear_screen(exclude=new_page)
+
+        self.current_page = new_page
+
+        self.current_page.pack(
+            fill="both",
+            expand=True
+        )
+
+    def handle_template_paint(self, editor_data):
+        self.show_template_slot_editor(
+            editor_data
+        )
 
     def show_template_upload_page(self, setup_data):
         try:
@@ -991,7 +1032,7 @@ class App(ctk.CTk):
             )
             return
 
-        self.clear_screen()
+        self.clear_screen(exclude=new_page)
 
         self.current_page = new_page
 
@@ -1067,11 +1108,16 @@ class App(ctk.CTk):
       self._together_page.room.set_host_name(self._get_owner_name())
 
     def show_template_slot_editor(self, editor_data):
+        back_handler = (
+            self.show_template_paint_page
+            if editor_data.get("editor_mode") == "paint"
+            else self.show_template_upload_page
+        )
         try:
             new_page = TemplateSlotEditorPage(
                 self.page_container,
                 editor_data=editor_data,
-                on_back=self.show_template_upload_page,
+                on_back=back_handler,
                 on_saved=self.show_template_page
             )
 
@@ -1087,7 +1133,7 @@ class App(ctk.CTk):
             )
             return
 
-        self.clear_screen()
+        self.clear_screen(exclude=new_page)
 
         self.current_page = new_page
 
