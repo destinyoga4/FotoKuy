@@ -152,6 +152,9 @@ class TemplateCard(ctk.CTkFrame):
 # Live Camera Sidebar
 # ══════════════════════════════════════════════════════════════════
 
+_CAMERA_OPEN_LOCK = threading.Lock()
+
+
 class LiveCamSidebar(ctk.CTkFrame):
     """Mini live camera preview di sidebar."""
 
@@ -364,21 +367,22 @@ class LiveCamSidebar(ctk.CTkFrame):
                 f"[CAMERA] Membuka kamera index {cam_index}"
             )
 
-            # Backend utama untuk Windows.
-            cap = cv2.VideoCapture(
-                cam_index,
-                cv2.CAP_DSHOW
-            )
-
-            # Fallback kalau DirectShow gagal.
-            if not cap.isOpened():
-                print(
-                    "[CAMERA] CAP_DSHOW gagal, "
-                    "mencoba backend default"
+            # Backend utama untuk Windows (dilindungi lock agar tidak bentrok dengan probing DirectShow).
+            with _CAMERA_OPEN_LOCK:
+                cap = cv2.VideoCapture(
+                    cam_index,
+                    cv2.CAP_DSHOW
                 )
 
-                cap.release()
-                cap = cv2.VideoCapture(cam_index)
+                # Fallback kalau DirectShow gagal.
+                if not cap.isOpened():
+                    print(
+                        "[CAMERA] CAP_DSHOW gagal, "
+                        "mencoba backend default"
+                    )
+
+                    cap.release()
+                    cap = cv2.VideoCapture(cam_index)
 
             if not cap.isOpened():
                 self._camera_status = (
@@ -552,12 +556,12 @@ class LiveCamSidebar(ctk.CTkFrame):
         ):
             return
 
-        tk_img = ImageTk.PhotoImage(pil_img)
+        tk_img = ImageTk.PhotoImage(pil_img, master=self.canvas)
         self.canvas.image = tk_img
         cx = self.canvas.winfo_width() // 2
         cy = self.canvas.winfo_height() // 2
 
-        if self._canvas_img_id is None:
+        if self._canvas_img_id is None or not self.canvas.type(self._canvas_img_id):
             self.canvas.delete("all")
             self._canvas_img_id = self.canvas.create_image(
                 cx,
@@ -840,10 +844,14 @@ class App(ctk.CTk):
         self._build_sidebar()
         self._build_footer()
 
-        self.after(
-            200,
-            self._start_live_cam
-        )
+        # Bila daftar kamera sudah di-cache, langsung mulai live preview.
+        # Jika sedang probing di background (_build_header), _apply_cams akan memanggil
+        # _start_live_cam sekali saja setelah probing DirectShow selesai.
+        if not getattr(self, "_camera_probe_pending", False):
+            self.after(
+                180,
+                self._start_live_cam
+            )
 
     def clear_screen(self, exclude=None):
         self._session_cancel.set()
@@ -1331,15 +1339,18 @@ class App(ctk.CTk):
         )
         self.camera_combo.pack(side="left", pady=4)
 
+        self._camera_probe_pending = cached_cams is None
         if cached_cams is None:
             def _probe_cameras_bg():
                 try:
-                    found = list_available_cameras()
+                    with _CAMERA_OPEN_LOCK:
+                        found = list_available_cameras()
                 except Exception:
                     found = ["Camera 0 (Default)"]
                 self._cached_cameras = found
 
                 def _apply_cams():
+                    self._camera_probe_pending = False
                     if getattr(self, "_closing", False):
                         return
                     self.cameras = list(found)
@@ -1350,6 +1361,12 @@ class App(ctk.CTk):
                                 combo.configure(values=self.cameras)
                                 if self.camera_var.get() not in self.cameras and self.cameras:
                                     self.camera_var.set(self.cameras[0])
+                        except tk.TclError:
+                            pass
+                    if not self._session_active and hasattr(self, "live_cam"):
+                        try:
+                            if self.live_cam.winfo_exists():
+                                self._start_live_cam()
                         except tk.TclError:
                             pass
 
@@ -1899,6 +1916,7 @@ class App(ctk.CTk):
         
         
         self.live_cam.canvas.delete("all")
+        self.live_cam._canvas_img_id = None
         self.live_cam.canvas.image = None
         self.live_cam.canvas.create_text(
             self.live_cam.PREVIEW_W // 2, self.live_cam.PREVIEW_H // 2,
