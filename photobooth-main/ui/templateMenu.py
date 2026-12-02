@@ -1,13 +1,45 @@
 import os
+import queue
+import threading
+import tkinter as tk
 import customtkinter as ctk
-from tkinter import messagebox
-from PIL import Image
+from PIL import Image, ImageDraw, ImageTk
+
+from ui.theme import (
+    BG_DARK,
+    BG_INPUT,
+    BLUE,
+    BLUE_HOVER,
+    BORDER_GLOW,
+    CYAN,
+    FG_MUTED,
+    FG_SOFT,
+    FG_TEXT,
+    YELLOW,
+    _draw_burst_lines,
+    bind_smooth_scroll,
+    render_brand_camera_icon,
+    render_dashed_create_card,
+    render_pill_button_image,
+    render_template_card_bg,
+    render_underline_accent,
+    render_wave_strip,
+)
+
+
+# Cache thumbnail PIL lintas kunjungan halaman agar masuk Pilih Template instan
+_GLOBAL_THUMB_CACHE: dict[tuple[str, float, int, int], Image.Image] = {}
+_GLOBAL_THUMB_LOCK = threading.Lock()
 
 
 class TemplatePage(ctk.CTkFrame):
-    CARD_WIDTH = 240
-    CARD_HEIGHT = 260
-    IMAGE_SIZE = (210, 180)
+    """Halaman Pilih Template tema laut pada satu Canvas mulus tanpa lag & tanpa ghosting."""
+
+    CARD_HEIGHT = 272
+    CARD_GAP_X = 20
+    CARD_GAP_Y = 20
+    GRID_PAD_X = 12
+    GRID_PAD_Y = 10
 
     def __init__(
         self,
@@ -16,270 +48,724 @@ class TemplatePage(ctk.CTkFrame):
         on_back=None,
         on_select=None,
         mode="solo",
-        on_create=None
+        on_create=None,
     ):
         super().__init__(
             parent,
-            fg_color="#0b1220"
+            fg_color=BG_DARK,
+            corner_radius=0,
         )
 
-        self.templates = templates
+        self.templates = list(templates or [])
+        self._filtered_templates = list(self.templates)
         self.on_back = on_back
         self.on_select = on_select
         self.mode = mode
         self.on_create = on_create
-        self.template_images = []
+
+        self._destroyed = False
+        self._load_generation = 0
+        self._thumb_queue: queue.Queue = queue.Queue()
+        self._thumb_poll_after = None
+        self._pending_thumb_count = 0
+
+        # Referensi image Tk agar tidak kena garbage collector
+        self._header_bg_tk = None
+        self._footer_bg_tk = None
+        self._brand_icon_tk = None
+        self._underline_tk = None
+        self._back_normal_tk = None
+        self._back_hover_tk = None
+        self._back_img_id = None
+        self._back_rect = (0, 0, 0, 0)
+        self._back_hovered = False
+
+        self._create_normal_tk = None
+        self._create_hover_tk = None
+        self._card_normal_tk = None
+        self._card_hover_tk = None
+        self._thumb_tk_refs: dict[str, ImageTk.PhotoImage] = {}
+
+        # Metadata kartu aktif di grid_canvas untuk hit-testing & hover instan
+        self._card_items: list[dict] = []
+        self._hovered_card_idx: int | None = None
+        self._last_grid_w = 0
+        self._last_card_size = (0, 0)
+
+        self._header_resize_after = None
+        self._grid_resize_after = None
+        self._footer_resize_after = None
+        self._filter_after = None
+        self._last_header_w = 0
+        self._last_footer_w = 0
 
         self.build_ui()
+        self.bind("<Destroy>", self._on_destroy, add="+")
+
+    def _on_destroy(self, event=None):
+        if event is not None and event.widget is not self:
+            return
+        self._destroyed = True
+        self._load_generation += 1
+        for attr in ("_header_resize_after", "_grid_resize_after", "_footer_resize_after", "_filter_after", "_thumb_poll_after"):
+            after_id = getattr(self, attr, None)
+            if after_id is not None:
+                try:
+                    self.after_cancel(after_id)
+                except tk.TclError:
+                    pass
+                setattr(self, attr, None)
 
     def build_ui(self):
         self.build_header()
         self.build_content()
+        self.build_bottom_wave()
+
+    # ── Header Gelombang Laut (DPI-Safe, Tanpa Kotak Siku) ────────
 
     def build_header(self):
-        header = ctk.CTkFrame(
+        self._header_h = 132
+        self.header_canvas = tk.Canvas(
             self,
-            fg_color="#111c31",
-            height=80,
-            corner_radius=0
+            height=self._header_h,
+            bg=BG_DARK,
+            highlightthickness=0,
+            bd=0,
         )
-        header.pack(fill="x")
-        header.pack_propagate(False)
+        self.header_canvas.pack(fill="x")
 
-        back_button = ctk.CTkButton(
-            header,
-            text="← Kembali",
-            width=120,
-            height=38,
-            fg_color="#1d2d48",
-            hover_color="#2b4163",
-            command=self.go_back
+        self._brand_icon_tk = ImageTk.PhotoImage(render_brand_camera_icon(26), master=self)
+        self._underline_tk = ImageTk.PhotoImage(render_underline_accent(176, 13), master=self)
+        self._back_normal_tk = ImageTk.PhotoImage(render_pill_button_image(128, 38, hovered=False), master=self)
+        self._back_hover_tk = ImageTk.PhotoImage(render_pill_button_image(128, 38, hovered=True), master=self)
+
+        self.header_canvas.bind("<Configure>", self._on_header_resize)
+        self.header_canvas.bind("<Motion>", self._on_header_motion)
+        self.header_canvas.bind("<Leave>", self._on_header_leave)
+        self.header_canvas.bind("<Button-1>", self._on_header_click)
+        self.after(10, self._render_header)
+
+    def _on_header_resize(self, _event=None):
+        if self._header_resize_after is not None:
+            try:
+                self.after_cancel(self._header_resize_after)
+            except tk.TclError:
+                pass
+        self._header_resize_after = self.after(55, self._render_header)
+
+    def _render_header(self):
+        self._header_resize_after = None
+        if self._destroyed:
+            return
+        try:
+            if not self.winfo_exists() or not self.header_canvas.winfo_exists():
+                return
+        except tk.TclError:
+            return
+
+        w = max(self.header_canvas.winfo_width(), 1)
+        if w < 120:
+            w = 1200
+        if abs(w - self._last_header_w) < 8 and self._header_bg_tk is not None:
+            return
+        self._last_header_w = w
+        h = self._header_h
+
+        bg_pil = render_wave_strip(w, h, style="header_template")
+        self._header_bg_tk = ImageTk.PhotoImage(bg_pil, master=self)
+
+        c = self.header_canvas
+        c.delete("all")
+        c.create_image(0, 0, anchor="nw", image=self._header_bg_tk)
+
+        # Baris 1: Logo FotoSkuy pojok kiri atas (diukur dengan bbox agar anti-tumpuk di segala DPI)
+        c.create_image(36, 20, image=self._brand_icon_tk)
+        foto_id = c.create_text(55, 20, text="Foto", anchor="w", font=("Segoe UI", 13, "bold"), fill=FG_TEXT)
+        foto_bbox = c.bbox(foto_id)
+        skuy_x = (foto_bbox[2] + 1) if foto_bbox else 96
+        c.create_text(skuy_x, 20, text="Skuy", anchor="w", font=("Segoe UI", 13, "bold"), fill=CYAN)
+
+        # Baris 2: Tombol pill "← Kembali" langsung di atas Canvas (100% transparan mulus)
+        bx0, by0 = 24, 46
+        bw, bh = 128, 38
+        self._back_rect = (bx0, by0, bx0 + bw, by0 + bh)
+        self._back_img_id = c.create_image(
+            bx0,
+            by0,
+            anchor="nw",
+            image=self._back_hover_tk if self._back_hovered else self._back_normal_tk,
         )
-        back_button.pack(
-            side="left",
-            padx=24,
-            pady=20
+        c.create_text(
+            bx0 + bw // 2,
+            by0 + bh // 2,
+            text="←  Kembali",
+            font=("Segoe UI", 11, "bold"),
+            fill=FG_TEXT,
         )
 
+        # Garis pemisah tipis
+        div_x = bx0 + bw + 20
+        c.create_line(div_x, by0 + 4, div_x, by0 + bh - 4, fill="#5b8de6", width=1)
+
+        # Judul "PILIH TEMPLATE" + garis bawah lengkung kuning + garis burst kuning tepat di sebelah kanan judul
         title_text = (
             "PILIH TEMPLATE  •  PLAY TOGETHER"
             if self.mode == "together"
             else "PILIH TEMPLATE"
         )
-        title = ctk.CTkLabel(
-            header,
+        title_id = c.create_text(
+            div_x + 22,
+            by0 + bh // 2 - 2,
             text=title_text,
-            font=("Segoe UI", 25, "bold"),
-            text_color="#f4f7fb"
+            anchor="w",
+            font=("Segoe UI", 21, "bold"),
+            fill=FG_TEXT,
         )
-        title.pack(
-            side="left",
-            padx=20
+        tb = c.bbox(title_id)
+        if tb:
+            tx0, ty0, tx1, ty1 = tb
+            c.create_image((tx0 + tx1) // 2, ty1 + 3, image=self._underline_tk)
+            # Gambar 3 garis aksen burst kuning tepat di kanan judul
+            bx = tx1 + 14
+            by = (ty0 + ty1) // 2 - 4
+            for ang_deg in (-38, -10, 18):
+                import math
+                rad = math.radians(ang_deg)
+                c.create_line(
+                    bx + math.cos(rad) * 4,
+                    by + math.sin(rad) * 4,
+                    bx + math.cos(rad) * 18,
+                    by + math.sin(rad) * 18,
+                    fill=YELLOW,
+                    width=3,
+                    capstyle="round",
+                )
+
+        # Baris 3: Jumlah template tersedia
+        star_id = c.create_text(28, 112, text="✦", anchor="w", font=("Segoe UI", 13, "bold"), fill=YELLOW)
+        sb = c.bbox(star_id)
+        sub_x = (sb[2] + 8) if sb else 48
+        c.create_text(
+            sub_x,
+            112,
+            text=f"{len(self.templates)} template tersedia. Pilih template untuk melihat preview.",
+            anchor="w",
+            font=("Segoe UI", 11, "bold"),
+            fill=FG_SOFT,
         )
+
+    def _point_in_back(self, x: int, y: int) -> bool:
+        r = self._back_rect
+        return r[0] <= x <= r[2] and r[1] <= y <= r[3]
+
+    def _on_header_motion(self, event):
+        hov = self._point_in_back(event.x, event.y)
+        if hov != self._back_hovered:
+            self._back_hovered = hov
+            if self._back_img_id is not None:
+                self.header_canvas.itemconfigure(
+                    self._back_img_id,
+                    image=self._back_hover_tk if hov else self._back_normal_tk,
+                )
+        self.header_canvas.configure(cursor="hand2" if hov else "")
+
+    def _on_header_leave(self, _event=None):
+        if self._back_hovered:
+            self._back_hovered = False
+            if self._back_img_id is not None:
+                self.header_canvas.itemconfigure(self._back_img_id, image=self._back_normal_tk)
+        self.header_canvas.configure(cursor="")
+
+    def _on_header_click(self, event):
+        if self._point_in_back(event.x, event.y):
+            self.go_back()
+
+    # ── Search Bar + Single-Canvas Grid Mulus ─────────────────────
 
     def build_content(self):
-        content = ctk.CTkFrame(
-            self,
-            fg_color="transparent"
-        )
-        content.pack(
-            fill="both",
-            expand=True,
-            padx=50,
-            pady=30
-        )
+        content = ctk.CTkFrame(self, fg_color=BG_DARK, corner_radius=0)
+        content.pack(fill="both", expand=True, padx=24, pady=(2, 4))
 
-        description = ctk.CTkLabel(
+        # Search bar pill biru laut bercahaya
+        search_box = ctk.CTkFrame(
             content,
-            text=(
-                f"{len(self.templates)} template tersedia. "
-                "Pilih template untuk melihat preview."
-            ),
+            fg_color=BG_INPUT,
+            corner_radius=22,
+            border_width=2,
+            border_color=BORDER_GLOW,
+            height=44,
+        )
+        search_box.pack(fill="x", padx=6, pady=(2, 12))
+        search_box.pack_propagate(False)
+
+        ctk.CTkLabel(
+            search_box,
+            text="🔍",
             font=("Segoe UI", 15),
-            text_color="#91a2bb"
-        )
-        description.pack(
-            anchor="w",
-            pady=(0, 16)
-        )
+            text_color=FG_SOFT,
+            width=36,
+        ).pack(side="left", padx=(12, 2))
 
         self.search_entry = ctk.CTkEntry(
-            content,
+            search_box,
             placeholder_text="Cari template...",
-            height=42,
-            corner_radius=12,
-            fg_color="#17243b",
-            border_color="#2b4163"
+            height=34,
+            border_width=0,
+            fg_color="transparent",
+            text_color=FG_TEXT,
+            placeholder_text_color=FG_MUTED,
+            font=("Segoe UI", 13),
         )
-        self.search_entry.pack(
-            fill="x",
-            pady=(0, 25)
+        self.search_entry.pack(side="left", fill="both", expand=True, padx=(2, 14))
+        self.search_entry.bind("<KeyRelease>", self._schedule_filter)
+
+        # Wrapper grid: 1 tk.Canvas murni + 1 CTkScrollbar ramping (0 lag, 0 ghosting)
+        grid_wrap = ctk.CTkFrame(content, fg_color=BG_DARK, corner_radius=0)
+        grid_wrap.pack(fill="both", expand=True)
+        grid_wrap.grid_rowconfigure(0, weight=1)
+        grid_wrap.grid_columnconfigure(0, weight=1)
+
+        self.grid_canvas = tk.Canvas(
+            grid_wrap,
+            bg=BG_DARK,
+            highlightthickness=0,
+            bd=0,
         )
-        self.search_entry.bind(
-            "<KeyRelease>",
-            self.filter_templates
+        self.grid_canvas.grid(row=0, column=0, sticky="nsew")
+
+        self.scrollbar = ctk.CTkScrollbar(
+            grid_wrap,
+            orientation="vertical",
+            command=self.grid_canvas.yview,
+            fg_color="#071948",
+            button_color=BLUE,
+            button_hover_color=BLUE_HOVER,
+            width=12,
         )
+        self.scrollbar.grid(row=0, column=1, sticky="ns", padx=(6, 0), pady=4)
+        self.grid_canvas.configure(yscrollcommand=self.scrollbar.set)
 
-        self.template_grid = ctk.CTkScrollableFrame(
-            content,
-            fg_color="#111c31",
-            corner_radius=16
-        )
-        self.template_grid.pack(
-            fill="both",
-            expand=True
-        )
+        # Kompatibilitas referensi bagi script/test yang mengecek template_grid
+        self.template_grid = self.grid_canvas
 
-        for column in range(3):
-            self.template_grid.grid_columnconfigure(
-                column,
-                weight=1
-            )
+        self.grid_canvas.bind("<Configure>", self._on_grid_resize)
+        self.grid_canvas.bind("<Motion>", self._on_grid_motion)
+        self.grid_canvas.bind("<Leave>", self._on_grid_leave)
+        self.grid_canvas.bind("<Button-1>", self._on_grid_click)
 
-        self.render_templates(self.templates)
-
-    def render_templates(self, templates):
-        for widget in self.template_grid.winfo_children():
-            widget.destroy()
-
-        self.template_images.clear()
-
-        create_card = ctk.CTkButton(
-            self.template_grid,
-            text="+\n\nBUAT TEMPLATE",
-            width=self.CARD_WIDTH,
-            height=self.CARD_HEIGHT,
-            corner_radius=16,
-            font=("Segoe UI", 18, "bold"),
-            fg_color="#17243b",
-            hover_color="#1d2d48",
-            border_width=2,
-            border_color="#34d3ad",
-            command=self.open_template_setup
-        )
-        create_card.grid(
-            row=0,
-            column=0,
-            padx=16,
-            pady=16,
-            sticky="nsew"
+        bind_smooth_scroll(
+            self.grid_canvas,
+            orientation="vertical",
+            speed=1.2,
+            container=grid_wrap,
         )
 
-        if not templates:
-            empty_label = ctk.CTkLabel(
-                self.template_grid,
-                text=(
-                    "Tidak ada template ditemukan.\n"
-                    "Periksa folder assets/templates dan config.json."
-                ),
-                font=("Segoe UI", 15),
-                text_color="#f6b756"
-            )
-            empty_label.grid(
-                row=0,
-                column=1,
-                columnspan=2,
-                padx=20,
-                pady=70
-            )
+        self.after(20, lambda: self.render_templates(self._filtered_templates))
+
+    def build_bottom_wave(self):
+        self.footer_canvas = tk.Canvas(
+            self,
+            height=22,
+            bg=BG_DARK,
+            highlightthickness=0,
+            bd=0,
+        )
+        self.footer_canvas.pack(fill="x", side="bottom")
+        self.footer_canvas.bind("<Configure>", self._on_footer_resize)
+        self.after(25, self._render_footer)
+
+    def _on_footer_resize(self, _event=None):
+        if self._footer_resize_after is not None:
+            try:
+                self.after_cancel(self._footer_resize_after)
+            except tk.TclError:
+                pass
+        self._footer_resize_after = self.after(70, self._render_footer)
+
+    def _render_footer(self):
+        self._footer_resize_after = None
+        if self._destroyed:
+            return
+        try:
+            if not self.winfo_exists() or not self.footer_canvas.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        w = max(self.footer_canvas.winfo_width(), 1)
+        if w < 120:
+            w = 1200
+        if abs(w - self._last_footer_w) < 12 and self._footer_bg_tk is not None:
+            return
+        self._last_footer_w = w
+        self._footer_bg_tk = ImageTk.PhotoImage(
+            render_wave_strip(w, 22, style="footer_studio"),
+            master=self,
+        )
+        self.footer_canvas.delete("all")
+        self.footer_canvas.create_image(0, 0, anchor="nw", image=self._footer_bg_tk)
+
+    def _on_grid_resize(self, _event=None):
+        if self._grid_resize_after is not None:
+            try:
+                self.after_cancel(self._grid_resize_after)
+            except tk.TclError:
+                pass
+        self._grid_resize_after = self.after(70, self._relayout_grid_if_needed)
+
+    def _relayout_grid_if_needed(self):
+        self._grid_resize_after = None
+        if self._destroyed:
+            return
+        try:
+            w = self.grid_canvas.winfo_width()
+        except tk.TclError:
+            return
+        if w > 120 and abs(w - self._last_grid_w) >= 14:
+            self.render_templates(self._filtered_templates, keep_scroll=True)
+
+    # ── Render Kartu Template pada Satu Canvas + Async Thumbnails ─
+
+    def _ensure_card_skins(self, card_w: int, card_h: int):
+        if (card_w, card_h) == self._last_card_size and self._card_normal_tk is not None:
+            return
+        self._last_card_size = (card_w, card_h)
+        self._create_normal_tk = ImageTk.PhotoImage(
+            render_dashed_create_card(card_w, card_h, hovered=False),
+            master=self,
+        )
+        self._create_hover_tk = ImageTk.PhotoImage(
+            render_dashed_create_card(card_w, card_h, hovered=True),
+            master=self,
+        )
+        self._card_normal_tk = ImageTk.PhotoImage(
+            render_template_card_bg(card_w, card_h, hovered=False),
+            master=self,
+        )
+        self._card_hover_tk = ImageTk.PhotoImage(
+            render_template_card_bg(card_w, card_h, hovered=True),
+            master=self,
+        )
+
+    @staticmethod
+    def _resolve_thumb_path(template_data: dict) -> str:
+        p = template_data.get("thumbnail_path")
+        if p and os.path.exists(p):
+            return p
+        p2 = template_data.get("overlay_full_path")
+        if p2 and os.path.exists(p2):
+            return p2
+        return ""
+
+    @staticmethod
+    def _truncate_title(name: str, max_chars: int = 22) -> str:
+        text = (name or "Template").strip()
+        if len(text) <= max_chars:
+            return text
+        return text[: max_chars - 1].rstrip() + "…"
+
+    def render_templates(self, templates, keep_scroll: bool = False):
+        if self._destroyed:
+            return
+        try:
+            if not self.winfo_exists() or not self.grid_canvas.winfo_exists():
+                return
+        except tk.TclError:
             return
 
-        for index, template_data in enumerate(templates, start=1):
-            self.create_template_card(
-                template_data,
-                index
+        self._filtered_templates = list(templates or [])
+        self._load_generation += 1
+        gen = self._load_generation
+
+        prev_y = self.grid_canvas.yview()[0] if keep_scroll else 0.0
+
+        w = max(self.grid_canvas.winfo_width(), 1)
+        if w < 200:
+            w = 1120
+        self._last_grid_w = w
+
+        cols = 3 if w >= 720 else (2 if w >= 460 else 1)
+        avail_w = w - 2 * self.GRID_PAD_X - (cols - 1) * self.CARD_GAP_X
+        card_w = max(210, int(avail_w // cols))
+        card_h = max(246, min(286, int(card_w * 0.78)))
+        self._ensure_card_skins(card_w, card_h)
+
+        # Ukuran maksimum thumbnail di dalam kotak preview atas kartu
+        thumb_max_w = max(120, card_w - 48)
+        thumb_max_h = max(110, int(card_h * 0.64))
+
+        c = self.grid_canvas
+        c.delete("all")
+        self._card_items.clear()
+        self._hovered_card_idx = None
+
+        # Pusatkan grid secara horizontal di dalam canvas
+        total_grid_w = cols * card_w + (cols - 1) * self.CARD_GAP_X
+        origin_x = max(self.GRID_PAD_X, (w - total_grid_w) // 2)
+
+        # ── Kartu 0: BUAT TEMPLATE (Template Studio) ──
+        x0 = origin_x
+        y0 = self.GRID_PAD_Y
+        bg0 = c.create_image(x0, y0, anchor="nw", image=self._create_normal_tk)
+        c.create_text(
+            x0 + card_w // 2,
+            y0 + int(card_h * 0.65),
+            text="BUAT TEMPLATE",
+            font=("Segoe UI", 15, "bold"),
+            fill=FG_TEXT,
+        )
+        c.create_text(
+            x0 + card_w // 2,
+            y0 + int(card_h * 0.77),
+            text="Template Studio",
+            font=("Segoe UI", 11, "bold"),
+            fill=CYAN,
+        )
+        self._card_items.append(
+            {
+                "kind": "create",
+                "rect": (x0, y0, x0 + card_w, y0 + card_h),
+                "bg_id": bg0,
+                "data": None,
+            }
+        )
+
+        pending_loads: list[tuple[int, str, int, int]] = []
+
+        if not self._filtered_templates:
+            empty_x = origin_x + card_w + self.CARD_GAP_X + (total_grid_w - card_w - self.CARD_GAP_X) // 2
+            c.create_text(
+                empty_x if cols > 1 else w // 2,
+                y0 + card_h // 2 if cols > 1 else y0 + card_h + 70,
+                text="Tidak ada template ditemukan.\nCoba kata kunci lain atau buat template baru.",
+                font=("Segoe UI", 13, "bold"),
+                fill=YELLOW,
+                justify="center",
+            )
+            total_h = y0 + card_h + (140 if cols == 1 else 28)
+            c.configure(scrollregion=(0, 0, w, total_h))
+            c.yview_moveto(0.0)
+            return
+
+        # ── Kartu 1..N: Template Photobooth ──
+        for idx, tmpl in enumerate(self._filtered_templates, start=1):
+            row = idx // cols
+            col = idx % cols
+            cx0 = origin_x + col * (card_w + self.CARD_GAP_X)
+            cy0 = self.GRID_PAD_Y + row * (card_h + self.CARD_GAP_Y)
+
+            bg_id = c.create_image(cx0, cy0, anchor="nw", image=self._card_normal_tk)
+
+            stage_cx = cx0 + card_w // 2
+            stage_cy = cy0 + int(card_h * 0.405)
+
+            thumb_path = self._resolve_thumb_path(tmpl)
+            thumb_tk = None
+            cache_key = None
+            if thumb_path:
+                try:
+                    mtime = os.path.getmtime(thumb_path)
+                except OSError:
+                    mtime = 0.0
+                cache_key = (thumb_path, mtime, thumb_max_w, thumb_max_h)
+                with _GLOBAL_THUMB_LOCK:
+                    cached_pil = _GLOBAL_THUMB_CACHE.get(cache_key)
+                if cached_pil is not None:
+                    tk_key = f"{thumb_path}|{thumb_max_w}x{thumb_max_h}"
+                    thumb_tk = self._thumb_tk_refs.get(tk_key)
+                    if thumb_tk is None:
+                        thumb_tk = ImageTk.PhotoImage(cached_pil, master=self)
+                        self._thumb_tk_refs[tk_key] = thumb_tk
+
+            if thumb_tk is not None:
+                thumb_id = c.create_image(stage_cx, stage_cy, image=thumb_tk)
+                placeholder_id = None
+            else:
+                thumb_id = c.create_image(stage_cx, stage_cy)
+                placeholder_id = c.create_text(
+                    stage_cx,
+                    stage_cy,
+                    text="🖼️" if not thumb_path else "Memuat...",
+                    font=("Segoe UI", 11 if thumb_path else 28, "bold"),
+                    fill=FG_MUTED,
+                )
+                if thumb_path:
+                    pending_loads.append((len(self._card_items), thumb_path, thumb_max_w, thumb_max_h))
+
+            # Judul template bersih di bawah (disisakan ruang untuk ikon panah di kanan)
+            title_x = cx0 + (card_w - 28) // 2
+            title_y = cy0 + int(card_h * 0.885)
+            max_chars = max(14, int((card_w - 78) / 8.2))
+            c.create_text(
+                title_x,
+                title_y,
+                text=self._truncate_title(tmpl.get("name", "Template"), max_chars=max_chars),
+                font=("Segoe UI", 13, "bold"),
+                fill=FG_TEXT,
             )
 
-    def create_template_card(self, template_data, position):
-        thumbnail_path = template_data.get("thumbnail_path")
-
-        if (
-            not thumbnail_path
-            or not os.path.exists(thumbnail_path)
-        ):
-            thumbnail_path = template_data.get(
-                "overlay_full_path"
+            self._card_items.append(
+                {
+                    "kind": "template",
+                    "rect": (cx0, cy0, cx0 + card_w, cy0 + card_h),
+                    "bg_id": bg_id,
+                    "thumb_id": thumb_id,
+                    "placeholder_id": placeholder_id,
+                    "data": tmpl,
+                }
             )
 
-        card_image = None
+        total_rows = (len(self._filtered_templates) + 1 + cols - 1) // cols
+        total_h = self.GRID_PAD_Y * 2 + total_rows * card_h + max(0, total_rows - 1) * self.CARD_GAP_Y + 12
+        c.configure(scrollregion=(0, 0, w, total_h))
+        c.yview_moveto(prev_y if keep_scroll else 0.0)
 
-        if thumbnail_path and os.path.exists(thumbnail_path):
+        # Decode thumbnail yang belum ada di cache di background thread -> 0 freeze!
+        self._pending_thumb_count = len(pending_loads)
+        if pending_loads:
+            threading.Thread(
+                target=self._decode_thumbnails_worker,
+                args=(gen, pending_loads),
+                daemon=True,
+            ).start()
+            self._schedule_thumb_poll()
+
+    def _schedule_thumb_poll(self):
+        if self._destroyed or self._thumb_poll_after is not None:
+            return
+        try:
+            self._thumb_poll_after = self.after(20, self._poll_thumb_queue)
+        except tk.TclError:
+            pass
+
+    def _poll_thumb_queue(self):
+        self._thumb_poll_after = None
+        if self._destroyed:
+            return
+        processed = 0
+        try:
+            while processed < 6:
+                gen, card_idx, path, max_w, max_h, pil_thumb = self._thumb_queue.get_nowait()
+                processed += 1
+                if gen == self._load_generation:
+                    self._pending_thumb_count = max(0, self._pending_thumb_count - 1)
+                    if pil_thumb is not None:
+                        self._apply_decoded_thumbnail(gen, card_idx, path, max_w, max_h, pil_thumb)
+        except queue.Empty:
+            pass
+        if not self._destroyed and (self._pending_thumb_count > 0 or not self._thumb_queue.empty()):
+            self._schedule_thumb_poll()
+
+    def _decode_thumbnails_worker(self, gen: int, jobs: list[tuple[int, str, int, int]]):
+        for card_idx, path, max_w, max_h in jobs:
+            if self._destroyed or gen != self._load_generation:
+                return
+            pil_thumb = None
             try:
-                pil_image = Image.open(thumbnail_path)
-                pil_image.thumbnail(
-                    self.IMAGE_SIZE,
-                    Image.LANCZOS
-                )
+                mtime = os.path.getmtime(path)
+                cache_key = (path, mtime, max_w, max_h)
+                with _GLOBAL_THUMB_LOCK:
+                    pil_thumb = _GLOBAL_THUMB_CACHE.get(cache_key)
+                if pil_thumb is None:
+                    with Image.open(path) as src:
+                        pil_thumb = src.convert("RGBA")
+                    pil_thumb.thumbnail((max_w, max_h), Image.LANCZOS)
+                    with _GLOBAL_THUMB_LOCK:
+                        _GLOBAL_THUMB_CACHE[cache_key] = pil_thumb
+            except Exception as err:
+                print(f"Gagal memuat thumbnail '{path}': {err}")
+            if not self._destroyed and gen == self._load_generation:
+                self._thumb_queue.put((gen, card_idx, path, max_w, max_h, pil_thumb))
 
-                card_image = ctk.CTkImage(
-                    light_image=pil_image,
-                    dark_image=pil_image,
-                    size=self.IMAGE_SIZE
-                )
+    def _apply_decoded_thumbnail(self, gen: int, card_idx: int, path: str, max_w: int, max_h: int, pil_thumb: Image.Image):
+        if self._destroyed or gen != self._load_generation:
+            return
+        if not (0 <= card_idx < len(self._card_items)):
+            return
+        try:
+            if not self.grid_canvas.winfo_exists():
+                return
+            item = self._card_items[card_idx]
+            tk_key = f"{path}|{max_w}x{max_h}"
+            tk_img = self._thumb_tk_refs.get(tk_key)
+            if tk_img is None:
+                tk_img = ImageTk.PhotoImage(pil_thumb, master=self)
+                self._thumb_tk_refs[tk_key] = tk_img
+            self.grid_canvas.itemconfigure(item["thumb_id"], image=tk_img)
+            if item.get("placeholder_id") is not None:
+                self.grid_canvas.delete(item["placeholder_id"])
+                item["placeholder_id"] = None
+        except tk.TclError:
+            pass
 
-                # Referensi harus disimpan agar gambar tidak hilang.
-                self.template_images.append(card_image)
+    # ── Interaksi Hover & Klik di Canvas Grid ─────────────────────
 
-            except Exception as error:
-                print(
-                    f"Gagal membuka gambar "
-                    f"'{thumbnail_path}': {error}"
-                )
+    def _find_card_at(self, canvas_x: float, canvas_y: float) -> int | None:
+        for idx, item in enumerate(self._card_items):
+            x0, y0, x1, y1 = item["rect"]
+            if x0 <= canvas_x <= x1 and y0 <= canvas_y <= y1:
+                return idx
+        return None
 
-        template_name = template_data.get(
-            "name",
-            "Template"
-        )
+    def _set_card_hover(self, new_idx: int | None):
+        if new_idx == self._hovered_card_idx:
+            return
+        prev = self._hovered_card_idx
+        self._hovered_card_idx = new_idx
+        try:
+            if prev is not None and 0 <= prev < len(self._card_items):
+                p_item = self._card_items[prev]
+                normal_img = self._create_normal_tk if p_item["kind"] == "create" else self._card_normal_tk
+                self.grid_canvas.itemconfigure(p_item["bg_id"], image=normal_img)
+            if new_idx is not None and 0 <= new_idx < len(self._card_items):
+                n_item = self._card_items[new_idx]
+                hover_img = self._create_hover_tk if n_item["kind"] == "create" else self._card_hover_tk
+                self.grid_canvas.itemconfigure(n_item["bg_id"], image=hover_img)
+            self.grid_canvas.configure(cursor="hand2" if new_idx is not None else "")
+        except tk.TclError:
+            pass
 
-        button = ctk.CTkButton(
-            self.template_grid,
-            text=(
-                template_name
-                if card_image
-                else f"🖼️\n\n{template_name}"
-            ),
-            image=card_image,
-            compound="top",
-            width=self.CARD_WIDTH,
-            height=self.CARD_HEIGHT,
-            corner_radius=16,
-            font=("Segoe UI", 16, "bold"),
-            fg_color="#17243b",
-            hover_color="#1d2d48",
-            border_width=1,
-            border_color="#2b4163",
-            command=lambda data=template_data: (
-                self.select_template(data)
-            )
-        )
+    def _on_grid_motion(self, event):
+        cx = self.grid_canvas.canvasx(event.x)
+        cy = self.grid_canvas.canvasy(event.y)
+        self._set_card_hover(self._find_card_at(cx, cy))
 
-        row = position // 3
-        column = position % 3
+    def _on_grid_leave(self, _event=None):
+        self._set_card_hover(None)
 
-        button.grid(
-            row=row,
-            column=column,
-            padx=16,
-            pady=16,
-            sticky="nsew"
-        )
+    def _on_grid_click(self, event):
+        cx = self.grid_canvas.canvasx(event.x)
+        cy = self.grid_canvas.canvasy(event.y)
+        idx = self._find_card_at(cx, cy)
+        if idx is None:
+            return
+        item = self._card_items[idx]
+        if item["kind"] == "create":
+            self.open_template_setup()
+        elif item["data"] is not None:
+            self.select_template(item["data"])
+
+    # ── Pencarian & Navigasi ──────────────────────────────────────
+
+    def _schedule_filter(self, _event=None):
+        if self._filter_after is not None:
+            try:
+                self.after_cancel(self._filter_after)
+            except tk.TclError:
+                pass
+        self._filter_after = self.after(110, self.filter_templates)
 
     def filter_templates(self, event=None):
+        self._filter_after = None
         keyword = self.search_entry.get().strip().lower()
-
         if not keyword:
-            filtered_templates = self.templates
+            filtered = self.templates
         else:
-            filtered_templates = [
+            filtered = [
                 template
                 for template in self.templates
-                if keyword in template.get(
-                    "name",
-                    ""
-                ).lower()
+                if keyword in template.get("name", "").lower()
             ]
-
-        self.render_templates(filtered_templates)
+        self.render_templates(filtered, keep_scroll=False)
 
     def select_template(self, template_data):
         if self.on_select:

@@ -5,19 +5,22 @@ import cv2
 from PIL import Image
 
 from upscale_engine import AIUpscaler
-
-# Palet warna diselaraskan dengan app.py
-ACCENT = "#f0627b"
-ACCENT_HOVER = "#ff7f96"
-BG_DARK = "#0b1220"
-BG_MID = "#111c31"
-BG_CARD = "#17243b"
-BG_SURFACE = "#1d2d48"
-BORDER = "#2b4163"
-FG_TEXT = "#f4f7fb"
-FG_MUTED = "#91a2bb"
-GREEN = "#34d3ad"
-ORANGE = "#f6b756"
+from ui.theme import (
+    ACCENT,
+    ACCENT_HOVER,
+    BG_CARD,
+    BG_DARK,
+    BG_MID,
+    BG_SURFACE,
+    BLUE,
+    BLUE_HOVER,
+    BORDER,
+    FG_MUTED,
+    FG_TEXT,
+    GREEN,
+    ORANGE,
+    bind_smooth_scroll,
+)
 
 
 class UpscaleWindow(ctk.CTkFrame):
@@ -85,8 +88,11 @@ class UpscaleWindow(ctk.CTkFrame):
             preview_wrapper,
             fg_color="transparent",
             orientation="horizontal",
+            scrollbar_button_color=BLUE,
+            scrollbar_button_hover_color=BLUE_HOVER,
         )
         self.photos_scroll.pack(fill="both", expand=True, padx=12, pady=(0, 12))
+        bind_smooth_scroll(self.photos_scroll, orientation="horizontal", speed=1.2)
 
         self._render_raw_photos()
 
