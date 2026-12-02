@@ -197,37 +197,31 @@ class PreviewWindow:
         }
 
         actions = [
-            ("📸  Download Foto", SURFACE, GREEN, self._on_upload_photo),
+            ("📥  Download", GREEN, BG, "#57e0bd", BG, self._on_upload_photo),
         ]
-        if self.gif_path and os.path.exists(self.gif_path):
-            actions.append(("🎞  Download GIF", SURFACE, ORANGE, self._on_upload_gif))
         if self.print_callback:
-            actions.append(("🖨  Print Foto", SURFACE, BLUE, self._on_print))
+            actions.append(("🖨  Print Foto", SURFACE, BLUE, BLUE, BG, self._on_print))
         actions.extend([
-            ("🔄  Ulang Semua", SURFACE, ORANGE, self._on_retake),
-            ("✓  Selesai", SURFACE, MUTED, self._on_save),
+            ("🔄  Ulang Semua", SURFACE, ORANGE, ORANGE, BG, self._on_retake),
+            ("✓  Selesai", SURFACE, MUTED, MUTED, BG, self._on_save),
         ])
 
-        if self.bundle_callback and self.gif_path and os.path.exists(self.gif_path):
-            bundle = tk.Button(btn_frame, text="📦  Download Foto + GIF (1 QR)",
-                               bg=GREEN, fg=BG, activebackground="#57e0bd", activeforeground=BG,
-                               command=self._on_upload_bundle, **btn_style)
-            bundle.grid(row=0, column=0, columnspan=len(actions), padx=4, pady=(0, 8), sticky="ew")
-
-        for column, (label, bg, fg, callback) in enumerate(actions):
-            button = tk.Button(btn_frame, text=label, bg=bg, fg=fg,
-                               activebackground=fg, activeforeground=BG,
-                               command=callback, **btn_style)
-            button.grid(row=1, column=column, padx=4, sticky="ew")
+        for column, (label, bg, fg, active_bg, active_fg, callback) in enumerate(actions):
+            button = tk.Button(
+                btn_frame,
+                text=label,
+                bg=bg,
+                fg=fg,
+                activebackground=active_bg,
+                activeforeground=active_fg,
+                command=callback,
+                **btn_style,
+            )
+            button.grid(row=0, column=column, padx=4, sticky="ew")
             btn_frame.grid_columnconfigure(column, weight=1)
             self._focus_widgets.append(button)
             button.bind("<Return>", lambda _event, target=button: target.invoke())
             button.bind("<space>", lambda _event, target=button: target.invoke())
-
-        if self.bundle_callback and self.gif_path and os.path.exists(self.gif_path):
-            self._focus_widgets.insert(0, bundle)
-            bundle.bind("<Return>", lambda _event: bundle.invoke())
-            bundle.bind("<space>", lambda _event: bundle.invoke())
 
         self._idle_timer = IdleTimer(self.root, 120, self._on_idle_timeout)
         if self._focus_widgets:
