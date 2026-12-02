@@ -10,7 +10,8 @@ from logging.handlers import RotatingFileHandler
 import cv2
 import numpy as np
 from PIL import Image, ImageTk
-
+from datetime import datetime
+from naming import build_paths, new_sid
 from camera_engine import PhotoBoothEngine, list_available_cameras, get_group_guide_box
 from preview_window import PreviewWindow
 from print_manager import PrintDialog
@@ -615,6 +616,8 @@ class App(ctk.CTk):
         self._session_cancel = threading.Event()
         self._ui_queue = queue.Queue()
         self._ui_after = None
+        self._session_frame_lock = threading.Lock()
+        self._latest_session_frame = None
         self._selected_template = None
         self._selected_scale = 1
         self._upscale_window = None
@@ -624,6 +627,7 @@ class App(ctk.CTk):
         self.timer_var = ctk.StringVar(value="6")
         self.challenge_pose_var = ctk.BooleanVar(value=False)
         self.templates = []
+        self.owner_name_var = ctk.StringVar(value="")
         self._template_cards = []
 
         # Shortcut dasar
@@ -957,20 +961,48 @@ class App(ctk.CTk):
         )
 
     def show_together_room_page(self, template_data):
-        self.clear_screen()
+      self.clear_screen()
 
-        if not hasattr(self, "page_container") or not self.page_container.winfo_exists():
-            self.page_container = ctk.CTkFrame(self, fg_color="transparent")
-            self.page_container.pack(fill="both", expand=True)
+      if not hasattr(self, "page_container") or not self.page_container.winfo_exists():
+          self.page_container = ctk.CTkFrame(self, fg_color="transparent")
+          self.page_container.pack(fill="both", expand=True)
 
-        self._together_page = TogetherRoomPage(
-            self.page_container,
-            template_data=template_data,
-            on_back=lambda: self.show_template_preview_page(template_data),
-            on_session_complete=self._on_together_capture_complete,
-        )
-        self.current_page = self._together_page
-        self.current_page.pack(fill="both", expand=True)
+      # [BARU] Bar input Nama Host di bagian atas layar Play Together
+      host_bar = ctk.CTkFrame(self.page_container, fg_color=BG_MID, corner_radius=0, height=44)
+      host_bar.pack(fill="x", side="top")
+      ctk.CTkLabel(
+          host_bar,
+          text="👤 Nama Host (opsional):",
+          font=("Segoe UI", 11, "bold"),
+          text_color=FG_TEXT,
+      ).pack(side="left", padx=(16, 8), pady=8)
+      self.together_host_entry = ctk.CTkEntry(
+          host_bar,
+          textvariable=self.owner_name_var,
+          placeholder_text="guest",
+          width=220,
+          height=30,
+          fg_color=BG_SURFACE,
+          border_color=BORDER,
+      )
+      self.together_host_entry.pack(side="left", pady=7)
+      self.together_host_entry.bind(
+          "<KeyRelease>",
+          lambda _e: self._together_page.room.set_host_name(self._get_owner_name())
+          if getattr(self, "_together_page", None)
+          else None,
+      )
+
+      self._together_page = TogetherRoomPage(
+          self.page_container,
+          template_data=template_data,
+          on_back=lambda: self.show_template_preview_page(template_data),
+          on_session_complete=self._on_together_capture_complete,
+      )
+      self.current_page = self._together_page
+      self.current_page.pack(fill="both", expand=True)
+      # [PINDAH KE SINI] Sinkronkan nama host SETELAH TogetherRoomPage selesai dibuat
+      self._together_page.room.set_host_name(self._get_owner_name())
 
     def show_template_slot_editor(self, editor_data):
         try:
@@ -1068,26 +1100,31 @@ class App(ctk.CTk):
             self._ui_queue.put((callback, args))
 
     def _poll_ui_queue(self):
+        processed = 0
         try:
-            while not self._closing:
+            while not self._closing and processed < 8:
                 callback, args = self._ui_queue.get_nowait()
-
+                processed += 1
                 try:
                     callback(*args)
                 except Exception:
                     logging.exception("Callback UI gagal")
-
                     if self._session_active and not self._closing:
                         self._finish_session_ui()
-
         except queue.Empty:
             pass
 
+        latest_frame = None
+        with self._session_frame_lock:
+            if self._latest_session_frame is not None:
+                latest_frame = self._latest_session_frame
+                self._latest_session_frame = None
+        if latest_frame is not None and not self._closing:
+            self._display_session_frame(latest_frame)
+
         if not self._closing:
-            self._ui_after = self.after(
-                25,
-                self._poll_ui_queue
-            )
+            self.update_idletasks()
+            self._ui_after = self.after(25, self._poll_ui_queue)
 
     # ── Layout builders ─────────────────────────────────────────
 
@@ -1296,6 +1333,32 @@ class App(ctk.CTk):
         self.timer_entry.bind("<Return>", self._normalize_timer_input)
         self.timer_entry.bind("<FocusOut>", self._normalize_timer_input)
         ctk.CTkLabel(timer_control, text="detik", width=48, font=("Segoe UI", 11, "bold"), text_color=FG_MUTED).pack(side="left", padx=(8, 0))
+
+        name_card = ctk.CTkFrame(
+          self.sidebar_default_frame,
+          fg_color=BG_CARD,
+          corner_radius=CORNER_RADIUS,
+          border_width=1,
+          border_color=BORDER,
+        )
+        name_card.pack(padx=14, pady=(0, 8), fill="x")
+        ctk.CTkLabel(
+            name_card,
+            text="👤  Nama (opsional)",
+            font=("Segoe UI", 12, "bold"),
+            text_color=FG_TEXT,
+        ).pack(anchor="w", padx=14, pady=(10, 2))
+        self.owner_name_entry = ctk.CTkEntry(
+            name_card,
+            textvariable=self.owner_name_var,
+            height=34,
+            placeholder_text="guest",
+            font=("Segoe UI", 12),
+            fg_color=BG_SURFACE,
+            border_color=BORDER,
+            corner_radius=10,
+        )
+        self.owner_name_entry.pack(padx=12, pady=(0, 10), fill="x")
 
         challenge_card = ctk.CTkFrame(
             self.sidebar_default_frame,
@@ -1617,14 +1680,14 @@ class App(ctk.CTk):
 
     def _start_configured_session(self, event=None):
         """Mulai sesi hanya setelah pengguna selesai mengatur timer."""
-        if self._closing or self._session_active:
-            return
-
-        # Jika sedang di Play Together Room, Space memulai foto bersama.
+        # Jika sedang di Play Together Room, Space memulai foto bersama (kecuali saat mengetik timer/nama).
         together_page = getattr(self, "_together_page", None)
         if together_page is not None and not getattr(together_page, "_destroyed", True):
             focused = self.focus_get()
-            if event is not None and focused is getattr(together_page, "timer_entry", None):
+            if event is not None and focused in (
+                getattr(together_page, "timer_entry", None),
+                getattr(self, "together_host_entry", None),
+            ):
                 return
             together_page.start_together_capture()
             return
@@ -1637,9 +1700,9 @@ class App(ctk.CTk):
         except tk.TclError:
             return
 
-        # Jangan mulai saat Space dipakai untuk mengetik di Entry.
+        # Jangan mulai saat Space dipakai untuk mengetik di kolom timer atau nama.
         focused = self.focus_get()
-        if event is not None and focused is self.timer_entry:
+        if event is not None and focused in (self.timer_entry, getattr(self, "owner_name_entry", None)):
             return
 
         self._normalize_timer_input()
@@ -1663,7 +1726,8 @@ class App(ctk.CTk):
             self._finish_session_ui()
             messagebox.showerror("Kamera Sibuk", "Kamera belum selesai merespons. Tunggu sebentar lalu coba lagi.")
             return
-
+        
+        
         self.live_cam.canvas.delete("all")
         self.live_cam.canvas.image = None
         self.live_cam.canvas.create_text(
@@ -1707,6 +1771,12 @@ class App(ctk.CTk):
     def _selected_timer_seconds(self):
         return self._normalize_timer_input()
 
+    def _enqueue_session_frame(self, frame):
+     if self._closing or frame is None:
+         return
+     with self._session_frame_lock:
+         self._latest_session_frame = frame
+
     def _display_session_frame(self, frame):
         """Render frame sesi pada canvas utama. Dipanggil hanya dari thread UI."""
         if self._closing or frame is None or not hasattr(self, "live_cam"):
@@ -1716,7 +1786,9 @@ class App(ctk.CTk):
                 return
             rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
             image = Image.fromarray(rgb)
-            image = self.live_cam._resize_frame_to_fill(image)
+            canvas_w = max(self.live_cam.canvas.winfo_width(), 2)
+            canvas_h = max(self.live_cam.canvas.winfo_height(), 2)
+            image.thumbnail((canvas_w, canvas_h), Image.BILINEAR)
             self.live_cam._update_canvas(image)
         except (tk.TclError, cv2.error):
             logging.exception("Frame sesi gagal ditampilkan")
@@ -1729,9 +1801,7 @@ class App(ctk.CTk):
                 cancel_event=self._session_cancel,
                 timer_seconds=timer_seconds,
                 challenge_mode=challenge_mode,
-                frame_callback=lambda frame: self._run_on_ui(
-                    self._display_session_frame, frame
-                ),
+                frame_callback=self._enqueue_session_frame,
             )
             engine.filter_idx = filter_idx
             success = engine.capture()
@@ -1775,11 +1845,6 @@ class App(ctk.CTk):
                     together_room.notify_processing(
                         f"Host sedang menyusun template ({scale}x)..."
                     )
-                together_room = getattr(engine, "together_room", None)
-                if together_room is not None:
-                    together_room.notify_processing(
-                        f"Host sedang menyusun template ({scale}x)..."
-                    )
             else:
                 engine.photo_boxes = [
                     get_group_guide_box(img.shape[1], img.shape[0])
@@ -1817,6 +1882,20 @@ class App(ctk.CTk):
             "bundle": threading.Lock(),
         }
 
+    def _get_owner_name(self) -> str:
+      return (self.owner_name_var.get() or "").strip() or "guest"
+
+    def _ensure_session_meta(self, engine, reset: bool = False):
+      if reset or not getattr(engine, "session_sid", None):
+          engine.session_sid = new_sid()
+          engine.session_now = datetime.now()
+      mode = "together" if getattr(engine, "is_together", False) else "solo"
+      together_room = getattr(engine, "together_room", None)
+      host_name = getattr(together_room, "host_name", None) if mode == "together" else None
+      engine.owner_name = (host_name or self._get_owner_name()).strip() or "guest"
+      engine.session_mode = mode
+      engine.session_template = engine.config.get("name", "template")
+
     def _upload_shared_asset(
         self,
         engine,
@@ -1824,13 +1903,10 @@ class App(ctk.CTk):
         composite_path: str,
         gif_path: str | None,
         force_reupload: bool = False,
-    ) -> str | None:
-        """
-        Upload aset ke Supabase Storage dan simpan link publiknya di cache sesi.
-        Host dan Guest selalu memakai 1 link Supabase yang sama persis.
-        """
+        ) -> str | None:
         if not hasattr(engine, "shared_links"):
             self._init_shared_upload_state(engine)
+        self._ensure_session_meta(engine, reset=False)
 
         kind_lock = engine._kind_locks.get(kind) or engine._upload_lock
         with kind_lock:
@@ -1839,29 +1915,71 @@ class App(ctk.CTk):
                 if existing:
                     return existing
 
+            paths = build_paths(
+                engine.owner_name,
+                engine.session_mode,
+                engine.session_template,
+                now=engine.session_now,
+                sid=engine.session_sid,
+            )
             try:
-                if kind == "bundle":
-                    if not gif_path or not os.path.isfile(gif_path):
-                        return None
-                    upload_target = engine.upload_manager.create_bundle(composite_path, gif_path)
-                elif kind == "gif":
-                    if not gif_path or not os.path.isfile(gif_path):
-                        return None
-                    upload_target = gif_path
-                else:
-                    upload_target = composite_path
+                final_ext = os.path.splitext(composite_path)[1] or ".jpg"
+                final_remote = paths["file_path"]("final", final_ext)
+                final_link = engine.upload_manager.upload_file(
+                    composite_path, remote_path=final_remote, upsert=True
+                )
+                if not final_link:
+                    raise RuntimeError(engine.upload_manager.last_error or "Gagal upload foto final.")
+                engine.shared_links["photo"] = final_link
 
-                link = engine.upload_manager.upload_file(upload_target)
+                gif_remote, gif_link = None, None
+                if gif_path and os.path.isfile(gif_path):
+                    gif_ext = os.path.splitext(gif_path)[1] or ".gif"
+                    gif_remote = paths["file_path"]("gif", gif_ext)
+                    gif_link = engine.upload_manager.upload_file(
+                        gif_path, remote_path=gif_remote, upsert=True
+                    )
+                    if gif_link:
+                        engine.shared_links["gif"] = gif_link
+
+                raw_files = list(getattr(engine, "raw_photo_paths", None) or engine.save_raw_photos(suffix="raw"))
+                uploaded_raws = []
+                for idx, rpath in enumerate(raw_files, start=1):
+                    if os.path.isfile(rpath):
+                        rext = os.path.splitext(rpath)[1] or ".jpg"
+                        rremote = paths["file_path"](f"raw-{idx}", rext)
+                        if engine.upload_manager.upload_file(rpath, remote_path=rremote, upsert=True):
+                            uploaded_raws.append(rremote)
+
+                if kind == "bundle" and gif_path and os.path.isfile(gif_path):
+                    bundle_local = engine.upload_manager.create_bundle(composite_path, gif_path)
+                    bundle_remote = paths["file_path"]("bundle", "zip")
+                    bundle_link = engine.upload_manager.upload_file(
+                        bundle_local, remote_path=bundle_remote, upsert=True
+                    )
+                    if bundle_link:
+                        engine.shared_links["bundle"] = bundle_link
+
+                engine.upload_manager.insert_photo_session(
+                    session_id=paths["sid"],
+                    owner_name=paths["owner_name"],
+                    mode=paths["mode"],
+                    template=paths["template_slug"],
+                    final_path=final_remote,
+                    gif_path=gif_remote,
+                    raw_paths=uploaded_raws,
+                )
+                link = engine.shared_links.get(kind) or final_link
             except Exception:
                 logging.exception("Gagal mengupload %s ke Supabase", kind)
                 link = None
 
             together_room = getattr(engine, "together_room", None)
-            if link:
-                engine.shared_links[kind] = link
-                if together_room is not None:
-                    together_room.set_shared_download_link(kind, link)
-            elif together_room is not None:
+            if link and together_room is not None:
+                for k in ("photo", "gif", "bundle"):
+                    if engine.shared_links.get(k):
+                        together_room.set_shared_download_link(k, engine.shared_links[k])
+            elif not link and together_room is not None:
                 detail = getattr(engine.upload_manager, "last_error", "").strip()
                 together_room.set_shared_download_link(
                     kind,
@@ -1936,20 +2054,21 @@ class App(ctk.CTk):
 
             def handle_upload_done(link):
                 if link:
-                    qr_path = engine.upload_manager.generate_qr(link)
+                    self._ensure_session_meta(engine, reset=False)
+                    landing_url = engine.upload_manager.build_landing_url(engine.session_sid)
+                    qr_path = engine.upload_manager.generate_qr(landing_url)
                     reupload = lambda: do_upload(upload_path, include_gif=include_gif, force_reupload=True)
                     return_to_result = lambda: self._show_preview(
                         engine, composite_path, gif_path
                     )
-                    self._set_status_safe("✅ Link Supabase siap (sama untuk Host & Guest)!" if is_together else "✅ Upload selesai!", GREEN)
+                    self._set_status_safe("✅ Link siap (sama untuk Host & Guest)!" if is_together else "✅ Upload selesai!", GREEN)
                     engine.upload_manager.show_qr_window(
                         qr_path,
-                        link,
-                        40,
-                        reupload,
-                        return_to_result,
-                        download_label="Foto + GIF — buka ZIP untuk mengambil keduanya" if include_gif else upload_type,
-                        timeout_callback=self._finish_session,
+                        landing_url,
+                        reupload_callback=reupload,
+                        close_callback=return_to_result,
+                        download_label="Foto + GIF — buka halaman untuk mengunduh" if include_gif else upload_type,
+                        owner_name=engine.owner_name,
                         wait=False,
                         parent=self,
                     )
@@ -2292,6 +2411,7 @@ class App(ctk.CTk):
         for attr, target_state in (
             ("camera_combo", "readonly" if enabled else "disabled"),
             ("timer_entry", state),
+            ("owner_name_entry", state),  
             ("start_session_button", "normal" if enabled else "disabled"),
             ("cancel_session_button", "disabled" if enabled else "normal"),
             ("back_button", "normal" if enabled else "disabled"),

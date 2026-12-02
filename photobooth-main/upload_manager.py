@@ -13,6 +13,7 @@ import threading
 import time
 import zipfile
 import math
+import webbrowser
 
 # Membaca konfigurasi dari file .env di folder aplikasi (dan fallback cwd)
 load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
@@ -35,6 +36,7 @@ class UploadManager:
         self.supabase_url = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
         self.supabase_key = os.getenv("SUPABASE_KEY", "").strip()
         self.supabase_bucket = os.getenv("SUPABASE_BUCKET", "").strip()
+        self.landing_base_url = os.getenv("LANDING_BASE_URL", "").strip().rstrip("/")
         self.last_error = ""
 
         self._validate_config()
@@ -51,6 +53,13 @@ class UploadManager:
 
         if not self.supabase_bucket:
             missing.append("SUPABASE_BUCKET")
+
+        if not self.landing_base_url:
+            missing.append("LANDING_BASE_URL")
+        elif not self.landing_base_url.startswith(("http://", "https://")):
+            raise RuntimeError(
+                "LANDING_BASE_URL tidak valid. Formatnya harus https://domain-anda.com"
+         )
 
         if missing:
             raise RuntimeError(
@@ -99,11 +108,68 @@ class UploadManager:
             pass
         return (response.text or "").strip()[:300]
 
+    def get_public_url(self, remote_path: str) -> str:
+        clean_path = str(remote_path).lstrip("/")
+        return (
+            f"{self.supabase_url}/storage/v1/object/public/"
+            f"{self.supabase_bucket}/{clean_path}"
+        )
+
+    def insert_photo_session(
+        self,
+        session_id: str,
+        owner_name: str,
+        mode: str,
+        template: str,
+        final_path: str,
+        gif_path: str | None = None,
+        raw_paths: list[str] | None = None,
+    ) -> bool:
+        url = f"{self.supabase_url}/rest/v1/photo_sessions"
+        headers = {
+            "apikey": self.supabase_key,
+            "Content-Type": "application/json",
+            "Prefer": "return=minimal,resolution=ignore-duplicates",
+        }
+        is_modern_key = self.supabase_key.startswith(("sb_secret_", "sb_publishable_"))
+        if not is_modern_key:
+            headers["Authorization"] = f"Bearer {self.supabase_key}"
+
+        payload = {
+            "session_id": session_id,
+            "owner_name": (owner_name or "").strip() or "guest",
+            "mode": "together" if mode == "together" else "solo",
+            "template": template,
+            "final_path": final_path,
+            "gif_path": gif_path,
+            "raw_paths": list(raw_paths or []),
+        }
+        try:
+            resp = requests.post(url, headers=headers, json=payload, timeout=(10, 20))
+            if (
+                is_modern_key
+                and resp.status_code in (400, 401, 403)
+                and "authorization" in self._extract_error_detail(resp).lower()
+            ):
+                headers["Authorization"] = f"Bearer {self.supabase_key}"
+                resp = requests.post(url, headers=headers, json=payload, timeout=(10, 20))
+            if resp.status_code in (200, 201, 204, 409):
+                return True
+            self.last_error = (
+                f"Insert photo_sessions gagal (HTTP {resp.status_code}): "
+                f"{self._extract_error_detail(resp)}"
+            )
+            logging.error("[Supabase] %s", self.last_error)
+            return False
+        except requests.RequestException as err:
+            self.last_error = f"Insert photo_sessions error: {err}"
+            logging.error("[Supabase] %s", self.last_error)
+            return False
     # ─────────────────────────────────────────────────────────────
     # UPLOAD
     # ─────────────────────────────────────────────────────────────
 
-    def upload_file(self, filepath):
+    def upload_file(self, filepath, remote_path=None, upsert=True):
         """
         Upload file ke Supabase Storage.
 
@@ -124,7 +190,7 @@ class UploadManager:
         extension = os.path.splitext(original_filename)[1].lower()
 
         # Nama acak agar file tidak menimpa file sebelumnya
-        remote_filename = f"{uuid.uuid4().hex}{extension}"
+        remote_filename = str(remote_path).lstrip("/") if remote_path else f"{uuid.uuid4().hex}{extension}"
 
         # Deteksi Content-Type standar (hindari MIME non-standar dari registry Windows)
         content_type = _MIME_TYPES.get(extension)
@@ -142,7 +208,7 @@ class UploadManager:
         headers = {
             "apikey": self.supabase_key,
             "Content-Type": content_type,
-            "x-upsert": "false",
+            "x-upsert": "true" if upsert else "false",
         }
         # Key format baru Supabase (sb_secret_ / sb_publishable_) bukan JWT,
         # sehingga dikirim melalui header `apikey` saja; legacy JWT (eyJ...)
@@ -175,10 +241,7 @@ class UploadManager:
                 print(f"[Supabase] Respons diterima: HTTP {response.status_code}")
 
                 if response.status_code in (200, 201):
-                    public_url = (
-                        f"{self.supabase_url}/storage/v1/object/public/"
-                        f"{self.supabase_bucket}/{remote_filename}"
-                    )
+                    public_url = self.get_public_url(remote_filename)
 
                     self.last_error = ""
                     logging.info("[Supabase] Upload berhasil: %s", public_url)
@@ -216,10 +279,8 @@ class UploadManager:
                             timeout=(10, 45),
                         )
                     if response.status_code in (200, 201):
-                        public_url = (
-                            f"{self.supabase_url}/storage/v1/object/public/"
-                            f"{self.supabase_bucket}/{remote_filename}"
-                        )
+                        public_url = self.get_public_url(remote_filename)
+
                         self.last_error = ""
                         logging.info("[Supabase] Upload berhasil (fallback Bearer): %s", public_url)
                         return public_url
@@ -336,102 +397,47 @@ class UploadManager:
     # QR WINDOW (Tkinter — lebih cantik dari OpenCV)
     # ─────────────────────────────────────────────────────────────
 
+    def build_landing_url(self, session_id: str) -> str:
+      clean_sid = str(session_id or "").strip()
+      return f"{self.landing_base_url}/?s={clean_sid}"
+
     def show_qr_window(
-        self, qr_path, url, timeout=40, reupload_callback=None, close_callback=None,
-        download_label="Foto",
-        timeout_callback=None, wait=True, parent=None,
+      self,
+      qr_path,
+      url,
+      timeout=None,
+      reupload_callback=None,
+      close_callback=None,
+      download_label="Foto",
+      timeout_callback=None,
+      wait=True,
+      parent=None,
+      owner_name=None,
     ):
-        """Tampilkan QR dengan countdown visual, tombol Tutup & Upload Ulang."""
+        """Tampilkan QR code landing page tanpa countdown otomatis."""
+        del timeout, timeout_callback
+
         with Image.open(qr_path) as source:
-            qr_img_raw = source.resize((280, 280), Image.LANCZOS)
+            qr_img_raw = source.resize((270, 270), Image.LANCZOS)
+
         is_embedded = parent is not None
         if is_embedded:
-            root = tk.Frame(parent, bg="#0f3460")
+            root = tk.Frame(parent, bg="#0b1220")
             root.place(x=0, y=0, relwidth=1, relheight=1)
             root.lift()
         else:
             root = tk.Toplevel()
             root.title(f"Scan untuk Download {download_label}")
-            root.configure(bg="#0f3460")
+            root.configure(bg="#0b1220")
             root.resizable(False, False)
             root.grab_set()
 
-        # ── Title ──────────────────────────────────────────────
-        tk.Label(
-            root,
-            text="📸 SCAN UNTUK DOWNLOAD",
-            font=("Segoe UI", 18, "bold"),
-            bg="#0f3460",
-            fg="#e94560",
-        ).pack(pady=(18, 2))
-
-        tk.Label(
-            root, text=download_label, font=("Segoe UI", 12, "bold"),
-            bg="#0f3460", fg="#00d4aa",
-        ).pack(pady=4)
-
-        tk.Label(
-            root, text="Scan QR, lalu tekan Download di halaman yang terbuka.",
-            font=("Segoe UI", 10), bg="#0f3460", fg="#a8a8b3",
-        ).pack(padx=16)
-
-        tk.Label(
-            root,
-            text="Foto tersimpan di Supabase Storage",
-            font=("Segoe UI", 10),
-            bg="#0f3460",
-            fg="#a8a8b3",
-        ).pack()
-
-        # ── QR Image ───────────────────────────────────────────
-        qr_tk = ImageTk.PhotoImage(qr_img_raw, master=root)
-
-        qr_frame = tk.Label(
-            root, image=qr_tk, bg="white", relief="flat", bd=8
-        )
-        qr_frame.image = qr_tk  # prevent GC
-        qr_frame.pack(padx=28, pady=14)
-
-        # ── URL Label ──────────────────────────────────────────
-        url_display = url if len(url) < 52 else url[:49] + "…"
-        tk.Label(
-            root,
-            text=url_display,
-            font=("Consolas", 9),
-            bg="#0f3460",
-            fg="#00d4aa",
-            wraplength=320,
-        ).pack(pady=(0, 6))
-
-        # ── Countdown ─────────────────────────────────────────
-        count_var = tk.StringVar(value=f"⏱ {timeout} detik")
-        count_label = tk.Label(
-            root,
-            textvariable=count_var,
-            font=("Segoe UI", 14),
-            bg="#0f3460",
-            fg="#f5a623",
-        )
-        count_label.pack(pady=4)
-
-        # ── Buttons ────────────────────────────────────────────
-        btn_frame = tk.Frame(root, bg="#0f3460")
-        btn_frame.pack(pady=14)
-
-        timer_id = None
         closed = False
-
-        def cancel_timer():
-            nonlocal timer_id
-            if timer_id is not None:
-                root.after_cancel(timer_id)
-                timer_id = None
 
         def on_destroy(event):
             nonlocal closed
             if event.widget is root:
                 closed = True
-                cancel_timer()
 
         root.bind("<Destroy>", on_destroy, add="+")
 
@@ -440,7 +446,6 @@ class UploadManager:
             if closed:
                 return False
             closed = True
-            cancel_timer()
             root.destroy()
             return True
 
@@ -450,66 +455,137 @@ class UploadManager:
             if close_callback:
                 close_callback()
 
-        def on_close():
-            close_window()
-
         def on_reupload():
             if not destroy_window():
                 return
             if reupload_callback:
                 reupload_callback()
 
-        btn_close = tk.Button(
+        top_bar = tk.Frame(root, bg="#0b1220")
+        top_bar.pack(fill="x", padx=18, pady=(14, 0))
+        tk.Button(
+            top_bar,
+            text="✕",
+            font=("Segoe UI", 12, "bold"),
+            bg="#1d2d48",
+            fg="#f4f7fb",
+            activebackground="#f0627b",
+            activeforeground="white",
+            relief="flat",
+            cursor="hand2",
+            width=3,
+            command=close_window,
+        ).pack(side="right")
+
+        tk.Label(
+            root,
+            text="📸 SCAN UNTUK DOWNLOAD",
+            font=("Segoe UI", 18, "bold"),
+            bg="#0b1220",
+            fg="#f0627b",
+        ).pack(pady=(6, 2))
+
+        display_owner = (owner_name or "").strip() or "guest"
+        tk.Label(
+            root,
+            text=f"👤 {display_owner}  •  {download_label}",
+            font=("Segoe UI", 12, "bold"),
+            bg="#0b1220",
+            fg="#34d3b0",
+        ).pack(pady=4)
+
+        tk.Label(
+            root,
+            text="Scan QR dengan kamera HP untuk mengunduh, mengedit teks, atau membagikan foto.",
+            font=("Segoe UI", 10),
+            bg="#0b1220",
+            fg="#91a2bb",
+        ).pack(padx=20)
+
+        qr_tk = ImageTk.PhotoImage(qr_img_raw, master=root)
+        qr_frame = tk.Label(root, image=qr_tk, bg="white", relief="flat", bd=10)
+        qr_frame.image = qr_tk
+        qr_frame.pack(padx=28, pady=14)
+
+        url_display = url if len(url) < 58 else url[:55] + "…"
+        url_lbl = tk.Label(
+            root,
+            text=url_display,
+            font=("Consolas", 10, "underline"),
+            bg="#0b1220",
+            fg="#34d3b0",
+            cursor="hand2",
+            wraplength=420,
+        )
+        url_lbl.pack(pady=(0, 6))
+        url_lbl.bind("<Button-1>", lambda _e: webbrowser.open(url))
+
+        copy_status = tk.Label(
+            root,
+            text="",
+            font=("Segoe UI", 9, "bold"),
+            bg="#0b1220",
+            fg="#34d3b0",
+        )
+        copy_status.pack(pady=(0, 6))
+
+        def copy_url():
+            try:
+                root.clipboard_clear()
+                root.clipboard_append(url)
+                root.update()
+                copy_status.configure(text="✓ Link berhasil disalin ke clipboard")
+            except Exception:
+                copy_status.configure(text="Gagal menyalin link")
+
+        btn_frame = tk.Frame(root, bg="#0b1220")
+        btn_frame.pack(pady=12)
+
+        tk.Button(
             btn_frame,
-            text="✖  Tutup",
+            text="📋  Salin Link",
             font=("Segoe UI", 11, "bold"),
-            bg="#e94560",
+            bg="#1d2d48",
+            fg="#f4f7fb",
+            activebackground="#2b4163",
+            activeforeground="white",
+            relief="flat",
+            cursor="hand2",
+            padx=16,
+            pady=8,
+            command=copy_url,
+        ).grid(row=0, column=0, padx=8)
+
+        if reupload_callback:
+            tk.Button(
+                btn_frame,
+                text="🔄  Upload Ulang",
+                font=("Segoe UI", 11, "bold"),
+                bg="#17243b",
+                fg="#34d3b0",
+                activebackground="#34d3b0",
+                activeforeground="#0b1220",
+                relief="flat",
+                cursor="hand2",
+                padx=16,
+                pady=8,
+                command=on_reupload,
+            ).grid(row=0, column=1, padx=8)
+
+        tk.Button(
+            btn_frame,
+            text="Tutup",
+            font=("Segoe UI", 11, "bold"),
+            bg="#f0627b",
             fg="white",
-            activebackground="#c73652",
+            activebackground="#ff7f96",
             relief="flat",
             cursor="hand2",
             padx=18,
             pady=8,
-            command=on_close,
-        )
-        btn_close.grid(row=0, column=0, padx=10)
+            command=close_window,
+        ).grid(row=0, column=2, padx=8)
 
-        if reupload_callback:
-            btn_reup = tk.Button(
-                btn_frame,
-                text="🔄  Upload Ulang",
-                font=("Segoe UI", 11, "bold"),
-                bg="#16213e",
-                fg="#00d4aa",
-                activebackground="#00d4aa",
-                activeforeground="#16213e",
-                relief="flat",
-                cursor="hand2",
-                padx=18,
-                pady=8,
-                command=on_reupload,
-            )
-            btn_reup.grid(row=0, column=1, padx=10)
-
-        # ── Countdown timer loop ───────────────────────────────
-        deadline = time.monotonic() + timeout
-
-        def _tick():
-            nonlocal timer_id
-            timer_id = None
-            if closed:
-                return
-            remaining = max(0, math.ceil(deadline - time.monotonic()))
-            if remaining <= 0:
-                if destroy_window():
-                    callback = timeout_callback or close_callback
-                    if callback:
-                        callback()
-                return
-            count_var.set(f"⏱ {remaining} detik")
-            timer_id = root.after(1000, _tick)
-
-        timer_id = root.after(1000, _tick)
         if not is_embedded:
             root.protocol("WM_DELETE_WINDOW", close_window)
             if wait:

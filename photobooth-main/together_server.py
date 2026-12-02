@@ -378,6 +378,7 @@ class TogetherRoom:
         self._guest_ws: WebSocketConnection | None = None
         self.guest_connected = False
         self.guest_name = "Teman"
+        self.host_name = "guest"
         self.state = "waiting"  # waiting | ready | capturing | processing | result
         self.capture_in_progress = False
 
@@ -420,6 +421,11 @@ class TogetherRoom:
 
         # WebRTC peer manager (otomatis fallback ke WebSocket jika tidak tersedia/gagal)
         self.webrtc = WebRTCHostManager(self)
+
+    def set_host_name(self, name: str):
+        cleaned = (name or "").strip() or "guest"
+        with self._lock:
+            self.host_name = cleaned
 
     def attach_guest(self, ws: WebSocketConnection) -> bool:
         with self._lock:

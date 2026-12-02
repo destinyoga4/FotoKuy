@@ -8,3 +8,5 @@ qr_share_internet.png
 .env
 .env.*
 !.env.example
+landing/config.js
+!landing/config.js

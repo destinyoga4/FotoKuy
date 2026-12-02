@@ -312,6 +312,7 @@ class PhotoBoothEngine:
 
         self.meme_manager = MemeManager()
         self.upload_manager = UploadManager()
+        self.raw_photo_paths = []
 
         # Filter & upscale state
         self.filter_idx = 0  # FILTER_NORMAL
@@ -614,6 +615,8 @@ class PhotoBoothEngine:
             saved_paths.append(filepath)
 
         logging.info("Foto %s disimpan (%d file) di: %s", suffix, len(saved_paths), raw_dir)
+        if suffix == "raw" or not self.raw_photo_paths:
+          self.raw_photo_paths = list(saved_paths)
         return saved_paths
 
     def _collect_motion_frames(self, pre_roll, shutter_frame):

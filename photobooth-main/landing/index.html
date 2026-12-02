@@ -1,0 +1,1091 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>FotoSkuy — Unduh & Bagikan Foto</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Caveat:wght@700&family=Playfair+Display:wght@700&family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet" />
+  <script src="./config.js"></script>
+  <style>
+    :root {
+      --bg: #0b1220;
+      --bg-mid: #111c31;
+      --card: #17243b;
+      --surface: #1d2d48;
+      --border: #2b4163;
+      --text: #f4f7fb;
+      --muted: #91a2bb;
+      --teal: #34d3b0;
+      --teal-dark: #0b1220;
+      --pink: #f0627b;
+      --pink-hover: #ff7f96;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at top, #15233d 0%, var(--bg) 60%);
+      color: var(--text);
+      min-height: 100vh;
+      padding-bottom: 92px;
+    }
+    .container {
+      max-width: 560px;
+      margin: 0 auto;
+      padding: 18px 16px 32px;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 16px;
+    }
+    .brand {
+      font-weight: 800;
+      font-size: 1.25rem;
+      letter-spacing: -0.02em;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .brand span { color: var(--teal); }
+    .badge {
+      background: var(--card);
+      border: 1px solid var(--border);
+      color: var(--teal);
+      font-size: 0.78rem;
+      font-weight: 700;
+      padding: 5px 11px;
+      border-radius: 999px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 16px;
+      margin-bottom: 14px;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.28);
+    }
+    .owner-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .owner-name {
+      font-size: 1.05rem;
+      font-weight: 700;
+    }
+    .owner-sub {
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+    .canvas-wrap {
+      position: relative;
+      width: 100%;
+      background: #070b13;
+      border-radius: 14px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+    canvas#photoCanvas {
+      display: block;
+      max-width: 100%;
+      max-height: 68vh;
+      width: auto;
+      height: auto;
+      cursor: grab;
+    }
+    canvas#photoCanvas.dragging { cursor: grabbing; touch-action: none; }
+    .gif-box {
+      margin-top: 14px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+    }
+    .gif-box img {
+      width: 100%;
+      max-height: 46vh;
+      object-fit: contain;
+      border-radius: 12px;
+      background: #070b13;
+      border: 1px solid var(--border);
+    }
+    .section-title {
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: var(--teal);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      margin-bottom: 10px;
+    }
+    .btn-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 9px;
+    }
+    @media (min-width: 440px) {
+      .btn-grid.two-col { grid-template-columns: 1fr 1fr; }
+    }
+    button, .btn-link {
+      font-family: inherit;
+      font-size: 0.92rem;
+      font-weight: 700;
+      border: none;
+      border-radius: 12px;
+      padding: 12px 14px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      text-decoration: none;
+      transition: transform 0.12s ease, opacity 0.15s ease, background 0.15s ease;
+    }
+    button:active, .btn-link:active { transform: scale(0.98); }
+    .btn-teal { background: var(--teal); color: var(--teal-dark); }
+    .btn-pink { background: var(--pink); color: #fff; }
+    .btn-pink:hover { background: var(--pink-hover); }
+    .btn-surface {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .btn-danger {
+      background: rgba(240, 98, 123, 0.16);
+      color: var(--pink);
+      border: 1px solid rgba(240, 98, 123, 0.4);
+    }
+    .raw-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 8px;
+    }
+    .raw-chip {
+      font-size: 0.8rem;
+      padding: 7px 11px;
+      border-radius: 9px;
+      background: var(--bg-mid);
+      color: var(--teal);
+      border: 1px solid var(--border);
+    }
+    /* Editor Controls */
+    .editor-row {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 10px;
+      flex-wrap: wrap;
+    }
+    .editor-row input[type="text"], .editor-row select {
+      flex: 1;
+      min-width: 140px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-family: inherit;
+      font-size: 0.9rem;
+    }
+    .editor-row input[type="color"] {
+      width: 44px;
+      height: 40px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--surface);
+      padding: 2px;
+      cursor: pointer;
+    }
+    .swatches {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .swatch {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      border: 2px solid var(--border);
+      padding: 0;
+    }
+    .slider-wrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex: 1;
+      font-size: 0.84rem;
+      color: var(--muted);
+    }
+    .slider-wrap input[type="range"] {
+      flex: 1;
+      accent-color: var(--teal);
+    }
+    .hint {
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-bottom: 10px;
+    }
+    /* Sticky Share Bar */
+    .sticky-share {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+      background: linear-gradient(to top, rgba(11, 18, 32, 0.98) 75%, rgba(11, 18, 32, 0));
+      z-index: 40;
+      display: flex;
+      justify-content: center;
+    }
+    .sticky-share button {
+      width: 100%;
+      max-width: 528px;
+      padding: 15px 20px;
+      font-size: 1rem;
+      border-radius: 14px;
+      background: linear-gradient(135deg, var(--teal) 0%, #24b897 100%);
+      color: var(--teal-dark);
+      box-shadow: 0 8px 24px rgba(52, 211, 176, 0.32);
+    }
+    /* Status / Empty */
+    .state-box {
+      text-align: center;
+      padding: 48px 20px;
+    }
+    .state-box h2 { font-size: 1.2rem; margin-bottom: 8px; }
+    .state-box p { color: var(--muted); font-size: 0.92rem; }
+    .hidden { display: none !important; }
+
+    /* Share Modal / Bottom Sheet */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(5, 9, 17, 0.74);
+      backdrop-filter: blur(4px);
+      z-index: 90;
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+    }
+    @media (min-width: 641px) {
+      .modal-backdrop { align-items: center; padding: 16px; }
+    }
+    .share-sheet {
+      width: 100%;
+      max-width: 440px;
+      background: var(--bg-mid);
+      border: 1px solid var(--border);
+      border-radius: 22px 22px 0 0;
+      padding: 14px 18px calc(22px + env(safe-area-inset-bottom));
+      box-shadow: 0 -10px 36px rgba(0, 0, 0, 0.45);
+    }
+    @media (min-width: 641px) {
+      .share-sheet { border-radius: 20px; padding: 20px; }
+    }
+    .sheet-pill {
+      width: 40px;
+      height: 4px;
+      border-radius: 99px;
+      background: var(--border);
+      margin: 0 auto 12px;
+    }
+    @media (min-width: 641px) { .sheet-pill { display: none; } }
+    .sheet-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 16px;
+    }
+    .sheet-head h3 { font-size: 1.05rem; font-weight: 800; }
+    .close-btn {
+      width: 34px;
+      height: 34px;
+      padding: 0;
+      border-radius: 10px;
+      background: var(--surface);
+      color: var(--text);
+      font-size: 1rem;
+    }
+    .share-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px 8px;
+    }
+    .share-item {
+      background: transparent;
+      color: var(--text);
+      padding: 8px 4px;
+      flex-direction: column;
+      gap: 7px;
+      font-size: 0.78rem;
+      font-weight: 600;
+    }
+    .share-icon {
+      width: 48px;
+      height: 48px;
+      border-radius: 15px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      font-size: 1.25rem;
+    }
+    .app-guide {
+      margin-top: 14px;
+      padding: 12px;
+      border-radius: 12px;
+      background: var(--card);
+      border: 1px solid var(--teal);
+      font-size: 0.85rem;
+      line-height: 1.45;
+    }
+    .app-guide a {
+      display: inline-block;
+      margin-top: 8px;
+      color: var(--teal);
+      font-weight: 700;
+      text-decoration: underline;
+    }
+    .toast {
+      position: fixed;
+      top: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: var(--teal);
+      color: var(--teal-dark);
+      font-weight: 800;
+      font-size: 0.86rem;
+      padding: 10px 18px;
+      border-radius: 999px;
+      z-index: 120;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="brand">📸 Foto<span>Skuy</span></div>
+      <div class="badge" id="modeBadge">Memuat...</div>
+    </header>
+
+    <div id="loadingBox" class="card state-box">
+      <h2>Memuat fotomu...</h2>
+      <p>Sedang mengambil data sesi dari server.</p>
+    </div>
+
+    <div id="emptyBox" class="card state-box hidden">
+      <h2>Foto tidak ditemukan atau sudah dihapus.</h2>
+      <p>Pastikan link yang dibuka benar atau hubungi petugas photobooth.</p>
+    </div>
+
+    <main id="mainContent" class="hidden">
+      <section class="card">
+        <div class="owner-row">
+          <div>
+            <div class="owner-name" id="ownerDisplay">👤 guest</div>
+            <div class="owner-sub" id="sessionMeta"></div>
+          </div>
+        </div>
+        <div class="canvas-wrap">
+          <canvas id="photoCanvas"></canvas>
+        </div>
+        <div id="gifSection" class="gif-box hidden">
+          <div class="section-title">🎞 Boomerang / GIF</div>
+          <img id="gifPreview" alt="GIF FotoSkuy" />
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="section-title">⬇️ Unduh Hasil</div>
+        <div class="btn-grid two-col">
+          <button type="button" class="btn-teal" id="btnDownloadFinal">📸 Download Foto</button>
+          <button type="button" class="btn-pink hidden" id="btnDownloadGif">🎞 Download GIF</button>
+        </div>
+        <div id="rawSection" class="hidden" style="margin-top: 10px;">
+          <button type="button" class="btn-surface" id="btnDownloadAllRaw" style="width: 100%;">
+            🗂 Download Foto Mentah (<span id="rawCount">0</span>)
+          </button>
+          <div class="raw-list" id="rawChips"></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="section-title">✏️ Editor Teks</div>
+        <p class="hint">Tambahkan tulisan lalu geser langsung di atas foto. Hasil edit siap di-export atau dibagikan.</p>
+        <div class="editor-row">
+          <button type="button" class="btn-teal" id="btnAddText">+ Tambah Teks</button>
+          <button type="button" class="btn-danger" id="btnDeleteLayer" disabled>🗑 Hapus Layer</button>
+          <button type="button" class="btn-surface" id="btnResetEditor">↺ Reset</button>
+        </div>
+        <div class="editor-row">
+          <input type="text" id="textInput" placeholder="Ketik teks di sini..." disabled />
+          <select id="fontSelect" disabled>
+            <option value="'Plus Jakarta Sans', sans-serif">Jakarta Sans</option>
+            <option value="'Playfair Display', serif">Playfair Serif</option>
+            <option value="'Caveat', cursive">Caveat Handwriting</option>
+            <option value="'Bebas Neue', sans-serif">Bebas Neue</option>
+          </select>
+        </div>
+        <div class="editor-row" style="align-items: center;">
+          <input type="color" id="colorInput" value="#ffffff" disabled />
+          <div class="swatches">
+            <button type="button" class="swatch" data-color="#ffffff" style="background:#ffffff" aria-label="Putih"></button>
+            <button type="button" class="swatch" data-color="#0b1220" style="background:#0b1220" aria-label="Gelap"></button>
+            <button type="button" class="swatch" data-color="#34d3b0" style="background:#34d3b0" aria-label="Teal"></button>
+            <button type="button" class="swatch" data-color="#f0627b" style="background:#f0627b" aria-label="Pink"></button>
+            <button type="button" class="swatch" data-color="#f6b756" style="background:#f6b756" aria-label="Kuning"></button>
+          </div>
+          <div class="slider-wrap">
+            <span>Ukuran</span>
+            <input type="range" id="sizeSlider" min="2" max="18" step="0.5" value="6" disabled />
+          </div>
+        </div>
+        <button type="button" class="btn-surface" id="btnExportEdit" style="width: 100%; margin-top: 4px;">
+          💾 Export PNG Resolusi Asli
+        </button>
+      </section>
+    </main>
+  </div>
+
+  <div class="sticky-share hidden" id="stickyShareBar">
+    <button type="button" id="btnShareMain">📤 Bagikan</button>
+  </div>
+
+  <!-- Fallback Share Modal / Bottom Sheet -->
+  <div class="modal-backdrop hidden" id="shareModal" role="dialog" aria-modal="true" aria-labelledby="shareModalTitle">
+    <div class="share-sheet" id="shareSheet">
+      <div class="sheet-pill"></div>
+      <div class="sheet-head">
+        <h3 id="shareModalTitle">Bagikan foto</h3>
+        <button type="button" class="close-btn" id="btnCloseShare" aria-label="Tutup">✕</button>
+      </div>
+      <div class="share-grid">
+        <button type="button" class="share-item" data-share="wa">
+          <div class="share-icon">💬</div><span>WhatsApp</span>
+        </button>
+        <button type="button" class="share-item" data-share="tg">
+          <div class="share-icon">✈️</div><span>Telegram</span>
+        </button>
+        <button type="button" class="share-item" data-share="fb">
+          <div class="share-icon">📘</div><span>Facebook</span>
+        </button>
+        <button type="button" class="share-item" data-share="x">
+          <div class="share-icon">𝕏</div><span>X</span>
+        </button>
+        <button type="button" class="share-item" data-share="ig">
+          <div class="share-icon">📷</div><span>Instagram</span>
+        </button>
+        <button type="button" class="share-item" data-share="tt">
+          <div class="share-icon">🎵</div><span>TikTok</span>
+        </button>
+        <button type="button" class="share-item" data-share="copy">
+          <div class="share-icon">🔗</div><span>Salin Link</span>
+        </button>
+        <button type="button" class="share-item" data-share="save">
+          <div class="share-icon">⬇️</div><span>Simpan Foto</span>
+        </button>
+      </div>
+      <div id="appGuideBox" class="app-guide hidden"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script>
+    (function () {
+      const cfg = window.FOTOSKUY_CONFIG || {};
+      const SUPABASE_URL = (cfg.SUPABASE_URL || "").replace(/\/+$/, "");
+      const ANON_KEY = (cfg.ANON_KEY || "").trim();
+      const BUCKET = (cfg.SUPABASE_BUCKET || "photobooth").trim();
+
+      const params = new URLSearchParams(window.location.search);
+      const sid = (params.get("s") || "").trim();
+
+      const loadingBox = document.getElementById("loadingBox");
+      const emptyBox = document.getElementById("emptyBox");
+      const mainContent = document.getElementById("mainContent");
+      const stickyShareBar = document.getElementById("stickyShareBar");
+      const modeBadge = document.getElementById("modeBadge");
+      const ownerDisplay = document.getElementById("ownerDisplay");
+      const sessionMeta = document.getElementById("sessionMeta");
+      const canvas = document.getElementById("photoCanvas");
+      const ctx = canvas.getContext("2d");
+
+      let sessionData = null;
+      let baseImage = null;
+      let finalUrl = "";
+      let gifUrl = "";
+      let rawUrls = [];
+
+      // Text Editor State
+      let layers = [];
+      let selectedId = null;
+      let draggingId = null;
+      let dragOffset = { x: 0, y: 0 };
+      let layerCounter = 0;
+
+      // Pre-loaded File in memory for synchronous navigator.share()
+      let preparedShareFile = null;
+      let sharePrepTimer = null;
+
+      function slugify(str, fallback = "guest") {
+        const clean = (str || "")
+          .normalize("NFKD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-+|-+$/g, "")
+          .slice(0, 24)
+          .replace(/^-+|-+$/g, "");
+        return clean || fallback;
+      }
+
+      function buildPublicUrl(path) {
+        const clean = String(path || "").replace(/^\/+/, "");
+        return `${SUPABASE_URL}/storage/v1/object/public/${BUCKET}/${clean}`;
+      }
+
+      function showToast(msg) {
+        const el = document.getElementById("toast");
+        el.textContent = msg;
+        el.classList.remove("hidden");
+        clearTimeout(el._t);
+        el._t = setTimeout(() => el.classList.add("hidden"), 2200);
+      }
+
+      function showNotFound() {
+        loadingBox.classList.add("hidden");
+        mainContent.classList.add("hidden");
+        stickyShareBar.classList.add("hidden");
+        emptyBox.classList.remove("hidden");
+        modeBadge.textContent = "Tidak Ditemukan";
+      }
+
+      function getEditedFilename() {
+        const nama = slugify(sessionData?.owner_name, "guest");
+        const tmpl = slugify(sessionData?.template, "default");
+        const id = sessionData?.session_id || sid || "session";
+        return `fotoskuy_${nama}_${tmpl}_${id}_edit.png`;
+      }
+
+      function getFinalFilename() {
+        if (sessionData?.final_path) {
+          return sessionData.final_path.split("/").pop();
+        }
+        return `fotoskuy_${slugify(sessionData?.owner_name, "guest")}_final.jpg`;
+      }
+
+      function renderLayersToContext(targetCtx, w, h, activeId) {
+        targetCtx.clearRect(0, 0, w, h);
+        targetCtx.drawImage(baseImage, 0, 0, w, h);
+
+        layers.forEach((layer) => {
+          const fontSize = Math.max(12, Math.round((layer.sizePct / 100) * w));
+          targetCtx.font = `700 ${fontSize}px ${layer.font}`;
+          targetCtx.textAlign = "center";
+          targetCtx.textBaseline = "middle";
+
+          const x = layer.xPct * w;
+          const y = layer.yPct * h;
+          const lines = (layer.text || "Teks").split("\n");
+          const lineHeight = fontSize * 1.2;
+          const totalH = lines.length * lineHeight;
+
+          // Subtle shadow for readability
+          targetCtx.save();
+          targetCtx.shadowColor = "rgba(0,0,0,0.55)";
+          targetCtx.shadowBlur = Math.max(4, fontSize * 0.14);
+          targetCtx.shadowOffsetY = Math.max(2, fontSize * 0.05);
+          targetCtx.fillStyle = layer.color;
+
+          let maxLineW = 40;
+          lines.forEach((ln, i) => {
+            const ly = y - totalH / 2 + lineHeight * (i + 0.5);
+            const m = targetCtx.measureText(ln);
+            if (m.width > maxLineW) maxLineW = m.width;
+            targetCtx.fillText(ln, x, ly);
+          });
+          targetCtx.restore();
+
+          layer._box = {
+            x: x - maxLineW / 2 - fontSize * 0.35,
+            y: y - totalH / 2 - fontSize * 0.25,
+            w: maxLineW + fontSize * 0.7,
+            h: totalH + fontSize * 0.5,
+          };
+
+          if (activeId && layer.id === activeId) {
+            targetCtx.save();
+            targetCtx.strokeStyle = "#34d3b0";
+            targetCtx.lineWidth = Math.max(2, Math.round(w * 0.004));
+            targetCtx.setLineDash([8, 6]);
+            targetCtx.strokeRect(layer._box.x, layer._box.y, layer._box.w, layer._box.h);
+            targetCtx.restore();
+          }
+        });
+      }
+
+      function renderCanvas() {
+        if (!baseImage) return;
+        renderLayersToContext(ctx, canvas.width, canvas.height, selectedId);
+      }
+
+      function regenerateShareFileNow() {
+        if (!baseImage) return;
+        if (layers.length === 0) {
+          // Export clean original image as File
+          const off = document.createElement("canvas");
+          off.width = baseImage.naturalWidth;
+          off.height = baseImage.naturalHeight;
+          off.getContext("2d").drawImage(baseImage, 0, 0);
+          off.toBlob((blob) => {
+            if (blob) {
+              preparedShareFile = new File([blob], getFinalFilename().replace(/\.\w+$/, ".png"), { type: "image/png" });
+            }
+          }, "image/png");
+          return;
+        }
+        const off = document.createElement("canvas");
+        off.width = baseImage.naturalWidth;
+        off.height = baseImage.naturalHeight;
+        renderLayersToContext(off.getContext("2d"), off.width, off.height, null);
+        off.toBlob((blob) => {
+          if (blob) {
+            preparedShareFile = new File([blob], getEditedFilename(), { type: "image/png" });
+          }
+        }, "image/png");
+      }
+
+      function scheduleShareFileRefresh() {
+        clearTimeout(sharePrepTimer);
+        sharePrepTimer = setTimeout(regenerateShareFileNow, 120);
+      }
+
+      function syncEditorControls() {
+        const layer = layers.find((l) => l.id === selectedId);
+        const textInput = document.getElementById("textInput");
+        const fontSelect = document.getElementById("fontSelect");
+        const colorInput = document.getElementById("colorInput");
+        const sizeSlider = document.getElementById("sizeSlider");
+        const btnDelete = document.getElementById("btnDeleteLayer");
+
+        const active = Boolean(layer);
+        textInput.disabled = !active;
+        fontSelect.disabled = !active;
+        colorInput.disabled = !active;
+        sizeSlider.disabled = !active;
+        btnDelete.disabled = !active;
+
+        if (layer) {
+          textInput.value = layer.text;
+          fontSelect.value = layer.font;
+          colorInput.value = layer.color;
+          sizeSlider.value = layer.sizePct;
+        } else {
+          textInput.value = "";
+        }
+      }
+
+      function getCanvasCoords(e) {
+        const rect = canvas.getBoundingClientRect();
+        const scaleX = canvas.width / rect.width;
+        const scaleY = canvas.height / rect.height;
+        return {
+          x: (e.clientX - rect.left) * scaleX,
+          y: (e.clientY - rect.top) * scaleY,
+        };
+      }
+
+      canvas.addEventListener("pointerdown", (e) => {
+        if (!layers.length) return;
+        const pt = getCanvasCoords(e);
+        let hit = null;
+        for (let i = layers.length - 1; i >= 0; i--) {
+          const b = layers[i]._box;
+          if (b && pt.x >= b.x && pt.x <= b.x + b.w && pt.y >= b.y && pt.y <= b.y + b.h) {
+            hit = layers[i];
+            break;
+          }
+        }
+        if (hit) {
+          e.preventDefault();
+          selectedId = hit.id;
+          draggingId = hit.id;
+          dragOffset.x = pt.x - hit.xPct * canvas.width;
+          dragOffset.y = pt.y - hit.yPct * canvas.height;
+          canvas.classList.add("dragging");
+          canvas.setPointerCapture(e.pointerId);
+        } else {
+          selectedId = null;
+        }
+        syncEditorControls();
+        renderCanvas();
+      });
+
+      canvas.addEventListener("pointermove", (e) => {
+        if (!draggingId) return;
+        e.preventDefault();
+        const layer = layers.find((l) => l.id === draggingId);
+        if (!layer) return;
+        const pt = getCanvasCoords(e);
+        layer.xPct = Math.max(0.05, Math.min(0.95, (pt.x - dragOffset.x) / canvas.width));
+        layer.yPct = Math.max(0.05, Math.min(0.95, (pt.y - dragOffset.y) / canvas.height));
+        renderCanvas();
+      });
+
+      function stopDrag(e) {
+        if (!draggingId) return;
+        draggingId = null;
+        canvas.classList.remove("dragging");
+        try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
+        regenerateShareFileNow();
+      }
+      canvas.addEventListener("pointerup", stopDrag);
+      canvas.addEventListener("pointercancel", stopDrag);
+
+      document.getElementById("btnAddText").addEventListener("click", () => {
+        layerCounter += 1;
+        const newLayer = {
+          id: "layer_" + layerCounter,
+          text: "FotoSkuy ✨",
+          font: "'Plus Jakarta Sans', sans-serif",
+          color: "#ffffff",
+          sizePct: 6,
+          xPct: 0.5,
+          yPct: Math.min(0.85, 0.45 + (layers.length % 4) * 0.08),
+        };
+        layers.push(newLayer);
+        selectedId = newLayer.id;
+        syncEditorControls();
+        renderCanvas();
+        regenerateShareFileNow();
+        document.getElementById("textInput").focus();
+      });
+
+      document.getElementById("textInput").addEventListener("input", (e) => {
+        const layer = layers.find((l) => l.id === selectedId);
+        if (!layer) return;
+        layer.text = e.target.value;
+        renderCanvas();
+        scheduleShareFileRefresh();
+      });
+
+      document.getElementById("fontSelect").addEventListener("change", (e) => {
+        const layer = layers.find((l) => l.id === selectedId);
+        if (!layer) return;
+        layer.font = e.target.value;
+        renderCanvas();
+        regenerateShareFileNow();
+      });
+
+      document.getElementById("colorInput").addEventListener("input", (e) => {
+        const layer = layers.find((l) => l.id === selectedId);
+        if (!layer) return;
+        layer.color = e.target.value;
+        renderCanvas();
+        scheduleShareFileRefresh();
+      });
+
+      document.querySelectorAll(".swatch").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const layer = layers.find((l) => l.id === selectedId);
+          if (!layer) return;
+          layer.color = btn.dataset.color;
+          document.getElementById("colorInput").value = layer.color;
+          renderCanvas();
+          regenerateShareFileNow();
+        });
+      });
+
+      document.getElementById("sizeSlider").addEventListener("input", (e) => {
+        const layer = layers.find((l) => l.id === selectedId);
+        if (!layer) return;
+        layer.sizePct = parseFloat(e.target.value) || 6;
+        renderCanvas();
+        scheduleShareFileRefresh();
+      });
+
+      document.getElementById("btnDeleteLayer").addEventListener("click", () => {
+        if (!selectedId) return;
+        layers = layers.filter((l) => l.id !== selectedId);
+        selectedId = layers.length ? layers[layers.length - 1].id : null;
+        syncEditorControls();
+        renderCanvas();
+        regenerateShareFileNow();
+      });
+
+      document.getElementById("btnResetEditor").addEventListener("click", () => {
+        layers = [];
+        selectedId = null;
+        syncEditorControls();
+        renderCanvas();
+        regenerateShareFileNow();
+        showToast("Editor direset");
+      });
+
+      function triggerBlobDownload(blob, filename) {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+      }
+
+      async function downloadRemoteFile(url, filename) {
+        try {
+          const res = await fetch(url);
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          const blob = await res.blob();
+          triggerBlobDownload(blob, filename);
+        } catch (_) {
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = filename;
+          a.target = "_blank";
+          a.click();
+        }
+      }
+
+      function exportEditedPng() {
+        if (!baseImage) return;
+        const off = document.createElement("canvas");
+        off.width = baseImage.naturalWidth;
+        off.height = baseImage.naturalHeight;
+        renderLayersToContext(off.getContext("2d"), off.width, off.height, null);
+        off.toBlob((blob) => {
+          if (blob) {
+            triggerBlobDownload(blob, getEditedFilename());
+            showToast("PNG hasil edit disimpan");
+          }
+        }, "image/png");
+      }
+
+      function downloadActivePhoto() {
+        if (layers.length > 0) {
+          exportEditedPng();
+        } else if (finalUrl) {
+          downloadRemoteFile(finalUrl, getFinalFilename());
+        }
+      }
+
+      document.getElementById("btnExportEdit").addEventListener("click", exportEditedPng);
+      document.getElementById("btnDownloadFinal").addEventListener("click", () => {
+        if (finalUrl) downloadRemoteFile(finalUrl, getFinalFilename());
+      });
+      document.getElementById("btnDownloadGif").addEventListener("click", () => {
+        if (gifUrl) {
+          const name = sessionData.gif_path.split("/").pop();
+          downloadRemoteFile(gifUrl, name);
+        }
+      });
+      document.getElementById("btnDownloadAllRaw").addEventListener("click", () => {
+        rawUrls.forEach((u, idx) => {
+          const name = sessionData.raw_paths[idx].split("/").pop();
+          setTimeout(() => downloadRemoteFile(u, name), idx * 350);
+        });
+      });
+
+      // Share Modal Logic
+      const shareModal = document.getElementById("shareModal");
+      const appGuideBox = document.getElementById("appGuideBox");
+
+      function openShareModal() {
+        appGuideBox.classList.add("hidden");
+        shareModal.classList.remove("hidden");
+      }
+
+      function closeShareModal() {
+        shareModal.classList.add("hidden");
+      }
+
+      document.getElementById("btnCloseShare").addEventListener("click", closeShareModal);
+      shareModal.addEventListener("click", (e) => {
+        if (e.target === shareModal) closeShareModal();
+      });
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && !shareModal.classList.contains("hidden")) {
+          closeShareModal();
+        }
+      });
+
+      // Primary Share Button — MUST NOT await/fetch before navigator.share()
+      document.getElementById("btnShareMain").addEventListener("click", () => {
+        const file = preparedShareFile;
+        const pageUrl = window.location.href;
+        if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+          try {
+            navigator
+              .share({
+                files: [file],
+                title: "Foto FotoSkuy",
+                text: "Foto dari FotoSkuy",
+                url: pageUrl,
+              })
+              .catch((err) => {
+                if (!err || err.name !== "AbortError") {
+                  openShareModal();
+                }
+              });
+            return;
+          } catch (err) {
+            if (err && err.name === "AbortError") return;
+          }
+        }
+        openShareModal();
+      });
+
+      function copyLink() {
+        const url = window.location.href;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(url).then(() => showToast("Link tersalin")).catch(fallbackCopy);
+        } else {
+          fallbackCopy();
+        }
+        function fallbackCopy() {
+          const ta = document.createElement("textarea");
+          ta.value = url;
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand("copy");
+          ta.remove();
+          showToast("Link tersalin");
+        }
+      }
+
+      document.querySelectorAll(".share-item").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const target = btn.dataset.share;
+          const pageUrl = window.location.href;
+          const shareText = "Foto dari FotoSkuy";
+
+          if (target === "wa") {
+            window.open(`https://wa.me/?text=${encodeURIComponent(shareText + " " + pageUrl)}`, "_blank", "noopener");
+          } else if (target === "tg") {
+            window.open(`https://t.me/share/url?url=${encodeURIComponent(pageUrl)}&text=${encodeURIComponent(shareText)}`, "_blank", "noopener");
+          } else if (target === "fb") {
+            window.open(`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(pageUrl)}`, "_blank", "noopener");
+          } else if (target === "x") {
+            window.open(`https://twitter.com/intent/tweet?text=${encodeURIComponent(shareText)}&url=${encodeURIComponent(pageUrl)}`, "_blank", "noopener");
+          } else if (target === "ig") {
+            downloadActivePhoto();
+            appGuideBox.innerHTML =
+              'Foto sudah tersimpan. Buka Instagram lalu pilih foto ini.<br><a href="https://www.instagram.com/" target="_blank" rel="noopener">Buka Instagram ↗</a>';
+            appGuideBox.classList.remove("hidden");
+          } else if (target === "tt") {
+            downloadActivePhoto();
+            appGuideBox.innerHTML =
+              'Foto sudah tersimpan. Buka TikTok lalu pilih foto ini.<br><a href="https://www.tiktok.com/" target="_blank" rel="noopener">Buka TikTok ↗</a>';
+            appGuideBox.classList.remove("hidden");
+          } else if (target === "copy") {
+            copyLink();
+          } else if (target === "save") {
+            downloadActivePhoto();
+            showToast("Foto disimpan");
+          }
+        });
+      });
+
+      async function init() {
+        if (!sid || !SUPABASE_URL || !ANON_KEY) {
+          showNotFound();
+          return;
+        }
+        try {
+          const headers = {
+            apikey: ANON_KEY,
+            "Content-Type": "application/json",
+          };
+          if (!ANON_KEY.startsWith("sb_publishable_")) {
+            headers.Authorization = `Bearer ${ANON_KEY}`;
+          }
+          const resp = await fetch(`${SUPABASE_URL}/rest/v1/rpc/get_session`, {
+            method: "POST",
+            headers,
+            body: JSON.stringify({ p_sid: sid }),
+          });
+          if (!resp.ok) {
+            showNotFound();
+            return;
+          }
+          const rows = await resp.json();
+          const row = Array.isArray(rows) ? rows[0] : rows;
+          if (!row || !row.final_path) {
+            showNotFound();
+            return;
+          }
+
+          sessionData = row;
+          finalUrl = buildPublicUrl(row.final_path);
+
+          ownerDisplay.textContent = `👤 ${row.owner_name || "guest"}`;
+          modeBadge.textContent = row.mode === "together" ? "Together" : "Solo";
+          sessionMeta.textContent = row.template ? `Template: ${row.template}` : "";
+
+          if (row.gif_path) {
+            gifUrl = buildPublicUrl(row.gif_path);
+            document.getElementById("gifPreview").src = gifUrl;
+            document.getElementById("gifSection").classList.remove("hidden");
+            document.getElementById("btnDownloadGif").classList.remove("hidden");
+          }
+
+          if (Array.isArray(row.raw_paths) && row.raw_paths.length > 0) {
+            rawUrls = row.raw_paths.map(buildPublicUrl);
+            document.getElementById("rawCount").textContent = String(rawUrls.length);
+            const chips = document.getElementById("rawChips");
+            rawUrls.forEach((u, i) => {
+              const b = document.createElement("button");
+              b.type = "button";
+              b.className = "raw-chip";
+              b.textContent = `Mentah ${i + 1}`;
+              b.addEventListener("click", () => {
+                downloadRemoteFile(u, row.raw_paths[i].split("/").pop());
+              });
+              chips.appendChild(b);
+            });
+            document.getElementById("rawSection").classList.remove("hidden");
+          }
+
+          // Pre-load raw final image blob immediately as backup File before canvas loads
+          fetch(finalUrl)
+            .then((r) => (r.ok ? r.blob() : null))
+            .then((b) => {
+              if (b && !preparedShareFile) {
+                preparedShareFile = new File([b], getFinalFilename(), { type: b.type || "image/jpeg" });
+              }
+            })
+            .catch(() => {});
+
+          const img = new Image();
+          img.crossOrigin = "anonymous";
+          img.onload = () => {
+            baseImage = img;
+            canvas.width = img.naturalWidth;
+            canvas.height = img.naturalHeight;
+            renderCanvas();
+            regenerateShareFileNow();
+            loadingBox.classList.add("hidden");
+            mainContent.classList.remove("hidden");
+            stickyShareBar.classList.remove("hidden");
+          };
+          img.onerror = () => showNotFound();
+          img.src = finalUrl;
+        } catch (_) {
+          showNotFound();
+        }
+      }
+
+      init();
+    })();
+  </script>
+</body>
+</html>
