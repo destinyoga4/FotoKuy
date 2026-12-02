@@ -3,15 +3,20 @@ import os
 import threading
 import time
 import tkinter as tk
-from tkinter import messagebox
+from tkinter import filedialog, messagebox
 import webbrowser
 
 import customtkinter as ctk
 import cv2
 import numpy as np
 import qrcode
-from PIL import Image, ImageTk
+from PIL import Image, ImageOps, ImageTk
 
+from background_engine import (
+    BackgroundAsset,
+    load_available_backgrounds,
+    load_background_bgr,
+)
 from camera_engine import (
     PRE_ROLL_FRAMES,
     _beep,
@@ -23,7 +28,6 @@ from filter_engine import FILTER_COUNT, apply_filter, get_filter_name
 from together_server import (
     TogetherRoom,
     TogetherServer,
-    compose_split_frame,
 )
 from tunnel_manager import TunnelManager, get_local_ip
 
@@ -40,6 +44,11 @@ FG_MUTED = "#91a2bb"
 GREEN = "#34d3ad"
 ORANGE = "#f6b756"
 BLUE = "#60a5fa"
+
+# Lock global untuk mencegah bentrok DirectShow saat Room lama melepas kamera
+# bersamaan dengan Room baru membuka kamera.
+_CAMERA_ACCESS_LOCK = threading.Lock()
+_CACHED_CAMERAS: list[str] | None = None
 
 
 class TogetherRoomPage(ctk.CTkFrame):
@@ -68,6 +77,15 @@ class TogetherRoomPage(ctk.CTkFrame):
         self.timer_var = ctk.StringVar(value="5")
         self.link_var = ctk.StringVar(value="Menyiapkan link internet...")
         self.current_filter = 0
+
+        # State opsional penghapus background (default OFF = mode Split-2 klasik)
+        self.bg_removal_var = ctk.BooleanVar(value=False)
+        self.bg_choice_var = ctk.StringVar(value="")
+        self._backgrounds: list[BackgroundAsset] = load_available_backgrounds()
+        self._custom_backgrounds: list[BackgroundAsset] = []
+        self._bg_map: dict[str, BackgroundAsset] = {}
+        self._selected_bg_bgr: np.ndarray | None = None
+        self._bg_thumb_ref = None
 
         self._destroyed = False
         self._capturing = False
@@ -107,6 +125,7 @@ class TogetherRoomPage(ctk.CTkFrame):
         self._active_share_url = self.server.local_url()
 
         self._build_ui()
+        self.bind("<Destroy>", self._on_widget_destroy, add="+")
         self._start_camera()
         self._start_tunnel()
         self._schedule_render()
@@ -174,7 +193,7 @@ class TogetherRoomPage(ctk.CTkFrame):
         )
         self.guest_badge.pack(side="left", padx=(0, 10))
 
-        cameras = list_available_cameras()
+        cameras = list(_CACHED_CAMERAS) if _CACHED_CAMERAS else ["Camera 0"]
         self.camera_var = ctk.StringVar(value=cameras[0])
         self.camera_combo = ctk.CTkComboBox(
             right_box,
@@ -214,12 +233,13 @@ class TogetherRoomPage(ctk.CTkFrame):
         top_bar = ctk.CTkFrame(stage_wrap, fg_color="transparent")
         top_bar.grid(row=0, column=0, sticky="ew", padx=20, pady=(14, 6))
 
-        ctk.CTkLabel(
+        self.stage_title_lbl = ctk.CTkLabel(
             top_bar,
             text="1 Frame Split-2  •  Kiri: Host (Kamu)   |   Kanan: Guest (Teman)",
             font=("Segoe UI", 12, "bold"),
             text_color=FG_MUTED,
-        ).pack(side="left")
+        )
+        self.stage_title_lbl.pack(side="left")
 
         self.stage_hint = ctk.CTkLabel(
             top_bar,
@@ -390,13 +410,14 @@ class TogetherRoomPage(ctk.CTkFrame):
             justify="left",
         ).pack(anchor="w")
 
-        ctk.CTkLabel(
+        self.tpl_mode_lbl = ctk.CTkLabel(
             tpl_meta,
             text=f"Jumlah jepretan: {self.photo_count} kali\nMode: 1 Frame Split-2",
             font=("Segoe UI", 11),
             text_color=FG_MUTED,
             justify="left",
-        ).pack(anchor="w", pady=(4, 8))
+        )
+        self.tpl_mode_lbl.pack(anchor="w", pady=(4, 8))
 
         dots_row = ctk.CTkFrame(tpl_meta, fg_color="transparent")
         dots_row.pack(anchor="w")
@@ -413,6 +434,126 @@ class TogetherRoomPage(ctk.CTkFrame):
             )
             dot.pack(side="left", padx=(0, 6))
             self._take_dot_widgets.append(dot)
+
+        # ── Kartu 2B: Opsi Hapus Background & Gabung 1 Tempat ──
+        bg_card = ctk.CTkFrame(
+            sidebar,
+            fg_color=BG_CARD,
+            corner_radius=14,
+            border_width=1,
+            border_color=BORDER,
+        )
+        bg_card.pack(fill="x", padx=14, pady=(0, 10))
+
+        ctk.CTkLabel(
+            bg_card,
+            text="BACKGROUND BERSAMA",
+            font=("Segoe UI", 10, "bold"),
+            text_color=ACCENT,
+        ).pack(anchor="w", padx=14, pady=(12, 4))
+
+        self.bg_switch = ctk.CTkSwitch(
+            bg_card,
+            text="Hilangkan Background (1 Tempat)",
+            variable=self.bg_removal_var,
+            command=self._on_bg_toggle,
+            onvalue=True,
+            offvalue=False,
+            progress_color=GREEN,
+            button_color=FG_TEXT,
+            button_hover_color="#ffffff",
+            font=("Segoe UI", 12, "bold"),
+            text_color=FG_TEXT,
+        )
+        self.bg_switch.pack(anchor="w", padx=14, pady=(2, 10))
+
+        if not self.room.segmenter.available:
+            self.bg_switch.configure(state="disabled")
+            ctk.CTkLabel(
+                bg_card,
+                text="Model AI penghapus background tidak ditemukan di folder models/.",
+                font=("Segoe UI", 10),
+                text_color=ORANGE,
+                wraplength=316,
+                justify="left",
+            ).pack(anchor="w", padx=14, pady=(0, 10))
+
+        self.bg_picker_frame = ctk.CTkFrame(bg_card, fg_color="transparent")
+        # Hanya ditampilkan saat switch Hilangkan Background diaktifkan
+
+        ctk.CTkLabel(
+            self.bg_picker_frame,
+            text="Pilih Background:",
+            font=("Segoe UI", 11),
+            text_color=FG_MUTED,
+        ).pack(anchor="w", pady=(0, 4))
+
+        self.bg_combo = ctk.CTkComboBox(
+            self.bg_picker_frame,
+            variable=self.bg_choice_var,
+            values=[],
+            command=self._on_bg_selected,
+            state="readonly",
+            height=34,
+            fg_color=BG_DARK,
+            border_color=BORDER,
+            button_color=BORDER,
+            font=("Segoe UI", 11),
+        )
+        self.bg_combo.pack(fill="x", pady=(0, 8))
+
+        bg_preview_row = ctk.CTkFrame(self.bg_picker_frame, fg_color="transparent")
+        bg_preview_row.pack(fill="x", pady=(0, 6))
+
+        self.bg_thumb_lbl = ctk.CTkLabel(
+            bg_preview_row,
+            text="Preview",
+            width=128,
+            height=76,
+            corner_radius=8,
+            fg_color=BG_DARK,
+            text_color=FG_MUTED,
+            font=("Segoe UI", 10),
+        )
+        self.bg_thumb_lbl.pack(side="left", padx=(0, 10))
+
+        bg_btn_col = ctk.CTkFrame(bg_preview_row, fg_color="transparent")
+        bg_btn_col.pack(side="left", fill="both", expand=True)
+
+        self.bg_browse_btn = ctk.CTkButton(
+            bg_btn_col,
+            text="📁 Pilih Gambar...",
+            command=self._pick_custom_background,
+            height=34,
+            corner_radius=8,
+            fg_color=BG_SURFACE,
+            hover_color=BORDER,
+            font=("Segoe UI", 11, "bold"),
+        )
+        self.bg_browse_btn.pack(fill="x", pady=(0, 6))
+
+        self.bg_refresh_btn = ctk.CTkButton(
+            bg_btn_col,
+            text="🔄 Muat Ulang Folder",
+            command=self._reload_backgrounds,
+            height=34,
+            corner_radius=8,
+            fg_color=BG_SURFACE,
+            hover_color=BORDER,
+            font=("Segoe UI", 11, "bold"),
+        )
+        self.bg_refresh_btn.pack(fill="x")
+
+        ctk.CTkLabel(
+            self.bg_picker_frame,
+            text="Tambahkan foto latar di folder assets/backgrounds/ lalu klik Muat Ulang, atau pilih gambar sendiri.",
+            font=("Segoe UI", 10),
+            text_color=FG_MUTED,
+            wraplength=316,
+            justify="left",
+        ).pack(anchor="w", pady=(2, 0))
+
+        self._populate_bg_choices()
 
         # ── Kartu 3: Kontrol Foto Bersama ──
         ctrl_card = ctk.CTkFrame(
@@ -534,6 +675,187 @@ class TogetherRoomPage(ctk.CTkFrame):
                     )
         except tk.TclError:
             pass
+
+    # ── Virtual Background (Gabung 1 Tempat) ───────────────────────
+
+    def _populate_bg_choices(self, preferred_path: str | None = None):
+        all_assets = list(self._backgrounds) + list(self._custom_backgrounds)
+        bg_map: dict[str, BackgroundAsset] = {}
+        labels: list[str] = []
+        matched_preferred: str | None = None
+        norm_preferred = os.path.abspath(preferred_path) if preferred_path else None
+        for asset in all_assets:
+            label = asset.label
+            if label in bg_map:
+                idx = 2
+                while f"{label} ({idx})" in bg_map:
+                    idx += 1
+                label = f"{label} ({idx})"
+            bg_map[label] = asset
+            labels.append(label)
+            if norm_preferred and os.path.abspath(asset.path) == norm_preferred:
+                matched_preferred = label
+
+        self._bg_map = bg_map
+        if not labels:
+            self.bg_combo.configure(values=["(Belum ada gambar)"])
+            self.bg_choice_var.set("(Belum ada gambar)")
+            self._bg_thumb_ref = None
+            self.bg_thumb_lbl.configure(image=None, text="Kosong")
+            return
+
+        self.bg_combo.configure(values=labels)
+        current = self.bg_choice_var.get()
+        if matched_preferred and matched_preferred in bg_map:
+            chosen = matched_preferred
+        elif current in bg_map:
+            chosen = current
+        else:
+            chosen = labels[0]
+        self.bg_choice_var.set(chosen)
+        self._update_bg_thumb(bg_map[chosen].path)
+
+    def _update_bg_thumb(self, image_path: str):
+        if self._destroyed or not image_path or not os.path.isfile(image_path):
+            return
+        try:
+            with Image.open(image_path) as raw:
+                oriented = ImageOps.exif_transpose(raw).convert("RGB")
+                thumb = ImageOps.fit(oriented, (128, 76), method=Image.LANCZOS)
+            self._bg_thumb_ref = ctk.CTkImage(light_image=thumb, dark_image=thumb, size=(128, 76))
+            self.bg_thumb_lbl.configure(image=self._bg_thumb_ref, text="")
+        except Exception:
+            logging.exception("Gagal membuat thumbnail background: %s", image_path)
+
+    def _apply_selected_background(self):
+        if self._destroyed:
+            return
+        enabled = bool(self.bg_removal_var.get()) and self.room.segmenter.available
+        if not enabled:
+            self.room.set_virtual_background(False)
+            self.stage_title_lbl.configure(
+                text="1 Frame Split-2  •  Kiri: Host (Kamu)   |   Kanan: Guest (Teman)"
+            )
+            self.tpl_mode_lbl.configure(
+                text=f"Jumlah jepretan: {self.photo_count} kali\nMode: 1 Frame Split-2"
+            )
+            self._last_render_key = None
+            return
+
+        label = self.bg_choice_var.get()
+        asset = self._bg_map.get(label)
+        bg_bgr = None
+        bg_name = label if asset else "Studio"
+        if asset is not None:
+            bg_bgr = load_background_bgr(asset.path)
+            if bg_bgr is not None:
+                self._selected_bg_bgr = bg_bgr
+                self._update_bg_thumb(asset.path)
+            else:
+                bg_bgr = self._selected_bg_bgr
+                messagebox.showwarning(
+                    "Gambar Background Tidak Valid",
+                    f"Gagal membaca gambar:\n{asset.path}\n\nPilih background lain dari daftar.",
+                )
+
+        self.room.set_virtual_background(True, bg_bgr=bg_bgr, bg_name=bg_name)
+        self.stage_title_lbl.configure(
+            text=f"✨ 1 Tempat Bersama  •  Background: {bg_name}"
+        )
+        self.tpl_mode_lbl.configure(
+            text=f"Jumlah jepretan: {self.photo_count} kali\nMode: 1 Tempat ({bg_name})"
+        )
+        self._last_render_key = None
+
+    def _on_bg_toggle(self):
+        if self._destroyed:
+            return
+        if self.bg_removal_var.get():
+            if not self.room.segmenter.available:
+                self.bg_removal_var.set(False)
+                messagebox.showwarning(
+                    "Model AI Belum Siap",
+                    "Model penghapus background belum ditemukan di folder models/.",
+                )
+                return
+            self.bg_picker_frame.pack(fill="x", padx=14, pady=(0, 12))
+            self._apply_selected_background()
+            if not self._capturing:
+                self.status_lbl.configure(
+                    text="✨ Mode 1 Tempat aktif! Kedua kamera digabung dalam 1 background.",
+                    text_color=GREEN,
+                )
+        else:
+            self.bg_picker_frame.pack_forget()
+            self._apply_selected_background()
+            if not self._capturing:
+                self.status_lbl.configure(
+                    text="Mode Split-2 standar aktif (background asli ditampilkan).",
+                    text_color=FG_MUTED,
+                )
+
+    def _on_bg_selected(self, _label: str):
+        if self._destroyed:
+            return
+        asset = self._bg_map.get(self.bg_choice_var.get())
+        if asset is not None:
+            self._update_bg_thumb(asset.path)
+        if self.bg_removal_var.get():
+            self._apply_selected_background()
+
+    def _pick_custom_background(self):
+        if self._destroyed or self._capturing:
+            return
+        path = filedialog.askopenfilename(
+            title="Pilih Gambar Background",
+            filetypes=[
+                ("File Gambar", "*.jpg *.jpeg *.png *.webp *.bmp"),
+                ("Semua File", "*.*"),
+            ],
+        )
+        if not path:
+            return
+        bg_bgr = load_background_bgr(path)
+        if bg_bgr is None:
+            messagebox.showerror(
+                "Gagal Membuka Gambar",
+                "File yang dipilih tidak bisa dibaca sebagai gambar background.",
+            )
+            return
+
+        abs_path = os.path.abspath(path)
+        existing_label = None
+        for lbl, asset in self._bg_map.items():
+            if os.path.abspath(asset.path) == abs_path:
+                existing_label = lbl
+                break
+
+        if existing_label is not None:
+            self.bg_choice_var.set(existing_label)
+            self._selected_bg_bgr = bg_bgr
+            self._update_bg_thumb(abs_path)
+        else:
+            fname = os.path.basename(abs_path)
+            stem = os.path.splitext(fname)[0].replace("_", " ").replace("-", " ").strip() or "Gambar"
+            custom_asset = BackgroundAsset(
+                name=f"custom_{stem}",
+                label=f"Kustom: {stem[:26]}",
+                path=abs_path,
+            )
+            self._custom_backgrounds.append(custom_asset)
+            self._selected_bg_bgr = bg_bgr
+            self._populate_bg_choices(preferred_path=abs_path)
+
+        if self.bg_removal_var.get():
+            self._apply_selected_background()
+
+    def _reload_backgrounds(self):
+        if self._destroyed or self._capturing:
+            return
+        self._backgrounds = load_available_backgrounds()
+        self._populate_bg_choices()
+        if self.bg_removal_var.get():
+            self._apply_selected_background()
 
     def hide_default_sidebar(self):
         if self._destroyed:
@@ -660,55 +982,87 @@ class TogetherRoomPage(ctk.CTkFrame):
         self._stop_camera()
         self._start_camera()
 
+    def _apply_camera_choices(self, cameras: list[str]):
+        if self._destroyed or not cameras:
+            return
+        try:
+            if self.camera_combo.winfo_exists():
+                current = self.camera_var.get()
+                self.camera_combo.configure(values=cameras)
+                if current not in cameras:
+                    self.camera_var.set(cameras[0])
+        except tk.TclError:
+            pass
+
     def _camera_loop(self, cam_index: int, stop_event: threading.Event):
+        global _CACHED_CAMERAS
         cap = None
         try:
             self._host_cam_status = "Menghubungkan kamera..."
-            cap = cv2.VideoCapture(cam_index, cv2.CAP_DSHOW)
-            if not cap.isOpened():
-                cap.release()
-                cap = cv2.VideoCapture(cam_index)
-            if not cap.isOpened():
-                self._host_cam_status = "Kamera Host tidak tersedia"
-                return
-
-            configure_camera(cap)
-            self._host_cam_status = "Aktif"
-            while not stop_event.is_set():
-                ok, frame = cap.read()
+            with _CAMERA_ACCESS_LOCK:
                 if stop_event.is_set():
-                    break
-                if not ok or frame is None or frame.size == 0:
-                    stop_event.wait(0.08)
-                    continue
-                frame = cv2.flip(frame, 1)
-                frame = apply_filter(frame, self.current_filter)
+                    return
 
-                # Downscale ringan di thread background agar UI Tkinter tidak terbebani 1080p
-                fh, fw = frame.shape[:2]
-                if fw > 640:
-                    scale = 640 / fw
-                    preview_frame = cv2.resize(
-                        frame,
-                        (640, max(1, int(round(fh * scale)))),
-                        interpolation=cv2.INTER_LINEAR,
-                    )
-                else:
-                    preview_frame = frame
+                if _CACHED_CAMERAS is None:
+                    detected = list_available_cameras()
+                    _CACHED_CAMERAS = list(detected)
+                    self._safe_ui(self._apply_camera_choices, list(detected))
+                    if stop_event.is_set():
+                        return
 
-                with self._cam_lock:
-                    self._latest_host_frame = frame
-                    self._latest_host_preview = preview_frame
-                    self._host_frame_seq += 1
-                # Antrekan ke background sender (non-blocking, drop-oldest)
-                self.room.send_host_preview(preview_frame)
-                stop_event.wait(0.03)
+                cap = cv2.VideoCapture(cam_index, cv2.CAP_DSHOW)
+                if not cap.isOpened():
+                    cap.release()
+                    cap = cv2.VideoCapture(cam_index)
+                if not cap.isOpened():
+                    self._host_cam_status = "Kamera Host tidak tersedia"
+                    return
+
+                configure_camera(cap)
+                self._host_cam_status = "Aktif"
+                try:
+                    while not stop_event.is_set():
+                        ok, frame = cap.read()
+                        if stop_event.is_set():
+                            break
+                        if not ok or frame is None or frame.size == 0:
+                            stop_event.wait(0.08)
+                            continue
+                        frame = cv2.flip(frame, 1)
+                        frame = apply_filter(frame, self.current_filter)
+
+                        # Downscale ringan di thread background agar UI Tkinter tidak terbebani 1080p
+                        fh, fw = frame.shape[:2]
+                        if fw > 640:
+                            scale = 640 / fw
+                            preview_frame = cv2.resize(
+                                frame,
+                                (640, max(1, int(round(fh * scale)))),
+                                interpolation=cv2.INTER_LINEAR,
+                            )
+                        else:
+                            preview_frame = frame
+
+                        with self._cam_lock:
+                            self._latest_host_frame = frame
+                            self._latest_host_preview = preview_frame
+                            self._host_frame_seq += 1
+                        # Antrekan ke background sender (non-blocking, drop-oldest)
+                        self.room.send_host_preview(preview_frame)
+                        stop_event.wait(0.03)
+                finally:
+                    if cap is not None:
+                        cap.release()
+                        cap = None
         except Exception:
             self._host_cam_status = "Kamera Host error"
             logging.exception("Loop kamera Host Together gagal")
         finally:
             if cap is not None:
-                cap.release()
+                try:
+                    cap.release()
+                except Exception:
+                    pass
 
     def _get_latest_host_frame(self) -> np.ndarray | None:
         with self._cam_lock:
@@ -818,6 +1172,8 @@ class TogetherRoomPage(ctk.CTkFrame):
                     is_flash,
                     is_take_preview,
                     self.room.guest_connected,
+                    self.room.bg_removal_enabled,
+                    self.room.bg_version,
                 )
                 if render_key == self._last_render_key:
                     return
@@ -841,13 +1197,32 @@ class TogetherRoomPage(ctk.CTkFrame):
                     )
                 else:
                     guest_frame = self.room.get_latest_guest_frame()
-                    frame_bgr = compose_split_frame(
-                        host_preview,
-                        guest_frame,
-                        target_size=(draw_w, draw_h),
-                        draw_divider=True,
-                        fast=True,
-                    )
+                    if self.room.bg_removal_enabled and draw_w > 720:
+                        comp_w = 720
+                        comp_h = max(60, int(round(comp_w * (draw_h / max(1, draw_w)))))
+                        comp_h -= comp_h % 2
+                        composed = self.room.compose_frame(
+                            host_preview,
+                            guest_frame,
+                            target_size=(comp_w, comp_h),
+                            draw_divider=False,
+                            fast=True,
+                            host_seq=host_seq,
+                            guest_seq=guest_seq,
+                            show_waiting_hint=True,
+                        )
+                        frame_bgr = cv2.resize(composed, (draw_w, draw_h), interpolation=cv2.INTER_LINEAR)
+                    else:
+                        frame_bgr = self.room.compose_frame(
+                            host_preview,
+                            guest_frame,
+                            target_size=(draw_w, draw_h),
+                            draw_divider=True,
+                            fast=True,
+                            host_seq=host_seq,
+                            guest_seq=guest_seq,
+                            show_waiting_hint=True,
+                        )
 
                 rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
                 pil_img = Image.fromarray(rgb)
@@ -865,29 +1240,52 @@ class TogetherRoomPage(ctk.CTkFrame):
                     outline=BORDER, width=2,
                 )
 
-                # Label sisi kiri & kanan
-                self.stage_canvas.create_rectangle(
-                    left_x + 12, top_y + 12, left_x + 132, top_y + 38,
-                    fill=BG_DARK, outline=BORDER, width=1,
-                )
-                self.stage_canvas.create_text(
-                    left_x + 72, top_y + 25,
-                    text="HOST (KAMU)",
-                    fill=FG_TEXT,
-                    font=("Segoe UI", 9, "bold"),
-                )
+                # Label status kamera (menyesuaikan mode Split-2 atau 1 Tempat)
+                if self.room.bg_removal_enabled:
+                    self.stage_canvas.create_rectangle(
+                        left_x + 12, top_y + 12, left_x + 156, top_y + 38,
+                        fill=BG_DARK, outline=GREEN, width=1,
+                    )
+                    self.stage_canvas.create_text(
+                        left_x + 84, top_y + 25,
+                        text="✨ 1 TEMPAT AKTIF",
+                        fill=GREEN,
+                        font=("Segoe UI", 9, "bold"),
+                    )
+                    if not self.room.guest_connected:
+                        self.stage_canvas.create_rectangle(
+                            left_x + draw_w - 156, top_y + 12, left_x + draw_w - 12, top_y + 38,
+                            fill=BG_DARK, outline=BORDER, width=1,
+                        )
+                        self.stage_canvas.create_text(
+                            left_x + draw_w - 84, top_y + 25,
+                            text="⏳ MENUNGGU GUEST",
+                            fill=ORANGE,
+                            font=("Segoe UI", 9, "bold"),
+                        )
+                else:
+                    self.stage_canvas.create_rectangle(
+                        left_x + 12, top_y + 12, left_x + 132, top_y + 38,
+                        fill=BG_DARK, outline=BORDER, width=1,
+                    )
+                    self.stage_canvas.create_text(
+                        left_x + 72, top_y + 25,
+                        text="HOST (KAMU)",
+                        fill=FG_TEXT,
+                        font=("Segoe UI", 9, "bold"),
+                    )
 
-                guest_tag_color = GREEN if self.room.guest_connected else ORANGE
-                self.stage_canvas.create_rectangle(
-                    left_x + draw_w - 142, top_y + 12, left_x + draw_w - 12, top_y + 38,
-                    fill=BG_DARK, outline=BORDER, width=1,
-                )
-                self.stage_canvas.create_text(
-                    left_x + draw_w - 77, top_y + 25,
-                    text="GUEST (TEMAN)",
-                    fill=guest_tag_color,
-                    font=("Segoe UI", 9, "bold"),
-                )
+                    guest_tag_color = GREEN if self.room.guest_connected else ORANGE
+                    self.stage_canvas.create_rectangle(
+                        left_x + draw_w - 142, top_y + 12, left_x + draw_w - 12, top_y + 38,
+                        fill=BG_DARK, outline=BORDER, width=1,
+                    )
+                    self.stage_canvas.create_text(
+                        left_x + draw_w - 77, top_y + 25,
+                        text="GUEST (TEMAN)",
+                        fill=guest_tag_color,
+                        font=("Segoe UI", 9, "bold"),
+                    )
 
                 # Overlay countdown sinkron
                 if self._countdown_text:
@@ -977,6 +1375,15 @@ class TogetherRoomPage(ctk.CTkFrame):
         self.back_btn.configure(state="disabled" if capturing else "normal")
         self.camera_combo.configure(state="disabled" if capturing else "readonly")
         self.timer_entry.configure(state="disabled" if capturing else "normal")
+        if hasattr(self, "bg_switch"):
+            bg_switch_state = "disabled" if (capturing or not self.room.segmenter.available) else "normal"
+            self.bg_switch.configure(state=bg_switch_state)
+        if hasattr(self, "bg_combo"):
+            self.bg_combo.configure(state="disabled" if capturing else "readonly")
+        if hasattr(self, "bg_browse_btn"):
+            self.bg_browse_btn.configure(state="disabled" if capturing else "normal")
+        if hasattr(self, "bg_refresh_btn"):
+            self.bg_refresh_btn.configure(state="disabled" if capturing else "normal")
 
     def _capture_worker(self, timer_sec: int):
         captured_photos = []
@@ -1015,7 +1422,14 @@ class TogetherRoomPage(ctk.CTkFrame):
                             h_frame = self._get_latest_host_frame()
                             g_frame = self.room.get_latest_guest_frame()
                             if h_frame is not None:
-                                mini = compose_split_frame(h_frame, g_frame, target_size=(640, 400))
+                                mini = self.room.compose_frame(
+                                    h_frame,
+                                    g_frame,
+                                    target_size=(640, 400),
+                                    draw_divider=False,
+                                    fast=True,
+                                    show_waiting_hint=False,
+                                )
                                 pre_roll.append(_shrink_motion_frame(mini))
                         time.sleep(0.14)
 
@@ -1033,11 +1447,13 @@ class TogetherRoomPage(ctk.CTkFrame):
                 threading.Thread(target=lambda: _beep(1250, 95), daemon=True).start()
 
                 guest_hd = self.room.wait_guest_capture(take_idx, timeout=4.0)
-                merged_bgr = compose_split_frame(
+                merged_bgr = self.room.compose_frame(
                     host_hd,
                     guest_hd,
                     target_size=target_size,
                     draw_divider=False,
+                    fast=False,
+                    show_waiting_hint=False,
                 )
                 captured_photos.append(merged_bgr)
                 motion_clips.append(pre_roll + [_shrink_motion_frame(merged_bgr)])
@@ -1165,7 +1581,14 @@ class TogetherRoomPage(ctk.CTkFrame):
                             h_frame = self._get_latest_host_frame()
                             g_frame = self.room.get_latest_guest_frame()
                             if h_frame is not None:
-                                mini = compose_split_frame(h_frame, g_frame, target_size=(640, 400), fast=True)
+                                mini = self.room.compose_frame(
+                                    h_frame,
+                                    g_frame,
+                                    target_size=(640, 400),
+                                    draw_divider=False,
+                                    fast=True,
+                                    show_waiting_hint=False,
+                                )
                                 pre_roll.append(_shrink_motion_frame(mini))
                         time.sleep(0.14)
 
@@ -1180,11 +1603,13 @@ class TogetherRoomPage(ctk.CTkFrame):
                     threading.Thread(target=lambda: _beep(1250, 95), daemon=True).start()
 
                     guest_hd = self.room.wait_guest_capture(take_num, timeout=4.0)
-                    merged_bgr = compose_split_frame(
+                    merged_bgr = self.room.compose_frame(
                         host_hd,
                         guest_hd,
                         target_size=self.room.frame_size,
                         draw_divider=False,
+                        fast=False,
+                        show_waiting_hint=False,
                     )
                     motion_clip = pre_roll + [_shrink_motion_frame(merged_bgr)]
                     self._take_preview_frame = merged_bgr
@@ -1219,33 +1644,87 @@ class TogetherRoomPage(ctk.CTkFrame):
         try:
             if self.winfo_exists():
                 self.after(0, lambda: fn(*args, **kwargs))
-        except tk.TclError:
+        except (tk.TclError, RuntimeError):
             pass
 
-    def _handle_back(self):
-        if self._capturing:
+    def _on_widget_destroy(self, event=None):
+        if event is not None and event.widget is not self:
             return
-        self.cleanup()
-        if self.on_back:
-            self.on_back()
+        self.cleanup(blocking=False)
 
-    def cleanup(self):
+    def _handle_back(self):
+        self._capture_cancel.set()
+        self._capturing = False
+        on_back = self.on_back
+        self.on_back = None
+        self.cleanup(blocking=False)
+        if on_back:
+            on_back()
+
+    def cleanup(self, blocking: bool = False):
         if self._destroyed:
+            if blocking:
+                t = getattr(self, "_teardown_thread", None)
+                if t is not None and t.is_alive():
+                    t.join(timeout=2.5)
             return
         self._destroyed = True
+        self._capturing = False
         self._capture_cancel.set()
+        self._cam_stop.set()
         if self._render_after is not None:
             try:
                 self.after_cancel(self._render_after)
             except tk.TclError:
                 pass
             self._render_after = None
-        self._stop_camera()
-        try:
-            self.tunnel.stop()
-        except Exception:
-            pass
-        try:
-            self.server.stop()
-        except Exception:
-            pass
+
+        # Putuskan semua callback UI terlebih dahulu agar tidak ada update ke widget yang ditutup
+        self.on_session_complete = None
+        self.on_edit_photo_click = None
+        self.room.on_guest_change = None
+        self.room.on_transport_change = None
+        self.room.on_guest_upload_request = None
+        had_guest = bool(self.room.guest_connected)
+
+        # Tandai room sudah ditutup agar request HTTP/WS baru langsung ditolak
+        self.room._closed_event.set()
+        self.room._host_send_event.set()
+
+        server = self.server
+        tunnel = self.tunnel
+        cam_thread = self._cam_thread
+        self._cam_thread = None
+        room_id = self.room.room_id
+
+        def _teardown():
+            # 1. Tutup server & room DULU saat tunnel masih hidup agar pesan room_closed sampai ke Guest
+            try:
+                server.stop()
+            except Exception:
+                logging.exception("Gagal menghentikan server room %s", room_id)
+
+            if had_guest:
+                time.sleep(0.15)
+
+            # 2. Hentikan tunnel (cloudflared / ngrok / ssh)
+            try:
+                tunnel.stop()
+            except Exception:
+                logging.exception("Gagal menghentikan tunnel room %s", room_id)
+
+            # 3. Pastikan thread kamera selesai melepas DirectShow
+            if cam_thread is not None and cam_thread.is_alive():
+                cam_thread.join(timeout=2.0)
+
+            logging.info("[TogetherRoom] Room %s berhasil ditutup.", room_id)
+
+        teardown_thread = threading.Thread(
+            target=_teardown,
+            daemon=True,
+            name=f"TogetherCleanup-{room_id}",
+        )
+        self._teardown_thread = teardown_thread
+        teardown_thread.start()
+        if blocking:
+            teardown_thread.join(timeout=2.5)

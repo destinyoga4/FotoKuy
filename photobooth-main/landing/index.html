@@ -2,501 +2,1346 @@
 <html lang="id">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0a0d14" />
   <title>FotoSkuy — Unduh & Bagikan Foto</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Caveat:wght@700&family=Playfair+Display:wght@700&family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Caveat:wght@700&family=Playfair+Display:ital,wght@0,600;0,700;1,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <script src="./config.js"></script>
   <style>
     :root {
-      --bg: #0b1220;
-      --bg-mid: #111c31;
-      --card: #17243b;
-      --surface: #1d2d48;
-      --border: #2b4163;
-      --text: #f4f7fb;
-      --muted: #91a2bb;
-      --teal: #34d3b0;
-      --teal-dark: #0b1220;
-      --pink: #f0627b;
-      --pink-hover: #ff7f96;
+      color-scheme: dark;
+
+      /* Palette — Editorial Dark Studio */
+      --bg: #0a0d14;
+      --bg-elevated: #121722;
+      --surface: #181f2e;
+      --surface-hover: #212b3f;
+      --border-subtle: #232d40;
+      --border-control: #3f4f6b; /* >= 3:1 contrast against --bg-elevated */
+
+      --text: #f4f6fa;
+      --text-secondary: #a4b0c4; /* >= 7:1 contrast against --bg-elevated */
+      --text-tertiary: #8492a8;  /* >= 4.9:1 contrast against --bg-elevated */
+
+      --primary: #f4f6fa;
+      --primary-hover: #ffffff;
+      --primary-ink: #0a0d14;
+
+      --accent: #38d6b3;
+      --accent-soft: color-mix(in oklab, var(--accent) 14%, transparent);
+      --danger: #f2748b;
+      --danger-soft: color-mix(in oklab, var(--danger) 14%, transparent);
+
+      --radius-xl: 24px;
+      --radius-lg: 18px;
+      --radius-md: 13px;
+      --radius-sm: 10px;
+      --radius-pill: 999px;
+
+      --shadow-stage: 0 24px 60px rgba(0, 0, 0, 0.52), 0 1px 0 rgba(255, 255, 255, 0.04) inset;
+      --shadow-sheet: 0 24px 70px rgba(0, 0, 0, 0.65);
+
+      --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+      --font-serif: 'Playfair Display', Georgia, serif;
     }
-    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      -webkit-text-size-adjust: 100%;
+    }
+
     body {
-      font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
-      background: radial-gradient(circle at top, #15233d 0%, var(--bg) 60%);
+      font-family: var(--font-sans);
+      background-color: var(--bg);
+      background-image:
+        radial-gradient(640px 320px at 50% -80px, rgba(56, 214, 179, 0.08), transparent 70%),
+        radial-gradient(520px 300px at 85% 10%, rgba(99, 130, 196, 0.06), transparent 65%);
       color: var(--text);
-      min-height: 100vh;
-      padding-bottom: 92px;
+      min-height: 100dvh;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
     }
-    .container {
-      max-width: 560px;
+
+    .page {
+      width: 100%;
+      max-width: 472px;
       margin: 0 auto;
-      padding: 18px 16px 32px;
+      padding: 20px 18px calc(36px + env(safe-area-inset-bottom));
     }
-    header {
+
+    /* ── Header ─────────────────────────────────────────────── */
+    .topbar {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      margin-bottom: 16px;
+      gap: 12px;
+      padding: 4px 2px 20px;
     }
+
     .brand {
-      font-weight: 800;
-      font-size: 1.25rem;
-      letter-spacing: -0.02em;
-      display: flex;
+      display: inline-flex;
       align-items: center;
-      gap: 8px;
+      gap: 9px;
+      text-decoration: none;
+      color: var(--text);
     }
-    .brand span { color: var(--teal); }
-    .badge {
-      background: var(--card);
-      border: 1px solid var(--border);
-      color: var(--teal);
-      font-size: 0.78rem;
+
+    .brand-mark {
+      width: 28px;
+      height: 28px;
+      border-radius: 9px;
+      background: linear-gradient(145deg, var(--surface-hover), var(--bg-elevated));
+      border: 1px solid var(--border-control);
+      display: grid;
+      place-items: center;
+      color: var(--accent);
+    }
+
+    .brand-name {
+      font-family: var(--font-serif);
       font-weight: 700;
+      font-size: 1.22rem;
+      letter-spacing: -0.01em;
+    }
+
+    .brand-name span {
+      color: var(--accent);
+      font-style: italic;
+    }
+
+    .mode-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+      color: var(--text-secondary);
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
       padding: 5px 11px;
-      border-radius: 999px;
+      border-radius: var(--radius-pill);
     }
-    .card {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 18px;
-      padding: 16px;
-      margin-bottom: 14px;
-      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.28);
+
+    .mode-pill::before {
+      content: "";
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--accent);
     }
-    .owner-row {
+
+    /* ── Loading & Empty States ─────────────────────────────── */
+    .state-card {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-xl);
+      padding: 56px 24px;
+      text-align: center;
+      box-shadow: var(--shadow-stage);
+    }
+
+    .state-icon {
+      width: 48px;
+      height: 48px;
+      margin: 0 auto 18px;
+      border-radius: 14px;
+      background: var(--surface);
+      border: 1px solid var(--border-subtle);
+      display: grid;
+      place-items: center;
+      color: var(--text-secondary);
+    }
+
+    .spinner {
+      width: 22px;
+      height: 22px;
+      border: 2px solid var(--border-control);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      .spinner {
+        animation: spin 0.8s linear infinite;
+      }
+      @keyframes spin {
+        to { transform: rotate(360deg); }
+      }
+    }
+
+    .state-card h1 {
+      font-family: var(--font-serif);
+      font-size: 1.25rem;
+      font-weight: 600;
+      margin-bottom: 8px;
+      color: var(--text);
+    }
+
+    .state-card p {
+      font-size: 0.88rem;
+      color: var(--text-secondary);
+      max-width: 300px;
+      margin: 0 auto;
+    }
+
+    /* ── Main Photo Stage ───────────────────────────────────── */
+    .stage-card {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-xl);
+      padding: 14px;
+      box-shadow: var(--shadow-stage);
+    }
+
+    .stage-meta {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
-      margin-bottom: 12px;
+      gap: 12px;
+      padding: 4px 4px 12px;
     }
+
+    .owner-block {
+      min-width: 0;
+    }
+
     .owner-name {
-      font-size: 1.05rem;
-      font-weight: 700;
+      font-size: 0.96rem;
+      font-weight: 600;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
+
     .owner-sub {
-      font-size: 0.8rem;
-      color: var(--muted);
+      font-size: 0.78rem;
+      color: var(--text-tertiary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
-    .canvas-wrap {
+
+    /* Segmented toggle for Foto / GIF */
+    .media-switch {
+      display: inline-flex;
+      align-items: center;
+      background: var(--bg);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-pill);
+      padding: 3px;
+      gap: 2px;
+      flex-shrink: 0;
+    }
+
+    .media-tab {
+      font-family: inherit;
+      font-size: 0.76rem;
+      font-weight: 600;
+      color: var(--text-secondary);
+      background: transparent;
+      border: none;
+      border-radius: var(--radius-pill);
+      padding: 5px 12px;
+      cursor: pointer;
+      transition: background-color 0.16s ease, color 0.16s ease;
+    }
+
+    .media-tab[aria-pressed="true"] {
+      background: var(--surface-hover);
+      color: var(--text);
+    }
+
+    .canvas-frame {
       position: relative;
       width: 100%;
-      background: #070b13;
-      border-radius: 14px;
+      background: #06080d;
+      border-radius: 16px;
       overflow: hidden;
-      border: 1px solid var(--border);
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 220px;
+    }
+
+    canvas#photoCanvas {
+      display: block;
+      max-width: 100%;
+      max-height: 66dvh;
+      width: auto;
+      height: auto;
+      cursor: default;
+    }
+
+    canvas#photoCanvas.has-layers {
+      cursor: grab;
+      touch-action: none;
+    }
+
+    canvas#photoCanvas.dragging {
+      cursor: grabbing;
+      touch-action: none;
+    }
+
+    .gif-stage {
+      width: 100%;
       display: flex;
       justify-content: center;
       align-items: center;
     }
-    canvas#photoCanvas {
+
+    .gif-stage img {
       display: block;
       max-width: 100%;
-      max-height: 68vh;
+      max-height: 66dvh;
       width: auto;
       height: auto;
-      cursor: grab;
-    }
-    canvas#photoCanvas.dragging { cursor: grabbing; touch-action: none; }
-    .gif-box {
-      margin-top: 14px;
-      padding-top: 14px;
-      border-top: 1px solid var(--border);
-    }
-    .gif-box img {
-      width: 100%;
-      max-height: 46vh;
       object-fit: contain;
-      border-radius: 12px;
-      background: #070b13;
-      border: 1px solid var(--border);
     }
-    .section-title {
-      font-size: 0.85rem;
-      font-weight: 700;
-      color: var(--teal);
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      margin-bottom: 10px;
+
+    .drag-badge {
+      position: absolute;
+      bottom: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(10, 13, 20, 0.84);
+      backdrop-filter: blur(8px);
+      border: 1px solid var(--border-control);
+      color: var(--text);
+      font-size: 0.74rem;
+      font-weight: 500;
+      padding: 5px 12px;
+      border-radius: var(--radius-pill);
+      pointer-events: none;
+      white-space: nowrap;
     }
-    .btn-grid {
+
+    /* ── Primary Actions ────────────────────────────────────── */
+    .primary-actions {
       display: grid;
-      grid-template-columns: 1fr;
-      gap: 9px;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-top: 16px;
     }
-    @media (min-width: 440px) {
-      .btn-grid.two-col { grid-template-columns: 1fr 1fr; }
-    }
-    button, .btn-link {
+
+    .btn {
       font-family: inherit;
-      font-size: 0.92rem;
-      font-weight: 700;
-      border: none;
-      border-radius: 12px;
-      padding: 12px 14px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      letter-spacing: -0.005em;
+      border-radius: var(--radius-md);
+      padding: 13px 16px;
+      border: 1px solid transparent;
       cursor: pointer;
       display: inline-flex;
       align-items: center;
       justify-content: center;
       gap: 8px;
       text-decoration: none;
-      transition: transform 0.12s ease, opacity 0.15s ease, background 0.15s ease;
+      transition: background-color 0.16s ease, border-color 0.16s ease, transform 0.12s ease, opacity 0.16s ease;
     }
-    button:active, .btn-link:active { transform: scale(0.98); }
-    .btn-teal { background: var(--teal); color: var(--teal-dark); }
-    .btn-pink { background: var(--pink); color: #fff; }
-    .btn-pink:hover { background: var(--pink-hover); }
-    .btn-surface {
+
+    .btn:active:not(:disabled) {
+      transform: scale(0.985);
+    }
+
+    .btn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    .btn:focus-visible,
+    summary:focus-visible,
+    .media-tab:focus-visible,
+    .share-item:focus-visible,
+    .swatch:focus-visible,
+    .raw-chip:focus-visible,
+    .sticker-tile:focus-visible,
+    .close-btn:focus-visible,
+    input:focus-visible,
+    select:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .btn-primary {
+      background: var(--primary);
+      color: var(--primary-ink);
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: var(--primary-hover);
+    }
+
+    .btn-secondary {
       background: var(--surface);
       color: var(--text);
-      border: 1px solid var(--border);
+      border-color: var(--border-control);
     }
-    .btn-danger {
-      background: rgba(240, 98, 123, 0.16);
-      color: var(--pink);
-      border: 1px solid rgba(240, 98, 123, 0.4);
+
+    .btn-secondary:hover:not(:disabled) {
+      background: var(--surface-hover);
     }
-    .raw-list {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      margin-top: 8px;
+
+    .btn-accent-subtle {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: color-mix(in oklab, var(--accent) 40%, transparent);
     }
-    .raw-chip {
-      font-size: 0.8rem;
-      padding: 7px 11px;
-      border-radius: 9px;
-      background: var(--bg-mid);
-      color: var(--teal);
-      border: 1px solid var(--border);
+
+    .btn-accent-subtle:hover:not(:disabled) {
+      background: color-mix(in oklab, var(--accent) 22%, transparent);
     }
-    /* Editor Controls */
-    .editor-row {
-      display: flex;
-      gap: 8px;
-      margin-bottom: 10px;
-      flex-wrap: wrap;
+
+    .btn-danger-subtle {
+      background: var(--danger-soft);
+      color: var(--danger);
+      border-color: color-mix(in oklab, var(--danger) 42%, transparent);
     }
-    .editor-row input[type="text"], .editor-row select {
-      flex: 1;
-      min-width: 140px;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      color: var(--text);
-      border-radius: 10px;
-      padding: 10px 12px;
-      font-family: inherit;
-      font-size: 0.9rem;
+
+    .btn-danger-subtle:hover:not(:disabled) {
+      background: color-mix(in oklab, var(--danger) 22%, transparent);
     }
-    .editor-row input[type="color"] {
-      width: 44px;
-      height: 40px;
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      background: var(--surface);
-      padding: 2px;
-      cursor: pointer;
+
+    .btn-compact {
+      font-size: 0.82rem;
+      padding: 9px 13px;
+      border-radius: var(--radius-sm);
     }
-    .swatches {
-      display: flex;
-      align-items: center;
-      gap: 6px;
+
+    .gif-download-row {
+      margin-top: 10px;
     }
-    .swatch {
-      width: 26px;
-      height: 26px;
-      border-radius: 50%;
-      border: 2px solid var(--border);
-      padding: 0;
+
+    .gif-download-row .btn {
+      width: 100%;
+      padding: 11px 16px;
+      font-size: 0.86rem;
     }
-    .slider-wrap {
+
+    /* ── Secondary Tools Accordion (<details>) ──────────────── */
+    .tools-accordion {
+      margin-top: 18px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+    }
+
+    .tools-accordion details + details {
+      border-top: 1px solid var(--border-subtle);
+    }
+
+    .tools-accordion summary {
+      list-style: none;
       display: flex;
       align-items: center;
       gap: 10px;
-      flex: 1;
-      font-size: 0.84rem;
-      color: var(--muted);
+      padding: 15px 16px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      color: var(--text);
+      cursor: pointer;
+      user-select: none;
+      transition: background-color 0.15s ease;
     }
+
+    .tools-accordion summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .tools-accordion summary:hover {
+      background: rgba(255, 255, 255, 0.025);
+    }
+
+    /* Custom rotating chevron placed before the label per modern accordion guidance */
+    .tools-accordion summary::before {
+      content: "";
+      inline-size: 16px;
+      block-size: 16px;
+      flex-shrink: 0;
+      background-color: var(--text-secondary);
+      mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat center / contain;
+      -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat center / contain;
+      rotate: -90deg;
+    }
+
+    .tools-accordion details[open] > summary::before {
+      rotate: 0deg;
+      background-color: var(--accent);
+    }
+
+    .summary-meta {
+      margin-left: auto;
+      font-size: 0.76rem;
+      font-weight: 500;
+      color: var(--text-tertiary);
+    }
+
+    .tools-accordion details::details-content {
+      interpolate-size: allow-keywords;
+      overflow: clip;
+      contain: layout;
+    }
+
+    .tools-accordion details:not([open])::details-content {
+      block-size: 0;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      .tools-accordion summary::before {
+        transition: rotate 0.2s ease, background-color 0.2s ease;
+      }
+      .tools-accordion details::details-content {
+        transition: block-size, content-visibility, display;
+        transition-duration: 0.26s;
+        transition-timing-function: ease-in-out;
+        transition-behavior: allow-discrete;
+      }
+    }
+
+    .drawer-body {
+      padding: 2px 16px 16px;
+    }
+
+    /* ── Sticker Editor inside Drawer ───────────────────────── */
+    @property --fade-start {
+      syntax: "<length>";
+      inherits: false;
+      initial-value: 0px;
+    }
+
+    @property --fade-end {
+      syntax: "<length>";
+      inherits: false;
+      initial-value: 0px;
+    }
+
+    .sticker-strip {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding: 4px 2px 10px;
+      margin-bottom: 10px;
+      scroll-snap-type: x mandatory;
+      --fade-size: 2rem;
+      --fade-dir: right;
+      --fade-start-pos: 0;
+      --fade-end-pos: 100%;
+      scroll-padding-inline: var(--fade-size);
+      scrollbar-width: thin;
+      scrollbar-color: var(--border-control) transparent;
+      mask:
+        linear-gradient(black, black) no-clip subtract,
+        linear-gradient(to var(--fade-dir), black, transparent) var(--fade-start-pos) 0 / var(--fade-start) 100% no-repeat no-clip,
+        linear-gradient(to var(--fade-dir), transparent, black) var(--fade-end-pos) 0 / var(--fade-end) 100% no-repeat no-clip;
+      animation: reveal-fade-start linear both, hide-fade-end linear both;
+      animation-timeline: scroll(self inline);
+      animation-range: 0 var(--fade-size), calc(100% - var(--fade-size)) 100%;
+      transition: --fade-start 0.2s, --fade-end 0.2s;
+    }
+
+    .sticker-strip:dir(rtl) {
+      --fade-dir: left;
+      --fade-start-pos: 100%;
+      --fade-end-pos: 0;
+    }
+
+    .sticker-strip.more-start {
+      --fade-start: var(--fade-size);
+    }
+
+    .sticker-strip.more-end {
+      --fade-end: var(--fade-size);
+    }
+
+    @keyframes reveal-fade-start {
+      to { --fade-start: var(--fade-size); }
+    }
+
+    @keyframes hide-fade-end {
+      from { --fade-end: var(--fade-size); }
+    }
+
+    .sticker-tile {
+      flex: 0 0 68px;
+      scroll-snap-align: start;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      padding: 8px 6px 7px;
+      border-radius: var(--radius-md);
+      background: var(--bg);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-secondary);
+      font-family: inherit;
+      font-size: 0.68rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, scale 0.12s ease, color 0.15s ease;
+    }
+
+    .sticker-tile:hover {
+      background: var(--surface);
+      border-color: var(--border-control);
+      color: var(--text);
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28);
+    }
+
+    .sticker-tile:active {
+      scale: 0.96;
+    }
+
+    .sticker-tile img {
+      width: 36px;
+      height: 36px;
+      object-fit: contain;
+      pointer-events: none;
+      display: block;
+    }
+
+    .sticker-tile span {
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .sticker-tile-upload {
+      border-style: dashed;
+      border-color: var(--border-control);
+      color: var(--accent);
+    }
+
+    .sticker-tile-upload:hover {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .sticker-sliders {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 9px;
+      margin-bottom: 12px;
+    }
+
+    @media (min-width: 400px) {
+      .sticker-sliders {
+        grid-template-columns: 1fr 1fr;
+        gap: 12px;
+      }
+    }
+
+    .slider-val {
+      font-variant-numeric: tabular-nums;
+      min-width: 34px;
+      text-align: right;
+      color: var(--text-tertiary);
+      font-size: 0.75rem;
+    }
+
+    /* ── Text Editor inside Drawer ──────────────────────────── */
+    .editor-hint {
+      font-size: 0.79rem;
+      color: var(--text-tertiary);
+      margin-bottom: 12px;
+    }
+
+    .editor-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .editor-fields {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    @media (min-width: 400px) {
+      .editor-fields {
+        grid-template-columns: 1.3fr 1fr;
+      }
+    }
+
+    .field-input,
+    .field-select {
+      width: 100%;
+      background: var(--bg);
+      border: 1px solid var(--border-control);
+      color: var(--text);
+      border-radius: var(--radius-sm);
+      padding: 10px 12px;
+      font-family: inherit;
+      font-size: 0.86rem;
+      transition: border-color 0.15s ease;
+    }
+
+    .field-input:disabled,
+    .field-select:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .editor-style-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+
+    .color-picker {
+      width: 34px;
+      height: 34px;
+      border: 1px solid var(--border-control);
+      border-radius: 50%;
+      background: var(--bg);
+      padding: 2px;
+      cursor: pointer;
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+
+    .color-picker:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    .swatches {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .swatch {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      border: 2px solid var(--border-control);
+      padding: 0;
+      cursor: pointer;
+      forced-color-adjust: none; /* Color value is essential information */
+      transition: transform 0.14s ease, border-color 0.14s ease;
+    }
+
+    .swatch:hover {
+      transform: scale(1.1);
+      border-color: var(--text);
+    }
+
+    .slider-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex: 1;
+      min-width: 120px;
+      font-size: 0.78rem;
+      color: var(--text-secondary);
+    }
+
     .slider-wrap input[type="range"] {
       flex: 1;
-      accent-color: var(--teal);
+      accent-color: var(--accent);
+      cursor: pointer;
     }
-    .hint {
-      font-size: 0.78rem;
-      color: var(--muted);
-      margin-bottom: 10px;
-    }
-    /* Sticky Share Bar */
-    .sticky-share {
-      position: fixed;
-      left: 0;
-      right: 0;
-      bottom: 0;
-      padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
-      background: linear-gradient(to top, rgba(11, 18, 32, 0.98) 75%, rgba(11, 18, 32, 0));
-      z-index: 40;
-      display: flex;
-      justify-content: center;
-    }
-    .sticky-share button {
-      width: 100%;
-      max-width: 528px;
-      padding: 15px 20px;
-      font-size: 1rem;
-      border-radius: 14px;
-      background: linear-gradient(135deg, var(--teal) 0%, #24b897 100%);
-      color: var(--teal-dark);
-      box-shadow: 0 8px 24px rgba(52, 211, 176, 0.32);
-    }
-    /* Status / Empty */
-    .state-box {
-      text-align: center;
-      padding: 48px 20px;
-    }
-    .state-box h2 { font-size: 1.2rem; margin-bottom: 8px; }
-    .state-box p { color: var(--muted); font-size: 0.92rem; }
-    .hidden { display: none !important; }
 
-    /* Share Modal / Bottom Sheet */
-    .modal-backdrop {
-      position: fixed;
-      inset: 0;
-      background: rgba(5, 9, 17, 0.74);
-      backdrop-filter: blur(4px);
-      z-index: 90;
+    /* ── Raw Photos inside Drawer ───────────────────────────── */
+    .raw-chips {
       display: flex;
-      align-items: flex-end;
-      justify-content: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 10px;
     }
-    @media (min-width: 641px) {
-      .modal-backdrop { align-items: center; padding: 16px; }
+
+    .raw-chip {
+      font-family: inherit;
+      font-size: 0.8rem;
+      font-weight: 500;
+      padding: 7px 12px;
+      border-radius: var(--radius-pill);
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border-control);
+      cursor: pointer;
+      transition: background-color 0.15s ease, border-color 0.15s ease;
     }
-    .share-sheet {
-      width: 100%;
-      max-width: 440px;
-      background: var(--bg-mid);
-      border: 1px solid var(--border);
-      border-radius: 22px 22px 0 0;
-      padding: 14px 18px calc(22px + env(safe-area-inset-bottom));
-      box-shadow: 0 -10px 36px rgba(0, 0, 0, 0.45);
+
+    .raw-chip:hover {
+      background: var(--surface-hover);
+      border-color: var(--accent);
     }
-    @media (min-width: 641px) {
-      .share-sheet { border-radius: 20px; padding: 20px; }
+
+    /* ── Footer ─────────────────────────────────────────────── */
+    .site-footer {
+      margin-top: 28px;
+      text-align: center;
+      font-size: 0.75rem;
+      color: var(--text-tertiary);
+      letter-spacing: 0.02em;
     }
-    .sheet-pill {
-      width: 40px;
+
+    .hidden {
+      display: none !important;
+    }
+
+    /* ── Native Share Dialog (Bottom Sheet / Modal) ─────────── */
+    dialog.share-dialog {
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-elevated);
+      color: var(--text);
+      width: min(100%, 420px);
+      max-width: 100%;
+      max-height: 90dvh;
+      overflow-y: auto;
+      margin: auto auto 0;
+      border-radius: 24px 24px 0 0;
+      padding: 12px 20px calc(24px + env(safe-area-inset-bottom));
+      box-shadow: var(--shadow-sheet);
+      opacity: 0;
+      transition-property: opacity, transform, display, overlay;
+      transition-duration: 0.24s;
+      transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+      transition-behavior: allow-discrete;
+    }
+
+    @media (min-width: 600px) {
+      dialog.share-dialog {
+        margin: auto;
+        border-radius: var(--radius-xl);
+        padding: 20px 22px 22px;
+      }
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      dialog.share-dialog {
+        transform: translateY(20px);
+      }
+      @media (min-width: 600px) {
+        dialog.share-dialog {
+          transform: translateY(8px) scale(0.97);
+        }
+      }
+    }
+
+    dialog.share-dialog:modal {
+      overscroll-behavior: contain;
+    }
+
+    dialog.share-dialog::backdrop {
+      overflow: hidden;
+      overscroll-behavior: contain;
+      background-color: rgba(4, 6, 11, 0);
+      backdrop-filter: blur(0px);
+      transition-property: background-color, backdrop-filter, display, overlay;
+      transition-duration: 0.24s;
+      transition-timing-function: ease-out;
+      transition-behavior: allow-discrete;
+    }
+
+    dialog.share-dialog[open]:where(:not([data-closing])) {
+      opacity: 1;
+
+      @starting-style {
+        opacity: 0;
+      }
+
+      @media (prefers-reduced-motion: no-preference) {
+        transform: translateY(0) scale(1);
+
+        @starting-style {
+          transform: translateY(20px);
+        }
+      }
+
+      &::backdrop {
+        background-color: rgba(4, 6, 11, 0.72);
+        backdrop-filter: blur(6px);
+
+        @starting-style {
+          background-color: rgba(4, 6, 11, 0);
+          backdrop-filter: blur(0px);
+        }
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      dialog.share-dialog,
+      dialog.share-dialog::backdrop {
+        transition-duration: 0.1s;
+      }
+    }
+
+    .sheet-handle {
+      width: 36px;
       height: 4px;
-      border-radius: 99px;
-      background: var(--border);
-      margin: 0 auto 12px;
+      border-radius: var(--radius-pill);
+      background: var(--border-control);
+      margin: 0 auto 14px;
     }
-    @media (min-width: 641px) { .sheet-pill { display: none; } }
-    .sheet-head {
+
+    @media (min-width: 600px) {
+      .sheet-handle {
+        display: none;
+      }
+    }
+
+    .sheet-header {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      margin-bottom: 16px;
+      margin-bottom: 18px;
     }
-    .sheet-head h3 { font-size: 1.05rem; font-weight: 800; }
+
+    .sheet-title {
+      font-family: var(--font-serif);
+      font-size: 1.12rem;
+      font-weight: 600;
+      color: var(--text);
+    }
+
     .close-btn {
       width: 34px;
       height: 34px;
-      padding: 0;
-      border-radius: 10px;
+      border-radius: 50%;
+      border: 1px solid var(--border-control);
       background: var(--surface);
-      color: var(--text);
-      font-size: 1rem;
+      color: var(--text-secondary);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      transition: background-color 0.15s ease, color 0.15s ease;
     }
+
+    .close-btn:hover {
+      background: var(--surface-hover);
+      color: var(--text);
+    }
+
     .share-grid {
       display: grid;
       grid-template-columns: repeat(4, 1fr);
-      gap: 12px 8px;
+      gap: 14px 8px;
     }
+
     .share-item {
       background: transparent;
-      color: var(--text);
-      padding: 8px 4px;
+      border: none;
+      color: var(--text-secondary);
+      font-family: inherit;
+      font-size: 0.75rem;
+      font-weight: 500;
+      padding: 6px 4px;
+      border-radius: var(--radius-md);
+      display: flex;
       flex-direction: column;
-      gap: 7px;
-      font-size: 0.78rem;
-      font-weight: 600;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+      transition: color 0.15s ease, transform 0.12s ease;
     }
+
+    .share-item:hover {
+      color: var(--text);
+    }
+
+    .share-item:active {
+      transform: scale(0.96);
+    }
+
     .share-icon {
       width: 48px;
       height: 48px;
       border-radius: 15px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
+      display: grid;
+      place-items: center;
       background: var(--surface);
-      border: 1px solid var(--border);
-      font-size: 1.25rem;
+      border: 1px solid var(--border-subtle);
+      color: var(--text);
+      transition: background-color 0.15s ease, border-color 0.15s ease;
     }
+
+    .share-item:hover .share-icon {
+      background: var(--surface-hover);
+      border-color: var(--border-control);
+    }
+
     .app-guide {
-      margin-top: 14px;
-      padding: 12px;
-      border-radius: 12px;
-      background: var(--card);
-      border: 1px solid var(--teal);
-      font-size: 0.85rem;
-      line-height: 1.45;
+      margin-top: 16px;
+      padding: 13px 14px;
+      border-radius: var(--radius-md);
+      background: var(--surface);
+      border: 1px solid color-mix(in oklab, var(--accent) 45%, transparent);
+      font-size: 0.83rem;
+      color: var(--text-secondary);
+      line-height: 1.5;
     }
+
     .app-guide a {
-      display: inline-block;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
       margin-top: 8px;
-      color: var(--teal);
-      font-weight: 700;
+      color: var(--accent);
+      font-weight: 600;
       text-decoration: underline;
+      text-underline-offset: 3px;
     }
+
+    /* ── Toast ──────────────────────────────────────────────── */
     .toast {
       position: fixed;
       top: 18px;
       left: 50%;
       transform: translateX(-50%);
-      background: var(--teal);
-      color: var(--teal-dark);
-      font-weight: 800;
-      font-size: 0.86rem;
-      padding: 10px 18px;
-      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--primary);
+      color: var(--primary-ink);
+      font-weight: 600;
+      font-size: 0.84rem;
+      padding: 10px 16px;
+      border-radius: var(--radius-pill);
       z-index: 120;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+    }
+
+    /* ── Forced Colors Mode Support ─────────────────────────── */
+    @media (forced-colors: active) {
+      .stage-card,
+      .state-card,
+      .tools-accordion,
+      dialog.share-dialog,
+      .btn,
+      .mode-pill,
+      .media-switch,
+      .share-icon,
+      .raw-chip,
+      .sticker-tile,
+      .toast {
+        border: 1px solid ButtonBorder;
+      }
+
+      .media-tab[aria-pressed="true"] {
+        background: Highlight;
+        color: HighlightText;
+      }
     }
   </style>
 </head>
 <body>
-  <div class="container">
-    <header>
-      <div class="brand">📸 Foto<span>Skuy</span></div>
-      <div class="badge" id="modeBadge">Memuat...</div>
+  <div class="page">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/>
+            <circle cx="12" cy="13" r="3"/>
+          </svg>
+        </span>
+        <span class="brand-name">Foto<span>Skuy</span></span>
+      </div>
+      <div class="mode-pill" id="modeBadge">Memuat</div>
     </header>
 
-    <div id="loadingBox" class="card state-box">
-      <h2>Memuat fotomu...</h2>
-      <p>Sedang mengambil data sesi dari server.</p>
+    <div id="loadingBox" class="state-card" role="status" aria-live="polite">
+      <div class="state-icon" aria-hidden="true">
+        <span class="spinner"></span>
+      </div>
+      <h1>Menyiapkan fotomu</h1>
+      <p>Mengambil hasil sesi dari server, tunggu sebentar ya.</p>
     </div>
 
-    <div id="emptyBox" class="card state-box hidden">
-      <h2>Foto tidak ditemukan atau sudah dihapus.</h2>
-      <p>Pastikan link yang dibuka benar atau hubungi petugas photobooth.</p>
+    <div id="emptyBox" class="state-card hidden">
+      <div class="state-icon" aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="2" y1="2" x2="22" y2="22"/>
+          <path d="M7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16"/>
+          <path d="M9.5 4h5L17 7h3a2 2 0 0 1 2 2v7.5"/>
+          <path d="M14.121 15.121A3 3 0 1 1 9.88 10.88"/>
+        </svg>
+      </div>
+      <h1>Foto tidak ditemukan</h1>
+      <p>Link mungkin sudah kedaluwarsa atau foto telah dihapus. Hubungi petugas photobooth jika perlu bantuan.</p>
     </div>
 
     <main id="mainContent" class="hidden">
-      <section class="card">
-        <div class="owner-row">
-          <div>
-            <div class="owner-name" id="ownerDisplay">👤 guest</div>
+      <!-- Stage: Foto & GIF dalam satu panggung rapi -->
+      <section class="stage-card" aria-label="Hasil foto">
+        <div class="stage-meta">
+          <div class="owner-block">
+            <div class="owner-name" id="ownerDisplay">guest</div>
             <div class="owner-sub" id="sessionMeta"></div>
           </div>
+
+          <div class="media-switch hidden" id="mediaSwitch" role="group" aria-label="Pilih tampilan media">
+            <button type="button" class="media-tab" id="tabPhoto" aria-pressed="true">Foto</button>
+            <button type="button" class="media-tab" id="tabGif" aria-pressed="false">GIF</button>
+          </div>
         </div>
-        <div class="canvas-wrap">
+
+        <div class="canvas-frame" id="photoStage">
           <canvas id="photoCanvas"></canvas>
+          <span class="drag-badge hidden" id="dragHint">Geser teks langsung di atas foto</span>
         </div>
-        <div id="gifSection" class="gif-box hidden">
-          <div class="section-title">🎞 Boomerang / GIF</div>
-          <img id="gifPreview" alt="GIF FotoSkuy" />
+
+        <div class="canvas-frame gif-stage hidden" id="gifSection">
+          <img id="gifPreview" alt="Boomerang GIF FotoSkuy" />
         </div>
       </section>
 
-      <section class="card">
-        <div class="section-title">⬇️ Unduh Hasil</div>
-        <div class="btn-grid two-col">
-          <button type="button" class="btn-teal" id="btnDownloadFinal">📸 Download Foto</button>
-          <button type="button" class="btn-pink hidden" id="btnDownloadGif">🎞 Download GIF</button>
-        </div>
-        <div id="rawSection" class="hidden" style="margin-top: 10px;">
-          <button type="button" class="btn-surface" id="btnDownloadAllRaw" style="width: 100%;">
-            🗂 Download Foto Mentah (<span id="rawCount">0</span>)
-          </button>
-          <div class="raw-list" id="rawChips"></div>
-        </div>
-      </section>
-
-      <section class="card">
-        <div class="section-title">✏️ Editor Teks</div>
-        <p class="hint">Tambahkan tulisan lalu geser langsung di atas foto. Hasil edit siap di-export atau dibagikan.</p>
-        <div class="editor-row">
-          <button type="button" class="btn-teal" id="btnAddText">+ Tambah Teks</button>
-          <button type="button" class="btn-danger" id="btnDeleteLayer" disabled>🗑 Hapus Layer</button>
-          <button type="button" class="btn-surface" id="btnResetEditor">↺ Reset</button>
-        </div>
-        <div class="editor-row">
-          <input type="text" id="textInput" placeholder="Ketik teks di sini..." disabled />
-          <select id="fontSelect" disabled>
-            <option value="'Plus Jakarta Sans', sans-serif">Jakarta Sans</option>
-            <option value="'Playfair Display', serif">Playfair Serif</option>
-            <option value="'Caveat', cursive">Caveat Handwriting</option>
-            <option value="'Bebas Neue', sans-serif">Bebas Neue</option>
-          </select>
-        </div>
-        <div class="editor-row" style="align-items: center;">
-          <input type="color" id="colorInput" value="#ffffff" disabled />
-          <div class="swatches">
-            <button type="button" class="swatch" data-color="#ffffff" style="background:#ffffff" aria-label="Putih"></button>
-            <button type="button" class="swatch" data-color="#0b1220" style="background:#0b1220" aria-label="Gelap"></button>
-            <button type="button" class="swatch" data-color="#34d3b0" style="background:#34d3b0" aria-label="Teal"></button>
-            <button type="button" class="swatch" data-color="#f0627b" style="background:#f0627b" aria-label="Pink"></button>
-            <button type="button" class="swatch" data-color="#f6b756" style="background:#f6b756" aria-label="Kuning"></button>
-          </div>
-          <div class="slider-wrap">
-            <span>Ukuran</span>
-            <input type="range" id="sizeSlider" min="2" max="18" step="0.5" value="6" disabled />
-          </div>
-        </div>
-        <button type="button" class="btn-surface" id="btnExportEdit" style="width: 100%; margin-top: 4px;">
-          💾 Export PNG Resolusi Asli
+      <!-- Aksi Utama: hanya 2 tombol bersih + opsional GIF -->
+      <div class="primary-actions">
+        <button type="button" class="btn btn-primary" id="btnDownloadFinal">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="7 10 12 15 17 10"/>
+            <line x1="12" y1="15" x2="12" y2="3"/>
+          </svg>
+          <span id="downloadFinalLabel">Unduh Foto</span>
         </button>
+
+        <button type="button" class="btn btn-secondary" id="btnShareMain">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/>
+            <polyline points="16 6 12 2 8 6"/>
+            <line x1="12" y1="2" x2="12" y2="15"/>
+          </svg>
+          <span>Bagikan</span>
+        </button>
+      </div>
+
+      <div class="gif-download-row hidden" id="gifDownloadWrap">
+        <button type="button" class="btn btn-accent-subtle" id="btnDownloadGif">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"/>
+            <line x1="7" y1="2" x2="7" y2="22"/>
+            <line x1="17" y1="2" x2="17" y2="22"/>
+            <line x1="2" y1="12" x2="22" y2="12"/>
+          </svg>
+          <span>Unduh Boomerang GIF</span>
+        </button>
+      </div>
+
+      <!-- Opsi Tambahan: tersembunyi rapi agar halaman tetap tenang -->
+      <section class="tools-accordion" aria-label="Opsi tambahan">
+        <details id="stickerDrawer">
+          <summary>
+            <span>Tambah Stiker</span>
+            <span class="summary-meta" id="stickerBadge">Opsional</span>
+          </summary>
+          <div class="drawer-body">
+            <p class="editor-hint">Pilih stiker atau unggah gambarmu, lalu geser, ubah ukuran, dan putar langsung di foto.</p>
+
+            <div class="sticker-strip" id="stickerStrip" aria-label="Galeri stiker"></div>
+            <input type="file" id="customStickerInput" accept="image/png,image/webp,image/jpeg,image/gif" class="hidden" />
+
+            <div class="sticker-sliders">
+              <label class="slider-wrap">
+                <span>Ukuran</span>
+                <input type="range" id="stickerScaleSlider" min="6" max="85" step="1" value="24" disabled />
+                <span class="slider-val" id="stickerScaleVal">24%</span>
+              </label>
+              <label class="slider-wrap">
+                <span>Rotasi</span>
+                <input type="range" id="stickerAngleSlider" min="-180" max="180" step="1" value="0" disabled />
+                <span class="slider-val" id="stickerAngleVal">0°</span>
+              </label>
+            </div>
+
+            <div class="editor-actions" style="margin-bottom: 0;">
+              <button type="button" class="btn btn-secondary btn-compact" id="btnStraightenSticker" disabled>Luruskan 0°</button>
+              <button type="button" class="btn btn-danger-subtle btn-compact" id="btnDeleteSticker" disabled>Hapus</button>
+              <button type="button" class="btn btn-secondary btn-compact" id="btnResetStickers">Reset Stiker</button>
+            </div>
+          </div>
+        </details>
+
+        <details id="editorDrawer">
+          <summary>
+            <span>Tambah Teks ke Foto</span>
+            <span class="summary-meta" id="layerBadge">Opsional</span>
+          </summary>
+          <div class="drawer-body">
+            <p class="editor-hint">Tambahkan catatan atau tanggal, lalu seret langsung posisinya di atas foto.</p>
+
+            <div class="editor-actions">
+              <button type="button" class="btn btn-accent-subtle btn-compact" id="btnAddText">+ Tambah Teks</button>
+              <button type="button" class="btn btn-danger-subtle btn-compact" id="btnDeleteLayer" disabled>Hapus</button>
+              <button type="button" class="btn btn-secondary btn-compact" id="btnResetEditor">Reset</button>
+            </div>
+
+            <div class="editor-fields">
+              <input type="text" class="field-input" id="textInput" placeholder="Ketik teks di sini..." aria-label="Isi teks" disabled />
+              <select class="field-select" id="fontSelect" aria-label="Pilih jenis huruf" disabled>
+                <option value="'Plus Jakarta Sans', sans-serif">Jakarta Sans</option>
+                <option value="'Playfair Display', serif">Playfair Serif</option>
+                <option value="'Caveat', cursive">Caveat Script</option>
+                <option value="'Bebas Neue', sans-serif">Bebas Neue</option>
+              </select>
+            </div>
+
+            <div class="editor-style-row">
+              <input type="color" class="color-picker" id="colorInput" value="#ffffff" aria-label="Pilih warna teks" disabled />
+              <div class="swatches" role="group" aria-label="Pilihan warna cepat">
+                <button type="button" class="swatch" data-color="#ffffff" style="background:#ffffff" aria-label="Putih"></button>
+                <button type="button" class="swatch" data-color="#0b1220" style="background:#0b1220" aria-label="Gelap"></button>
+                <button type="button" class="swatch" data-color="#38d6b3" style="background:#38d6b3" aria-label="Mint"></button>
+                <button type="button" class="swatch" data-color="#f2748b" style="background:#f2748b" aria-label="Rose"></button>
+                <button type="button" class="swatch" data-color="#f6c453" style="background:#f6c453" aria-label="Emas"></button>
+              </div>
+              <label class="slider-wrap">
+                <span>Ukuran</span>
+                <input type="range" id="sizeSlider" min="2" max="18" step="0.5" value="6" disabled />
+              </label>
+            </div>
+
+            <button type="button" class="btn btn-secondary btn-compact" id="btnExportEdit" style="width: 100%;">
+              Simpan PNG Resolusi Asli
+            </button>
+          </div>
+        </details>
+
+        <details id="rawSection" class="hidden">
+          <summary>
+            <span>Foto Mentah</span>
+            <span class="summary-meta"><span id="rawCount">0</span> file</span>
+          </summary>
+          <div class="drawer-body">
+            <button type="button" class="btn btn-secondary btn-compact" id="btnDownloadAllRaw" style="width: 100%;">
+              Unduh Semua Foto Mentah
+            </button>
+            <div class="raw-chips" id="rawChips"></div>
+          </div>
+        </details>
       </section>
+
+      <footer class="site-footer">
+        FotoSkuy Photobooth
+      </footer>
     </main>
   </div>
 
-  <div class="sticky-share hidden" id="stickyShareBar">
-    <button type="button" id="btnShareMain">📤 Bagikan</button>
-  </div>
-
-  <!-- Fallback Share Modal / Bottom Sheet -->
-  <div class="modal-backdrop hidden" id="shareModal" role="dialog" aria-modal="true" aria-labelledby="shareModalTitle">
-    <div class="share-sheet" id="shareSheet">
-      <div class="sheet-pill"></div>
-      <div class="sheet-head">
-        <h3 id="shareModalTitle">Bagikan foto</h3>
-        <button type="button" class="close-btn" id="btnCloseShare" aria-label="Tutup">✕</button>
-      </div>
-      <div class="share-grid">
-        <button type="button" class="share-item" data-share="wa">
-          <div class="share-icon">💬</div><span>WhatsApp</span>
-        </button>
-        <button type="button" class="share-item" data-share="tg">
-          <div class="share-icon">✈️</div><span>Telegram</span>
-        </button>
-        <button type="button" class="share-item" data-share="fb">
-          <div class="share-icon">📘</div><span>Facebook</span>
-        </button>
-        <button type="button" class="share-item" data-share="x">
-          <div class="share-icon">𝕏</div><span>X</span>
-        </button>
-        <button type="button" class="share-item" data-share="ig">
-          <div class="share-icon">📷</div><span>Instagram</span>
-        </button>
-        <button type="button" class="share-item" data-share="tt">
-          <div class="share-icon">🎵</div><span>TikTok</span>
-        </button>
-        <button type="button" class="share-item" data-share="copy">
-          <div class="share-icon">🔗</div><span>Salin Link</span>
-        </button>
-        <button type="button" class="share-item" data-share="save">
-          <div class="share-icon">⬇️</div><span>Simpan Foto</span>
-        </button>
-      </div>
-      <div id="appGuideBox" class="app-guide hidden"></div>
+  <!-- Native Modal Dialog for Sharing -->
+  <dialog class="share-dialog" id="shareModal" closedby="any" aria-labelledby="shareModalTitle">
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <div class="sheet-header">
+      <h1 class="sheet-title" id="shareModalTitle">Bagikan momen ini</h1>
+      <button type="button" class="close-btn" id="btnCloseShare" aria-label="Tutup jendela bagikan" autofocus>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="18" y1="6" x2="6" y2="18"/>
+          <line x1="6" y1="6" x2="18" y2="18"/>
+        </svg>
+      </button>
     </div>
-  </div>
 
-  <div id="toast" class="toast hidden"></div>
+    <div class="share-grid">
+      <button type="button" class="share-item" data-share="wa">
+        <span class="share-icon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/>
+          </svg>
+        </span>
+        <span>WhatsApp</span>
+      </button>
+
+      <button type="button" class="share-item" data-share="tg">
+        <span class="share-icon" aria-hidden="true">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="22" y1="2" x2="11" y2="13"/>
+            <polygon points="22 2 15 22 11 13 2 9 22 2"/>
+          </svg>
+        </span>
+        <span>Telegram</span>
+      </button>
+
+      <button type="button" class="share-item" data-share="ig">
+        <span class="share-icon" aria-hidden="true">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="2" width="20" height="20" rx="5" ry="5"/>
+            <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"/>
+            <line x1="17.5" y1="6.5" x2="17.51" y2="6.5"/>
+          </svg>
+        </span>
+        <span>Instagram</span>
+      </button>
+
+      <button type="button" class="share-item" data-share="tt">
+        <span class="share-icon" aria-hidden="true">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 12a4 4 0 1 0 4 4V4a5 5 0 0 0 5 5"/>
+          </svg>
+        </span>
+        <span>TikTok</span>
+      </button>
+
+      <button type="button" class="share-item" data-share="fb">
+        <span class="share-icon" aria-hidden="true">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z"/>
+          </svg>
+        </span>
+        <span>Facebook</span>
+      </button>
+
+      <button type="button" class="share-item" data-share="x">
+        <span class="share-icon" aria-hidden="true">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 4l11.733 16h4.267l-11.733-16z"/>
+            <path d="M4 20l6.768-6.768m2.46-2.46L20 4"/>
+          </svg>
+        </span>
+        <span>X</span>
+      </button>
+
+      <button type="button" class="share-item" data-share="copy">
+        <span class="share-icon" aria-hidden="true">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
+            <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
+          </svg>
+        </span>
+        <span>Salin Link</span>
+      </button>
+
+      <button type="button" class="share-item" data-share="save">
+        <span class="share-icon" aria-hidden="true">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="7 10 12 15 17 10"/>
+            <line x1="12" y1="15" x2="12" y2="3"/>
+          </svg>
+        </span>
+        <span>Simpan</span>
+      </button>
+    </div>
+
+    <div id="appGuideBox" class="app-guide hidden"></div>
+  </dialog>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <polyline points="20 6 9 17 4 12"/>
+    </svg>
+    <span id="toastText"></span>
+  </div>
 
   <script>
     (function () {
@@ -511,12 +1356,23 @@
       const loadingBox = document.getElementById("loadingBox");
       const emptyBox = document.getElementById("emptyBox");
       const mainContent = document.getElementById("mainContent");
-      const stickyShareBar = document.getElementById("stickyShareBar");
       const modeBadge = document.getElementById("modeBadge");
       const ownerDisplay = document.getElementById("ownerDisplay");
       const sessionMeta = document.getElementById("sessionMeta");
       const canvas = document.getElementById("photoCanvas");
       const ctx = canvas.getContext("2d");
+
+      const photoStage = document.getElementById("photoStage");
+      const gifSection = document.getElementById("gifSection");
+      const mediaSwitch = document.getElementById("mediaSwitch");
+      const tabPhoto = document.getElementById("tabPhoto");
+      const tabGif = document.getElementById("tabGif");
+      const dragHint = document.getElementById("dragHint");
+      const stickerBadge = document.getElementById("stickerBadge");
+      const stickerStrip = document.getElementById("stickerStrip");
+      const customStickerInput = document.getElementById("customStickerInput");
+      const layerBadge = document.getElementById("layerBadge");
+      const downloadFinalLabel = document.getElementById("downloadFinalLabel");
 
       let sessionData = null;
       let baseImage = null;
@@ -524,16 +1380,56 @@
       let gifUrl = "";
       let rawUrls = [];
 
-      // Text Editor State
+      // Built-in Stickers (synced with desktop assets/stickers/)
+      const BUILTIN_STICKERS = [
+        { file: "01_heart.png", label: "Heart" },
+        { file: "02_star.png", label: "Star" },
+        { file: "03_crown.png", label: "Crown" },
+        { file: "04_sparkles.png", label: "Sparkles" },
+        { file: "05_sunglasses.png", label: "Sunglasses" },
+        { file: "06_ribbon.png", label: "Ribbon" },
+        { file: "07_cat_ears.png", label: "Cat Ears" },
+        { file: "08_flower.png", label: "Flower" },
+        { file: "09_butterfly.png", label: "Butterfly" },
+        { file: "10_party_hat.png", label: "Party Hat" },
+        { file: "11_lightning.png", label: "Lightning" },
+        { file: "12_rainbow.png", label: "Rainbow" },
+        { file: "13_camera.png", label: "Camera" },
+        { file: "14_cute.png", label: "Cute" },
+        { file: "15_bestie.png", label: "Bestie" },
+        { file: "16_slay.png", label: "Slay" },
+      ];
+      const MIN_STICKER_SCALE = 0.06;
+      const MAX_STICKER_SCALE = 0.85;
+      const DEFAULT_STICKER_SCALE = 0.24;
+      const stickerImageCache = new Map();
+
+      // Sticker & Text Editor State
+      let stickers = [];
+      let selectedStickerId = null;
+      let stickerCounter = 0;
+
       let layers = [];
       let selectedId = null;
-      let draggingId = null;
-      let dragOffset = { x: 0, y: 0 };
       let layerCounter = 0;
+
+      // Active Canvas Pointer Interaction
+      // { kind: "sticker-drag"|"sticker-resize"|"sticker-rotate"|"text-drag", id, ... }
+      let activeInteraction = null;
 
       // Pre-loaded File in memory for synchronous navigator.share()
       let preparedShareFile = null;
       let sharePrepTimer = null;
+
+      function hasEdits() {
+        return stickers.length > 0 || layers.length > 0;
+      }
+
+      function normalizeAngle(deg) {
+        let a = ((deg + 180) % 360 + 360) % 360 - 180;
+        if (Math.abs(a) < 3) a = 0;
+        return Math.round(a);
+      }
 
       function slugify(str, fallback = "guest") {
         const clean = (str || "")
@@ -554,7 +1450,8 @@
 
       function showToast(msg) {
         const el = document.getElementById("toast");
-        el.textContent = msg;
+        const txt = document.getElementById("toastText");
+        txt.textContent = msg;
         el.classList.remove("hidden");
         clearTimeout(el._t);
         el._t = setTimeout(() => el.classList.add("hidden"), 2200);
@@ -563,10 +1460,20 @@
       function showNotFound() {
         loadingBox.classList.add("hidden");
         mainContent.classList.add("hidden");
-        stickyShareBar.classList.add("hidden");
         emptyBox.classList.remove("hidden");
         modeBadge.textContent = "Tidak Ditemukan";
       }
+
+      function setActiveMediaTab(view) {
+        const showGif = view === "gif" && Boolean(gifUrl);
+        photoStage.classList.toggle("hidden", showGif);
+        gifSection.classList.toggle("hidden", !showGif);
+        tabPhoto.setAttribute("aria-pressed", String(!showGif));
+        tabGif.setAttribute("aria-pressed", String(showGif));
+      }
+
+      tabPhoto.addEventListener("click", () => setActiveMediaTab("photo"));
+      tabGif.addEventListener("click", () => setActiveMediaTab("gif"));
 
       function getEditedFilename() {
         const nama = slugify(sessionData?.owner_name, "guest");
@@ -582,10 +1489,129 @@
         return `fotoskuy_${slugify(sessionData?.owner_name, "guest")}_final.jpg`;
       }
 
-      function renderLayersToContext(targetCtx, w, h, activeId) {
+      function getCanvasDisplayScale(targetW) {
+        const rect = canvas.getBoundingClientRect();
+        if (!rect.width) return Math.max(1, targetW / 420);
+        return targetW / rect.width;
+      }
+
+      function getStickerMetrics(stk, w, h) {
+        const sw = Math.max(16, w * stk.scale);
+        const aspect = stk.img.naturalHeight / Math.max(1, stk.img.naturalWidth);
+        const sh = Math.max(16, sw * aspect);
+        const x = stk.cx * w;
+        const y = stk.cy * h;
+        const rad = (stk.angle * Math.PI) / 180;
+        const pxScale = getCanvasDisplayScale(w);
+        const handleR = Math.max(10, Math.round(12 * pxScale));
+        const rotateStem = handleR * 2.4;
+        return { x, y, sw, sh, rad, pxScale, handleR, rotateStem };
+      }
+
+      function toStickerLocal(pt, m) {
+        const dx = pt.x - m.x;
+        const dy = pt.y - m.y;
+        const cos = Math.cos(-m.rad);
+        const sin = Math.sin(-m.rad);
+        return {
+          lx: dx * cos - dy * sin,
+          ly: dx * sin + dy * cos,
+        };
+      }
+
+      function drawStickerSelection(targetCtx, stk, w, h) {
+        const m = getStickerMetrics(stk, w, h);
+        const lineW = Math.max(2, Math.round(1.8 * m.pxScale));
+        const dash = Math.max(6, Math.round(6 * m.pxScale));
+
+        targetCtx.save();
+        targetCtx.translate(m.x, m.y);
+        targetCtx.rotate(m.rad);
+
+        // Dashed bounding box
+        targetCtx.strokeStyle = "#38d6b3";
+        targetCtx.lineWidth = lineW;
+        targetCtx.setLineDash([dash, Math.round(dash * 0.75)]);
+        targetCtx.strokeRect(-m.sw / 2, -m.sh / 2, m.sw, m.sh);
+        targetCtx.setLineDash([]);
+
+        // Rotate stem line
+        targetCtx.beginPath();
+        targetCtx.moveTo(0, -m.sh / 2);
+        targetCtx.lineTo(0, -m.sh / 2 - m.rotateStem);
+        targetCtx.stroke();
+
+        const drawCircleHandle = (hx, hy, fill, stroke, drawGlyph) => {
+          targetCtx.save();
+          targetCtx.beginPath();
+          targetCtx.arc(hx, hy, m.handleR, 0, Math.PI * 2);
+          targetCtx.fillStyle = fill;
+          targetCtx.fill();
+          targetCtx.lineWidth = lineW;
+          targetCtx.strokeStyle = stroke;
+          targetCtx.stroke();
+          if (drawGlyph) drawGlyph(hx, hy, m.handleR);
+          targetCtx.restore();
+        };
+
+        // Top-center: Rotate handle
+        drawCircleHandle(0, -m.sh / 2 - m.rotateStem, "#0a0d14", "#38d6b3", (hx, hy, r) => {
+          targetCtx.strokeStyle = "#38d6b3";
+          targetCtx.lineWidth = Math.max(1.8, r * 0.17);
+          targetCtx.beginPath();
+          targetCtx.arc(hx, hy, r * 0.44, -Math.PI * 0.75, Math.PI * 0.65);
+          targetCtx.stroke();
+        });
+
+        // Bottom-right: Resize handle
+        drawCircleHandle(m.sw / 2, m.sh / 2, "#f4f6fa", "#0a0d14", (hx, hy, r) => {
+          const d = r * 0.36;
+          targetCtx.strokeStyle = "#0a0d14";
+          targetCtx.lineWidth = Math.max(1.8, r * 0.18);
+          targetCtx.lineCap = "round";
+          targetCtx.beginPath();
+          targetCtx.moveTo(hx - d, hy - d);
+          targetCtx.lineTo(hx + d, hy + d);
+          targetCtx.moveTo(hx + d * 0.15, hy + d);
+          targetCtx.lineTo(hx + d, hy + d);
+          targetCtx.lineTo(hx + d, hy + d * 0.15);
+          targetCtx.stroke();
+        });
+
+        // Top-right: Delete handle
+        drawCircleHandle(m.sw / 2, -m.sh / 2, "#f2748b", "#0a0d14", (hx, hy, r) => {
+          const d = r * 0.33;
+          targetCtx.strokeStyle = "#0a0d14";
+          targetCtx.lineWidth = Math.max(2, r * 0.2);
+          targetCtx.lineCap = "round";
+          targetCtx.beginPath();
+          targetCtx.moveTo(hx - d, hy - d);
+          targetCtx.lineTo(hx + d, hy + d);
+          targetCtx.moveTo(hx + d, hy - d);
+          targetCtx.lineTo(hx - d, hy + d);
+          targetCtx.stroke();
+        });
+
+        targetCtx.restore();
+      }
+
+      function renderCompositionToContext(targetCtx, w, h, showSelection) {
         targetCtx.clearRect(0, 0, w, h);
+        targetCtx.imageSmoothingEnabled = true;
+        targetCtx.imageSmoothingQuality = "high";
         targetCtx.drawImage(baseImage, 0, 0, w, h);
 
+        // 1. Render stickers
+        stickers.forEach((stk) => {
+          const m = getStickerMetrics(stk, w, h);
+          targetCtx.save();
+          targetCtx.translate(m.x, m.y);
+          targetCtx.rotate(m.rad);
+          targetCtx.drawImage(stk.img, -m.sw / 2, -m.sh / 2, m.sw, m.sh);
+          targetCtx.restore();
+        });
+
+        // 2. Render text layers
         layers.forEach((layer) => {
           const fontSize = Math.max(12, Math.round((layer.sizePct / 100) * w));
           targetCtx.font = `700 ${fontSize}px ${layer.font}`;
@@ -598,7 +1624,6 @@
           const lineHeight = fontSize * 1.2;
           const totalH = lines.length * lineHeight;
 
-          // Subtle shadow for readability
           targetCtx.save();
           targetCtx.shadowColor = "rgba(0,0,0,0.55)";
           targetCtx.shadowBlur = Math.max(4, fontSize * 0.14);
@@ -621,26 +1646,33 @@
             h: totalH + fontSize * 0.5,
           };
 
-          if (activeId && layer.id === activeId) {
+          if (showSelection && selectedId && layer.id === selectedId) {
             targetCtx.save();
-            targetCtx.strokeStyle = "#34d3b0";
+            targetCtx.strokeStyle = "#38d6b3";
             targetCtx.lineWidth = Math.max(2, Math.round(w * 0.004));
             targetCtx.setLineDash([8, 6]);
             targetCtx.strokeRect(layer._box.x, layer._box.y, layer._box.w, layer._box.h);
             targetCtx.restore();
           }
         });
+
+        // 3. Render active sticker selection handles on top
+        if (showSelection && selectedStickerId) {
+          const activeStk = stickers.find((s) => s.id === selectedStickerId);
+          if (activeStk) {
+            drawStickerSelection(targetCtx, activeStk, w, h);
+          }
+        }
       }
 
       function renderCanvas() {
         if (!baseImage) return;
-        renderLayersToContext(ctx, canvas.width, canvas.height, selectedId);
+        renderCompositionToContext(ctx, canvas.width, canvas.height, true);
       }
 
       function regenerateShareFileNow() {
         if (!baseImage) return;
-        if (layers.length === 0) {
-          // Export clean original image as File
+        if (!hasEdits()) {
           const off = document.createElement("canvas");
           off.width = baseImage.naturalWidth;
           off.height = baseImage.naturalHeight;
@@ -655,7 +1687,7 @@
         const off = document.createElement("canvas");
         off.width = baseImage.naturalWidth;
         off.height = baseImage.naturalHeight;
-        renderLayersToContext(off.getContext("2d"), off.width, off.height, null);
+        renderCompositionToContext(off.getContext("2d"), off.width, off.height, false);
         off.toBlob((blob) => {
           if (blob) {
             preparedShareFile = new File([blob], getEditedFilename(), { type: "image/png" });
@@ -669,6 +1701,36 @@
       }
 
       function syncEditorControls() {
+        // Sync Sticker controls
+        const stk = stickers.find((s) => s.id === selectedStickerId);
+        const scaleSlider = document.getElementById("stickerScaleSlider");
+        const angleSlider = document.getElementById("stickerAngleSlider");
+        const scaleVal = document.getElementById("stickerScaleVal");
+        const angleVal = document.getElementById("stickerAngleVal");
+        const btnStraighten = document.getElementById("btnStraightenSticker");
+        const btnDeleteStk = document.getElementById("btnDeleteSticker");
+
+        const stkActive = Boolean(stk);
+        scaleSlider.disabled = !stkActive;
+        angleSlider.disabled = !stkActive;
+        btnStraighten.disabled = !stkActive;
+        btnDeleteStk.disabled = !stkActive;
+
+        if (stk) {
+          const pct = Math.round(stk.scale * 100);
+          const deg = Math.round(stk.angle);
+          scaleSlider.value = String(pct);
+          angleSlider.value = String(deg);
+          scaleVal.textContent = `${pct}%`;
+          angleVal.textContent = `${deg}°`;
+        } else {
+          scaleSlider.value = "24";
+          angleSlider.value = "0";
+          scaleVal.textContent = "24%";
+          angleVal.textContent = "0°";
+        }
+
+        // Sync Text controls
         const layer = layers.find((l) => l.id === selectedId);
         const textInput = document.getElementById("textInput");
         const fontSelect = document.getElementById("fontSelect");
@@ -683,6 +1745,19 @@
         sizeSlider.disabled = !active;
         btnDelete.disabled = !active;
 
+        const edited = hasEdits();
+        canvas.classList.toggle("has-layers", edited);
+        dragHint.classList.toggle("hidden", !edited);
+        if (stickers.length > 0) {
+          dragHint.textContent = "Geser, ubah ukuran, atau putar langsung di atas foto";
+        } else if (layers.length > 0) {
+          dragHint.textContent = "Geser teks langsung di atas foto";
+        }
+
+        stickerBadge.textContent = stickers.length > 0 ? `${stickers.length} stiker` : "Opsional";
+        layerBadge.textContent = layers.length > 0 ? `${layers.length} teks` : "Opsional";
+        downloadFinalLabel.textContent = edited ? "Unduh Hasil Edit" : "Unduh Foto";
+
         if (layer) {
           textInput.value = layer.text;
           fontSelect.value = layer.font;
@@ -692,6 +1767,174 @@
           textInput.value = "";
         }
       }
+
+      function loadStickerImage(src) {
+        if (stickerImageCache.has(src)) {
+          return Promise.resolve(stickerImageCache.get(src));
+        }
+        return new Promise((resolve, reject) => {
+          const img = new Image();
+          img.onload = () => {
+            stickerImageCache.set(src, img);
+            resolve(img);
+          };
+          img.onerror = reject;
+          img.src = src;
+        });
+      }
+
+      function placeStickerFromImage(img, label) {
+        if (!baseImage) return;
+        setActiveMediaTab("photo");
+        stickerCounter += 1;
+        const step = stickers.length % 5;
+        const offset = (step - 2) * 0.04;
+        const placed = {
+          id: "stk_" + stickerCounter,
+          label: label || "Stiker",
+          img,
+          cx: Math.min(0.85, Math.max(0.15, 0.5 + offset)),
+          cy: Math.min(0.85, Math.max(0.15, 0.5 + offset)),
+          scale: DEFAULT_STICKER_SCALE,
+          angle: 0,
+        };
+        stickers.push(placed);
+        selectedStickerId = placed.id;
+        selectedId = null;
+        syncEditorControls();
+        renderCanvas();
+        regenerateShareFileNow();
+      }
+
+      function setupStickerGallery() {
+        stickerStrip.innerHTML = "";
+
+        BUILTIN_STICKERS.forEach((item) => {
+          const src = `./stickers/${item.file}`;
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "sticker-tile";
+          btn.setAttribute("aria-label", `Tambah stiker ${item.label}`);
+
+          const thumb = document.createElement("img");
+          thumb.src = src;
+          thumb.alt = "";
+          thumb.loading = "lazy";
+          thumb.decoding = "async";
+
+          const lbl = document.createElement("span");
+          lbl.textContent = item.label;
+
+          btn.appendChild(thumb);
+          btn.appendChild(lbl);
+          btn.addEventListener("click", () => {
+            loadStickerImage(src)
+              .then((img) => placeStickerFromImage(img, item.label))
+              .catch(() => showToast("Gagal memuat stiker"));
+          });
+          stickerStrip.appendChild(btn);
+        });
+
+        // Custom image/sticker upload tile
+        const uploadBtn = document.createElement("button");
+        uploadBtn.type = "button";
+        uploadBtn.className = "sticker-tile sticker-tile-upload";
+        uploadBtn.setAttribute("aria-label", "Unggah gambar atau stiker sendiri");
+        uploadBtn.innerHTML =
+          '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg><span>Gambar</span>';
+        uploadBtn.addEventListener("click", () => {
+          customStickerInput.value = "";
+          customStickerInput.click();
+        });
+        stickerStrip.appendChild(uploadBtn);
+
+        // Fallback scrollability fade hints when scroll-driven animations are unsupported
+        if (!CSS.supports("animation-timeline", "scroll()")) {
+          const first = stickerStrip.firstElementChild;
+          const last = stickerStrip.lastElementChild;
+          if (first && last && "IntersectionObserver" in window) {
+            const observer = new IntersectionObserver(
+              (entries) => {
+                for (const { target, intersectionRatio } of entries) {
+                  stickerStrip.classList.toggle(
+                    target === first ? "more-start" : "more-end",
+                    intersectionRatio < 1
+                  );
+                }
+              },
+              { root: stickerStrip, threshold: 1, rootMargin: "1px" }
+            );
+            observer.observe(first);
+            observer.observe(last);
+          }
+        }
+      }
+
+      customStickerInput.addEventListener("change", (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const objectUrl = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => {
+          placeStickerFromImage(img, file.name.replace(/\.[^.]+$/, ""));
+          showToast("Gambar ditambahkan");
+        };
+        img.onerror = () => {
+          URL.revokeObjectURL(objectUrl);
+          showToast("Format gambar tidak didukung");
+        };
+        img.src = objectUrl;
+      });
+
+      function deleteSelectedSticker() {
+        if (!selectedStickerId) return;
+        stickers = stickers.filter((s) => s.id !== selectedStickerId);
+        selectedStickerId = stickers.length ? stickers[stickers.length - 1].id : null;
+        syncEditorControls();
+        renderCanvas();
+        regenerateShareFileNow();
+      }
+
+      document.getElementById("stickerScaleSlider").addEventListener("input", (e) => {
+        const stk = stickers.find((s) => s.id === selectedStickerId);
+        if (!stk) return;
+        const pct = Math.max(6, Math.min(85, parseFloat(e.target.value) || 24));
+        stk.scale = pct / 100;
+        document.getElementById("stickerScaleVal").textContent = `${Math.round(pct)}%`;
+        renderCanvas();
+        scheduleShareFileRefresh();
+      });
+
+      document.getElementById("stickerAngleSlider").addEventListener("input", (e) => {
+        const stk = stickers.find((s) => s.id === selectedStickerId);
+        if (!stk) return;
+        const deg = parseFloat(e.target.value) || 0;
+        stk.angle = deg;
+        document.getElementById("stickerAngleVal").textContent = `${Math.round(deg)}°`;
+        renderCanvas();
+        scheduleShareFileRefresh();
+      });
+
+      document.getElementById("btnStraightenSticker").addEventListener("click", () => {
+        const stk = stickers.find((s) => s.id === selectedStickerId);
+        if (!stk) return;
+        stk.angle = 0;
+        syncEditorControls();
+        renderCanvas();
+        regenerateShareFileNow();
+      });
+
+      document.getElementById("btnDeleteSticker").addEventListener("click", deleteSelectedSticker);
+
+      document.getElementById("btnResetStickers").addEventListener("click", () => {
+        if (!stickers.length) return;
+        stickers = [];
+        selectedStickerId = null;
+        syncEditorControls();
+        renderCanvas();
+        regenerateShareFileNow();
+        showToast("Semua stiker dihapus");
+      });
 
       function getCanvasCoords(e) {
         const rect = canvas.getBoundingClientRect();
@@ -704,45 +1947,151 @@
       }
 
       canvas.addEventListener("pointerdown", (e) => {
-        if (!layers.length) return;
+        if (!hasEdits()) return;
         const pt = getCanvasCoords(e);
-        let hit = null;
+
+        // 1. Check active sticker handles first (delete, resize, rotate)
+        if (selectedStickerId) {
+          const activeStk = stickers.find((s) => s.id === selectedStickerId);
+          if (activeStk) {
+            const m = getStickerMetrics(activeStk, canvas.width, canvas.height);
+            const { lx, ly } = toStickerLocal(pt, m);
+            const hitR = m.handleR * 1.45;
+
+            // Top-right: Delete handle
+            if (Math.hypot(lx - m.sw / 2, ly - -m.sh / 2) <= hitR) {
+              e.preventDefault();
+              deleteSelectedSticker();
+              return;
+            }
+            // Bottom-right: Resize handle
+            if (Math.hypot(lx - m.sw / 2, ly - m.sh / 2) <= hitR) {
+              e.preventDefault();
+              activeInteraction = {
+                kind: "sticker-resize",
+                id: activeStk.id,
+                startDist: Math.max(12, Math.hypot(pt.x - m.x, pt.y - m.y)),
+                startScale: activeStk.scale,
+              };
+              canvas.classList.add("dragging");
+              canvas.setPointerCapture(e.pointerId);
+              return;
+            }
+            // Top-center: Rotate handle
+            if (Math.hypot(lx, ly - (-m.sh / 2 - m.rotateStem)) <= hitR) {
+              e.preventDefault();
+              activeInteraction = {
+                kind: "sticker-rotate",
+                id: activeStk.id,
+                startAngle: activeStk.angle,
+                startPointerAngle: Math.atan2(pt.y - m.y, pt.x - m.x),
+              };
+              canvas.classList.add("dragging");
+              canvas.setPointerCapture(e.pointerId);
+              return;
+            }
+          }
+        }
+
+        // 2. Hit-test text layers (topmost first)
         for (let i = layers.length - 1; i >= 0; i--) {
           const b = layers[i]._box;
           if (b && pt.x >= b.x && pt.x <= b.x + b.w && pt.y >= b.y && pt.y <= b.y + b.h) {
-            hit = layers[i];
-            break;
+            e.preventDefault();
+            selectedId = layers[i].id;
+            selectedStickerId = null;
+            activeInteraction = {
+              kind: "text-drag",
+              id: layers[i].id,
+              offsetX: pt.x - layers[i].xPct * canvas.width,
+              offsetY: pt.y - layers[i].yPct * canvas.height,
+            };
+            canvas.classList.add("dragging");
+            canvas.setPointerCapture(e.pointerId);
+            syncEditorControls();
+            renderCanvas();
+            return;
           }
         }
-        if (hit) {
-          e.preventDefault();
-          selectedId = hit.id;
-          draggingId = hit.id;
-          dragOffset.x = pt.x - hit.xPct * canvas.width;
-          dragOffset.y = pt.y - hit.yPct * canvas.height;
-          canvas.classList.add("dragging");
-          canvas.setPointerCapture(e.pointerId);
-        } else {
-          selectedId = null;
+
+        // 3. Hit-test stickers (topmost first, accounting for rotation)
+        for (let i = stickers.length - 1; i >= 0; i--) {
+          const stk = stickers[i];
+          const m = getStickerMetrics(stk, canvas.width, canvas.height);
+          const { lx, ly } = toStickerLocal(pt, m);
+          if (Math.abs(lx) <= m.sw / 2 && Math.abs(ly) <= m.sh / 2) {
+            e.preventDefault();
+            // Bring selected sticker to top of sticker stack
+            if (i < stickers.length - 1) {
+              stickers.splice(i, 1);
+              stickers.push(stk);
+            }
+            selectedStickerId = stk.id;
+            selectedId = null;
+            activeInteraction = {
+              kind: "sticker-drag",
+              id: stk.id,
+              offsetX: pt.x - m.x,
+              offsetY: pt.y - m.y,
+            };
+            canvas.classList.add("dragging");
+            canvas.setPointerCapture(e.pointerId);
+            syncEditorControls();
+            renderCanvas();
+            return;
+          }
         }
+
+        // Clicked empty canvas -> deselect
+        selectedId = null;
+        selectedStickerId = null;
         syncEditorControls();
         renderCanvas();
       });
 
       canvas.addEventListener("pointermove", (e) => {
-        if (!draggingId) return;
+        if (!activeInteraction) return;
         e.preventDefault();
-        const layer = layers.find((l) => l.id === draggingId);
-        if (!layer) return;
         const pt = getCanvasCoords(e);
-        layer.xPct = Math.max(0.05, Math.min(0.95, (pt.x - dragOffset.x) / canvas.width));
-        layer.yPct = Math.max(0.05, Math.min(0.95, (pt.y - dragOffset.y) / canvas.height));
-        renderCanvas();
+
+        if (activeInteraction.kind === "text-drag") {
+          const layer = layers.find((l) => l.id === activeInteraction.id);
+          if (!layer) return;
+          layer.xPct = Math.max(0.05, Math.min(0.95, (pt.x - activeInteraction.offsetX) / canvas.width));
+          layer.yPct = Math.max(0.05, Math.min(0.95, (pt.y - activeInteraction.offsetY) / canvas.height));
+          renderCanvas();
+          return;
+        }
+
+        const stk = stickers.find((s) => s.id === activeInteraction.id);
+        if (!stk) return;
+
+        if (activeInteraction.kind === "sticker-drag") {
+          stk.cx = Math.max(0.04, Math.min(0.96, (pt.x - activeInteraction.offsetX) / canvas.width));
+          stk.cy = Math.max(0.04, Math.min(0.96, (pt.y - activeInteraction.offsetY) / canvas.height));
+          renderCanvas();
+        } else if (activeInteraction.kind === "sticker-resize") {
+          const cx = stk.cx * canvas.width;
+          const cy = stk.cy * canvas.height;
+          const dist = Math.max(12, Math.hypot(pt.x - cx, pt.y - cy));
+          const ratio = dist / activeInteraction.startDist;
+          stk.scale = Math.max(MIN_STICKER_SCALE, Math.min(MAX_STICKER_SCALE, activeInteraction.startScale * ratio));
+          syncEditorControls();
+          renderCanvas();
+        } else if (activeInteraction.kind === "sticker-rotate") {
+          const cx = stk.cx * canvas.width;
+          const cy = stk.cy * canvas.height;
+          const curAngle = Math.atan2(pt.y - cy, pt.x - cx);
+          const deltaDeg = ((curAngle - activeInteraction.startPointerAngle) * 180) / Math.PI;
+          stk.angle = normalizeAngle(activeInteraction.startAngle + deltaDeg);
+          syncEditorControls();
+          renderCanvas();
+        }
       });
 
       function stopDrag(e) {
-        if (!draggingId) return;
-        draggingId = null;
+        if (!activeInteraction) return;
+        activeInteraction = null;
         canvas.classList.remove("dragging");
         try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
         regenerateShareFileNow();
@@ -750,11 +2099,51 @@
       canvas.addEventListener("pointerup", stopDrag);
       canvas.addEventListener("pointercancel", stopDrag);
 
+      // Mouse-wheel gentle resize only when pointer is over the selected sticker
+      canvas.addEventListener(
+        "wheel",
+        (e) => {
+          if (!selectedStickerId) return;
+          const stk = stickers.find((s) => s.id === selectedStickerId);
+          if (!stk) return;
+          const pt = getCanvasCoords(e);
+          const m = getStickerMetrics(stk, canvas.width, canvas.height);
+          const { lx, ly } = toStickerLocal(pt, m);
+          if (Math.abs(lx) > m.sw / 2 || Math.abs(ly) > m.sh / 2) return;
+          e.preventDefault();
+          const step = e.deltaY < 0 ? 0.025 : -0.025;
+          stk.scale = Math.max(MIN_STICKER_SCALE, Math.min(MAX_STICKER_SCALE, stk.scale + step));
+          syncEditorControls();
+          renderCanvas();
+          scheduleShareFileRefresh();
+        },
+        { passive: false }
+      );
+
+      // Keyboard Delete/Backspace for selected sticker or text (outside form fields)
+      document.addEventListener("keydown", (e) => {
+        if (e.key !== "Delete" && e.key !== "Backspace") return;
+        const tag = document.activeElement?.tagName;
+        if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+        if (selectedStickerId) {
+          e.preventDefault();
+          deleteSelectedSticker();
+        } else if (selectedId) {
+          e.preventDefault();
+          layers = layers.filter((l) => l.id !== selectedId);
+          selectedId = layers.length ? layers[layers.length - 1].id : null;
+          syncEditorControls();
+          renderCanvas();
+          regenerateShareFileNow();
+        }
+      });
+
       document.getElementById("btnAddText").addEventListener("click", () => {
+        setActiveMediaTab("photo");
         layerCounter += 1;
         const newLayer = {
           id: "layer_" + layerCounter,
-          text: "FotoSkuy ✨",
+          text: "FotoSkuy",
           font: "'Plus Jakarta Sans', sans-serif",
           color: "#ffffff",
           sizePct: 6,
@@ -763,6 +2152,7 @@
         };
         layers.push(newLayer);
         selectedId = newLayer.id;
+        selectedStickerId = null;
         syncEditorControls();
         renderCanvas();
         regenerateShareFileNow();
@@ -827,7 +2217,7 @@
         syncEditorControls();
         renderCanvas();
         regenerateShareFileNow();
-        showToast("Editor direset");
+        showToast("Teks direset");
       });
 
       function triggerBlobDownload(blob, filename) {
@@ -861,7 +2251,7 @@
         const off = document.createElement("canvas");
         off.width = baseImage.naturalWidth;
         off.height = baseImage.naturalHeight;
-        renderLayersToContext(off.getContext("2d"), off.width, off.height, null);
+        renderCompositionToContext(off.getContext("2d"), off.width, off.height, false);
         off.toBlob((blob) => {
           if (blob) {
             triggerBlobDownload(blob, getEditedFilename());
@@ -871,21 +2261,23 @@
       }
 
       function downloadActivePhoto() {
-        if (layers.length > 0) {
+        if (hasEdits()) {
           exportEditedPng();
         } else if (finalUrl) {
           downloadRemoteFile(finalUrl, getFinalFilename());
+          showToast("Mengunduh foto...");
         }
       }
 
+      setupStickerGallery();
+
       document.getElementById("btnExportEdit").addEventListener("click", exportEditedPng);
-      document.getElementById("btnDownloadFinal").addEventListener("click", () => {
-        if (finalUrl) downloadRemoteFile(finalUrl, getFinalFilename());
-      });
+      document.getElementById("btnDownloadFinal").addEventListener("click", downloadActivePhoto);
       document.getElementById("btnDownloadGif").addEventListener("click", () => {
         if (gifUrl) {
           const name = sessionData.gif_path.split("/").pop();
           downloadRemoteFile(gifUrl, name);
+          showToast("Mengunduh GIF...");
         }
       });
       document.getElementById("btnDownloadAllRaw").addEventListener("click", () => {
@@ -893,30 +2285,90 @@
           const name = sessionData.raw_paths[idx].split("/").pop();
           setTimeout(() => downloadRemoteFile(u, name), idx * 350);
         });
+        showToast(`Mengunduh ${rawUrls.length} foto mentah...`);
       });
 
-      // Share Modal Logic
+      // ── Native Dialog + Top-Layer Exit & Light-Dismiss Fallbacks ──
       const shareModal = document.getElementById("shareModal");
       const appGuideBox = document.getElementById("appGuideBox");
 
+      let supportsDisplayTransition;
+      function canTransitionDisplay() {
+        if (supportsDisplayTransition !== undefined) return supportsDisplayTransition;
+        if (!window.CSS?.supports?.("transition-behavior", "allow-discrete") || !document.body) {
+          return false;
+        }
+        const probe = document.createElement("div");
+        probe.style.cssText = "transition: display 1s allow-discrete !important; display: block;";
+        document.body.appendChild(probe);
+        getComputedStyle(probe).display;
+        probe.style.display = "none";
+        supportsDisplayTransition = getComputedStyle(probe).display === "block";
+        probe.remove();
+        return supportsDisplayTransition;
+      }
+
+      function supportsTopLayerExit() {
+        return Boolean(window.CSS?.supports?.("overlay", "auto")) && canTransitionDisplay();
+      }
+
+      async function closeTopLayer(dialogEl) {
+        if (!dialogEl.open) return;
+        if (!supportsTopLayerExit()) {
+          dialogEl.setAttribute("data-closing", "");
+          const animations = dialogEl.getAnimations({ subtree: true });
+          if (animations.length > 0) {
+            await Promise.race([
+              Promise.allSettled(animations.map((a) => a.finished)),
+              new Promise((r) => setTimeout(r, 1000)),
+            ]);
+          }
+          if (!dialogEl.hasAttribute("data-closing")) return;
+          dialogEl.removeAttribute("data-closing");
+        }
+        dialogEl.close();
+      }
+
       function openShareModal() {
         appGuideBox.classList.add("hidden");
-        shareModal.classList.remove("hidden");
+        shareModal.removeAttribute("data-closing");
+        if (!shareModal.open) {
+          shareModal.showModal();
+        }
       }
 
-      function closeShareModal() {
-        shareModal.classList.add("hidden");
-      }
-
-      document.getElementById("btnCloseShare").addEventListener("click", closeShareModal);
-      shareModal.addEventListener("click", (e) => {
-        if (e.target === shareModal) closeShareModal();
+      document.getElementById("btnCloseShare").addEventListener("click", () => {
+        closeTopLayer(shareModal);
       });
-      document.addEventListener("keydown", (e) => {
-        if (e.key === "Escape" && !shareModal.classList.contains("hidden")) {
-          closeShareModal();
+
+      shareModal.addEventListener("cancel", (event) => {
+        if (!supportsTopLayerExit()) {
+          event.preventDefault();
+          closeTopLayer(shareModal);
         }
       });
+
+      shareModal.addEventListener("close", () => {
+        shareModal.returnValue = "";
+      });
+
+      // Light-dismiss fallback for browsers without native dialog closedby support (e.g. Safari)
+      if (!("closedBy" in HTMLDialogElement.prototype)) {
+        const isOutsideDialog = (e, dialog) => {
+          const r = dialog.getBoundingClientRect();
+          return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+        };
+        let pressedOutside = false;
+        shareModal.addEventListener("pointerdown", (e) => {
+          pressedOutside = isOutsideDialog(e, shareModal);
+        });
+        shareModal.addEventListener("pointerup", (e) => {
+          if (pressedOutside && isOutsideDialog(e, shareModal)) {
+            closeTopLayer(shareModal);
+          }
+          pressedOutside = false;
+        });
+      }
 
       // Primary Share Button — MUST NOT await/fetch before navigator.share()
       document.getElementById("btnShareMain").addEventListener("click", () => {
@@ -979,18 +2431,17 @@
           } else if (target === "ig") {
             downloadActivePhoto();
             appGuideBox.innerHTML =
-              'Foto sudah tersimpan. Buka Instagram lalu pilih foto ini.<br><a href="https://www.instagram.com/" target="_blank" rel="noopener">Buka Instagram ↗</a>';
+              'Foto sudah tersimpan di perangkatmu. Buka Instagram lalu pilih foto dari galeri.<br><a href="https://www.instagram.com/" target="_blank" rel="noopener">Buka Instagram ↗</a>';
             appGuideBox.classList.remove("hidden");
           } else if (target === "tt") {
             downloadActivePhoto();
             appGuideBox.innerHTML =
-              'Foto sudah tersimpan. Buka TikTok lalu pilih foto ini.<br><a href="https://www.tiktok.com/" target="_blank" rel="noopener">Buka TikTok ↗</a>';
+              'Foto sudah tersimpan di perangkatmu. Buka TikTok lalu pilih foto dari galeri.<br><a href="https://www.tiktok.com/" target="_blank" rel="noopener">Buka TikTok ↗</a>';
             appGuideBox.classList.remove("hidden");
           } else if (target === "copy") {
             copyLink();
           } else if (target === "save") {
             downloadActivePhoto();
-            showToast("Foto disimpan");
           }
         });
       });
@@ -1027,15 +2478,15 @@
           sessionData = row;
           finalUrl = buildPublicUrl(row.final_path);
 
-          ownerDisplay.textContent = `👤 ${row.owner_name || "guest"}`;
+          ownerDisplay.textContent = row.owner_name || "Guest";
           modeBadge.textContent = row.mode === "together" ? "Together" : "Solo";
-          sessionMeta.textContent = row.template ? `Template: ${row.template}` : "";
+          sessionMeta.textContent = row.template ? `Template ${row.template}` : "Sesi Photobooth";
 
           if (row.gif_path) {
             gifUrl = buildPublicUrl(row.gif_path);
             document.getElementById("gifPreview").src = gifUrl;
-            document.getElementById("gifSection").classList.remove("hidden");
-            document.getElementById("btnDownloadGif").classList.remove("hidden");
+            mediaSwitch.classList.remove("hidden");
+            document.getElementById("gifDownloadWrap").classList.remove("hidden");
           }
 
           if (Array.isArray(row.raw_paths) && row.raw_paths.length > 0) {
@@ -1046,7 +2497,7 @@
               const b = document.createElement("button");
               b.type = "button";
               b.className = "raw-chip";
-              b.textContent = `Mentah ${i + 1}`;
+              b.textContent = `Foto ${i + 1}`;
               b.addEventListener("click", () => {
                 downloadRemoteFile(u, row.raw_paths[i].split("/").pop());
               });
@@ -1075,7 +2526,6 @@
             regenerateShareFileNow();
             loadingBox.classList.add("hidden");
             mainContent.classList.remove("hidden");
-            stickyShareBar.classList.remove("hidden");
           };
           img.onerror = () => showNotFound();
           img.src = finalUrl;

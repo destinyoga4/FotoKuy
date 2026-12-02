@@ -213,6 +213,16 @@ class TunnelManager:
             return None, str(exc)
 
         with self._lock:
+            if self._stop_event.is_set():
+                try:
+                    proc.terminate()
+                    proc.wait(timeout=0.5)
+                except Exception:
+                    try:
+                        proc.kill()
+                    except Exception:
+                        pass
+                return None, "Dibatalkan"
             self._process = proc
 
         found_url: list[str] = []
@@ -268,7 +278,7 @@ class TunnelManager:
             if proc.poll() is None:
                 proc.terminate()
                 try:
-                    proc.wait(timeout=2.0)
+                    proc.wait(timeout=0.5)
                 except subprocess.TimeoutExpired:
                     proc.kill()
         except Exception:

@@ -235,6 +235,26 @@ p {
   border: 2px solid var(--border);
 }
 
+/* Mode 1 Tempat (Hapus Background): gabungkan tampilan penuh sambil menjaga kamera Guest tetap aktif */
+.split-stage.is-unified {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.split-stage.is-unified .split-divider,
+.split-stage.is-unified .half-host .side-tag-left {
+  display: none;
+}
+
+.split-stage.is-unified .half-guest {
+  position: absolute;
+  inset: auto 0 0 auto;
+  inline-size: 2px;
+  block-size: 2px;
+  opacity: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
 .half {
   position: relative;
   inline-size: 100%;
@@ -548,8 +568,16 @@ p {
   border: 1px solid var(--border);
 }
 
+.info-card[hidden],
+.result-actions[hidden],
+.landing-hint[hidden],
+.shared-link-box[hidden] {
+  display: none;
+}
+
 .result-card {
   border-color: rgba(52, 211, 173, 0.55);
+  box-shadow: 0 10px 30px rgba(52, 211, 173, 0.08);
 }
 
 .result-previews {
@@ -582,7 +610,7 @@ p {
 }
 
 .shared-link-box {
-  margin-block-end: 0.85rem;
+  margin-block-start: 0.9rem;
 }
 
 .shared-link-label {
@@ -624,7 +652,42 @@ p {
   flex: 1 0 100%;
 }
 
+.btn-landing {
+  min-block-size: 3rem;
+  font-size: 0.96rem;
+  box-shadow: 0 8px 20px rgba(52, 211, 173, 0.22);
+  transition: transform 0.14s ease, filter 0.14s ease;
+}
+
+.btn-landing:hover:not(.is-disabled) {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+}
+
+.btn:focus-visible {
+  outline: 3px solid var(--green);
+  outline-offset: 3px;
+}
+
+.landing-hint {
+  margin-block-start: 0.55rem;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--muted);
+  text-align: center;
+}
+
+.fallback-actions {
+  margin-block-start: 0.75rem;
+}
+
 .btn.is-disabled {
   opacity: 0.55;
-  pointer-events: none;
+  cursor: not-allowed;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn-landing {
+    transition: none;
+  }
 }

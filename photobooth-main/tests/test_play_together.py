@@ -17,6 +17,12 @@ from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from background_engine import (
+    PersonSegmenter,
+    compose_unified_scene,
+    load_available_backgrounds,
+    load_background_bgr,
+)
 from together_server import (
     TogetherRoom,
     TogetherServer,
@@ -294,11 +300,22 @@ class TogetherServerIntegrationTests(unittest.TestCase):
             self.assertTrue(res_msg["uploading"])
 
             shared_supabase_url = "https://demo.supabase.co/storage/v1/object/public/photos/shared123.jpg"
-            self.room.set_shared_download_link("photo", shared_supabase_url)
+            shared_landing_url = "https://landing.fotoskuy.test/?s=abc12345"
+            self.room.set_shared_download_links({
+                "landing": shared_landing_url,
+                "photo": shared_supabase_url,
+            })
             links_msg = _ws_recv_json(ws)
             self.assertEqual(links_msg["type"], "download_links")
+            self.assertEqual(links_msg["links"]["landing"], shared_landing_url)
             self.assertEqual(links_msg["links"]["photo"], shared_supabase_url)
+            self.assertEqual(self.room.shared_download_links["landing"], shared_landing_url)
             self.assertEqual(self.room.shared_download_links["photo"], shared_supabase_url)
+
+            with urllib.request.urlopen(f"{base}/api/room/{self.room.room_id}/info") as info_resp:
+                info_after = json.loads(info_resp.read().decode("utf-8"))
+                self.assertTrue(info_after["has_result"])
+                self.assertEqual(info_after["result"]["download_links"]["landing"], shared_landing_url)
 
             with urllib.request.urlopen(f"{base}{res_msg['photo_url']}&download=1") as dl:
                 self.assertEqual(dl.status, 200)
@@ -397,18 +414,259 @@ class TogetherServerIntegrationTests(unittest.TestCase):
         mock_upload_manager.upload_file.return_value = (
             "https://demo.supabase.co/storage/v1/object/public/photos/same_file.jpg"
         )
+        mock_upload_manager.insert_photo_session.return_value = True
+        mock_upload_manager.build_landing_url.side_effect = (
+            lambda sid: f"https://landing.fotoskuy.test/?s={sid}"
+        )
         engine = SimpleNamespace(
             upload_manager=mock_upload_manager,
             together_room=self.room,
+            is_together=True,
+            config={"name": "Template Uji"},
+            raw_photo_paths=[],
         )
         fake_app = App.__new__(App)
 
         first = fake_app._upload_shared_asset(engine, "photo", res_jpg, None)
         second = fake_app._upload_shared_asset(engine, "photo", res_jpg, None)
 
+        expected_landing = f"https://landing.fotoskuy.test/?s={engine.session_sid}"
         self.assertEqual(first, second)
         self.assertEqual(self.room.shared_download_links["photo"], first)
-        mock_upload_manager.upload_file.assert_called_once_with(res_jpg)
+        self.assertEqual(self.room.shared_download_links["landing"], expected_landing)
+        self.assertEqual(engine.shared_links["landing"], expected_landing)
+        self.assertEqual(mock_upload_manager.upload_file.call_count, 1)
+        mock_upload_manager.insert_photo_session.assert_called_once()
+
+    def test_closing_together_room_notifies_guest_and_allows_restarting_room(self):
+        from unittest.mock import patch
+        import app as app_mod
+
+        with patch("ui.togetherRoom.list_available_cameras", return_value=["Camera 0"]), \
+             patch("ui.togetherRoom.TogetherRoomPage._start_camera"), \
+             patch("ui.togetherRoom.TogetherRoomPage._start_tunnel"):
+            a = app_mod.App()
+            try:
+                a.withdraw()
+                a.update()
+                a.start_together_mode()
+                a.update()
+                tpl = a._load_templates()[0]
+
+                # 1. Masuk Room #1 dan sambungkan Guest via WebSocket
+                a.show_template_preview_page(tpl)
+                a.update()
+                a.start_selected_template(tpl)
+                a.update()
+                room1 = a._together_page.room
+                port1 = a._together_page.port
+
+                ws = _ws_connect("127.0.0.1", port1, f"/ws/{room1.room_id}")
+                try:
+                    welcome = _ws_recv_json(ws)
+                    self.assertEqual(welcome["type"], "welcome")
+                    self.assertTrue(room1.guest_connected)
+
+                    # 2. Host klik Kembali -> room langsung ditutup non-blocking & Guest dapat room_closed
+                    t0 = time.monotonic()
+                    a._together_page._handle_back()
+                    a.update()
+                    elapsed = time.monotonic() - t0
+                    self.assertLess(elapsed, 1.5)
+                    self.assertIsNone(a._together_page)
+                    self.assertIsNone(a._together_host_bar)
+                    # Pastikan tidak ada host_bar bocor di page_container
+                    self.assertEqual(len(a.page_container.winfo_children()), 1)
+
+                    closed_msg = _ws_recv_json(ws)
+                    self.assertEqual(closed_msg["type"], "room_closed")
+                    self.assertTrue(room1._closed_event.is_set())
+                finally:
+                    ws.close()
+
+                # 3. Kembali ke pemilihan template lalu buka Room #2 -> harus berhasil & ID baru
+                a.show_template_page()
+                a.update()
+                self.assertEqual(len(a.page_container.winfo_children()), 1)
+
+                a.show_template_preview_page(tpl)
+                a.update()
+                a.start_selected_template(tpl)
+                a.update()
+                room2 = a._together_page.room
+                self.assertNotEqual(room1.room_id, room2.room_id)
+                self.assertEqual(len(a.page_container.winfo_children()), 2)
+
+                opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+                with opener.open(f"http://127.0.0.1:{a._together_page.port}/api/room/{room2.room_id}/info") as resp:
+                    self.assertEqual(resp.status, 200)
+            finally:
+                a.on_closing()
+
+
+class BackgroundRemovalTests(unittest.TestCase):
+    def test_load_available_backgrounds_and_segmenter_ready(self):
+        bgs = load_available_backgrounds()
+        self.assertGreaterEqual(len(bgs), 1)
+        first_bgr = load_background_bgr(bgs[0].path)
+        self.assertIsNotNone(first_bgr)
+        self.assertEqual(first_bgr.ndim, 3)
+        self.assertEqual(first_bgr.shape[2], 3)
+
+        seg = PersonSegmenter()
+        self.assertTrue(seg.available, "Model PP-HumanSeg ONNX harus tersedia di models/")
+
+    def test_compose_unified_scene_fast_and_hd_without_cache_drift(self):
+        seg = PersonSegmenter()
+        self.assertTrue(seg.available)
+        bg = np.full((400, 640, 3), (20, 210, 40), dtype=np.uint8)
+        host = np.full((360, 480, 3), (200, 40, 30), dtype=np.uint8)
+        guest = np.full((360, 480, 3), (30, 50, 220), dtype=np.uint8)
+
+        # Tanpa Guest (waiting hint)
+        solo = compose_unified_scene(host, None, bg, seg, target_size=(640, 400), fast=True, host_seq=1)
+        self.assertEqual(solo.shape, (400, 640, 3))
+        self.assertEqual(solo.dtype, np.uint8)
+
+        # Dengan Host + Guest (cached host_seq tidak boleh menyusut karena mutasi in-place)
+        first = compose_unified_scene(
+            host, guest, bg, seg, target_size=(640, 400), fast=True, host_seq=1, guest_seq=1
+        )
+        second = compose_unified_scene(
+            host, guest, bg, seg, target_size=(640, 400), fast=True, host_seq=1, guest_seq=1
+        )
+        self.assertTrue(np.array_equal(first, second))
+
+        # Mode HD capture
+        hd = compose_unified_scene(
+            host, guest, bg, seg, target_size=(960, 600), fast=False, show_waiting_hint=False
+        )
+        self.assertEqual(hd.shape, (600, 960, 3))
+        self.assertEqual(hd.dtype, np.uint8)
+
+    def test_room_virtual_background_toggle_syncs_guest_ws_and_stream(self):
+        template = {
+            "name": "Bg Test",
+            "photo_count": 2,
+            "layout": [(0, 0, 800, 500), (0, 520, 800, 500)],
+        }
+        room = TogetherRoom(template, timer_seconds=3)
+        server = TogetherServer(room)
+        port = server.start()
+        sock = None
+        try:
+            sock = _ws_connect("127.0.0.1", port, f"/ws/{room.room_id}")
+            welcome = _ws_recv_json(sock)
+            self.assertEqual(welcome.get("type"), "welcome")
+            self.assertFalse(welcome.get("bg_removal_enabled"))
+
+            bg = np.full((400, 640, 3), (30, 180, 240), dtype=np.uint8)
+            host = np.full((360, 480, 3), (220, 60, 40), dtype=np.uint8)
+            guest = np.full((360, 480, 3), (40, 220, 90), dtype=np.uint8)
+            room.send_host_preview(host)
+            room.update_guest_frame(guest)
+
+            # Default OFF: stream ke Guest adalah frame Host saja (is_unified=False)
+            stream_off, unified_off = room.get_guest_stream_frame()
+            self.assertIsNotNone(stream_off)
+            self.assertFalse(unified_off)
+
+            def _recv_next_json() -> dict:
+                for _ in range(12):
+                    opcode, payload = _ws_recv_raw(sock)
+                    if opcode == 0x1:
+                        return json.loads(payload.decode("utf-8"))
+                raise AssertionError("Tidak menerima pesan JSON dari server")
+
+            # Aktifkan background removal -> Guest WS menerima event bg_mode
+            room.set_virtual_background(True, bg_bgr=bg, bg_name="Sunset Beach")
+            bg_on_msg = _recv_next_json()
+            self.assertEqual(bg_on_msg.get("type"), "bg_mode")
+            self.assertTrue(bg_on_msg.get("enabled"))
+            self.assertEqual(bg_on_msg.get("bg_name"), "Sunset Beach")
+
+            composed = room.compose_frame(host, guest, target_size=(640, 400), fast=True, host_seq=1, guest_seq=1)
+            self.assertEqual(composed.shape, (400, 640, 3))
+            stream_on, unified_on = room.get_guest_stream_frame()
+            self.assertIsNotNone(stream_on)
+            self.assertTrue(unified_on)
+
+            # Endpoint /info melaporkan state aktif
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            with opener.open(f"http://127.0.0.1:{port}/api/room/{room.room_id}/info") as resp:
+                info = json.loads(resp.read().decode("utf-8"))
+            self.assertTrue(info.get("bg_removal_enabled"))
+            self.assertEqual(info.get("bg_name"), "Sunset Beach")
+
+            # Nonaktifkan kembali -> Guest WS menerima enabled=False
+            room.set_virtual_background(False)
+            bg_off_msg = _recv_next_json()
+            self.assertEqual(bg_off_msg.get("type"), "bg_mode")
+            self.assertFalse(bg_off_msg.get("enabled"))
+            _, unified_after = room.get_guest_stream_frame()
+            self.assertFalse(unified_after)
+        finally:
+            if sock is not None:
+                try:
+                    sock.close()
+                except Exception:
+                    pass
+            server.stop()
+
+    def test_together_room_ui_background_toggle_and_picker(self):
+        from unittest import mock
+        import customtkinter as ctk
+        from ui.togetherRoom import TogetherRoomPage
+
+        root = ctk.CTk()
+        root.withdraw()
+        page = None
+        try:
+            template = {
+                "name": "UI Bg Test",
+                "photo_count": 2,
+                "layout": [(0, 0, 800, 500), (0, 520, 800, 500)],
+            }
+            with mock.patch.object(TogetherRoomPage, "_start_camera", lambda self: None), \
+                 mock.patch.object(TogetherRoomPage, "_start_tunnel", lambda self: None):
+                page = TogetherRoomPage(root, template)
+                root.update_idletasks()
+
+                # Default OFF: pemilih background tersembunyi
+                self.assertFalse(page.bg_removal_var.get())
+                self.assertFalse(page.room.bg_removal_enabled)
+                self.assertFalse(page.bg_picker_frame.winfo_ismapped())
+                self.assertGreaterEqual(len(page._bg_map), 1)
+
+                # Aktifkan switch -> room aktif & background terpilih
+                page.bg_removal_var.set(True)
+                page._on_bg_toggle()
+                root.update_idletasks()
+                self.assertTrue(page.room.bg_removal_enabled)
+                self.assertIsNotNone(page.room._bg_image_bgr)
+                self.assertIn("1 Tempat", page.stage_title_lbl.cget("text"))
+
+                # Ganti ke pilihan background lain bila ada >1
+                labels = list(page._bg_map.keys())
+                if len(labels) > 1:
+                    page.bg_choice_var.set(labels[1])
+                    page._on_bg_selected(labels[1])
+                    self.assertEqual(page.room.bg_name, labels[1])
+
+                # Muat ulang folder tetap menjaga state aktif
+                page._reload_backgrounds()
+                self.assertTrue(page.room.bg_removal_enabled)
+
+                # Nonaktifkan kembali -> kembali ke Split-2
+                page.bg_removal_var.set(False)
+                page._on_bg_toggle()
+                root.update_idletasks()
+                self.assertFalse(page.room.bg_removal_enabled)
+                self.assertIn("Split-2", page.stage_title_lbl.cget("text"))
+        finally:
+            if page is not None:
+                page.cleanup()
+            root.destroy()
 
 
 if __name__ == "__main__":

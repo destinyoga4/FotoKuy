@@ -622,8 +622,10 @@ class App(ctk.CTk):
         self._selected_scale = 1
         self._upscale_window = None
         self._active_preview = None
+        self._qr_window = None
         self._app_mode = "solo"
         self._together_page = None
+        self._together_host_bar = None
         self.timer_var = ctk.StringVar(value="6")
         self.challenge_pose_var = ctk.BooleanVar(value=False)
         self.templates = []
@@ -841,15 +843,74 @@ class App(ctk.CTk):
         )
 
     def clear_screen(self):
+        self._session_cancel.set()
+        self._session_active = False
+
+        # Tutup overlay Upscale / Preview / QR bila masih terbuka saat berpindah halaman
+        upscale_win = getattr(self, "_upscale_window", None)
+        self._upscale_window = None
+        if upscale_win is not None:
+            try:
+                if upscale_win.winfo_exists():
+                    upscale_win.destroy()
+            except Exception:
+                pass
+
+        qr_win = getattr(self, "_qr_window", None)
+        self._qr_window = None
+        if qr_win is not None:
+            try:
+                if qr_win.winfo_exists():
+                    qr_win.destroy()
+            except Exception:
+                pass
+
+        active_preview = getattr(self, "_active_preview", None)
+        self._active_preview = None
+        if active_preview is not None:
+            try:
+                root = getattr(active_preview, "root", None)
+                if root is not None and root.winfo_exists():
+                    root.destroy()
+            except Exception:
+                pass
+
         if self._together_page is not None:
             try:
-                self._together_page.cleanup()
+                self._together_page.cleanup(blocking=False)
             except Exception:
                 logging.exception("Gagal membersihkan Play Together room")
             self._together_page = None
+
+        host_bar = getattr(self, "_together_host_bar", None)
+        self._together_host_bar = None
+        self.together_host_entry = None
+        if host_bar is not None:
+            try:
+                if host_bar.winfo_exists():
+                    host_bar.destroy()
+            except Exception:
+                pass
+
         if self.current_page is not None:
-            self.current_page.destroy()
+            try:
+                if self.current_page.winfo_exists():
+                    self.current_page.destroy()
+            except Exception:
+                pass
             self.current_page = None
+
+        # Pastikan tidak ada widget tersisa di page_container
+        if hasattr(self, "page_container"):
+            try:
+                if self.page_container.winfo_exists():
+                    for child in list(self.page_container.winfo_children()):
+                        try:
+                            child.destroy()
+                        except tk.TclError:
+                            pass
+            except tk.TclError:
+                pass
 
     def start_solo_mode(self):
         self._app_mode = "solo"
@@ -970,6 +1031,7 @@ class App(ctk.CTk):
       # [BARU] Bar input Nama Host di bagian atas layar Play Together
       host_bar = ctk.CTkFrame(self.page_container, fg_color=BG_MID, corner_radius=0, height=44)
       host_bar.pack(fill="x", side="top")
+      self._together_host_bar = host_bar
       ctk.CTkLabel(
           host_bar,
           text="👤 Nama Host (opsional):",
@@ -1874,7 +1936,7 @@ class App(ctk.CTk):
         )
 
     def _init_shared_upload_state(self, engine):
-        engine.shared_links = {"photo": None, "gif": None, "bundle": None}
+        engine.shared_links = {"landing": None, "photo": None, "gif": None, "bundle": None}
         engine._upload_lock = threading.Lock()
         engine._kind_locks = {
             "photo": threading.Lock(),
@@ -1883,18 +1945,20 @@ class App(ctk.CTk):
         }
 
     def _get_owner_name(self) -> str:
-      return (self.owner_name_var.get() or "").strip() or "guest"
+        var = getattr(self, "owner_name_var", None)
+        return ((var.get() if var is not None else "") or "").strip() or "guest"
 
     def _ensure_session_meta(self, engine, reset: bool = False):
-      if reset or not getattr(engine, "session_sid", None):
-          engine.session_sid = new_sid()
-          engine.session_now = datetime.now()
-      mode = "together" if getattr(engine, "is_together", False) else "solo"
-      together_room = getattr(engine, "together_room", None)
-      host_name = getattr(together_room, "host_name", None) if mode == "together" else None
-      engine.owner_name = (host_name or self._get_owner_name()).strip() or "guest"
-      engine.session_mode = mode
-      engine.session_template = engine.config.get("name", "template")
+        if reset or not getattr(engine, "session_sid", None):
+            engine.session_sid = new_sid()
+            engine.session_now = datetime.now()
+        mode = "together" if getattr(engine, "is_together", False) else "solo"
+        together_room = getattr(engine, "together_room", None)
+        host_name = getattr(together_room, "host_name", None) if mode == "together" else None
+        engine.owner_name = (host_name or self._get_owner_name()).strip() or "guest"
+        engine.session_mode = mode
+        cfg = getattr(engine, "config", None) or {}
+        engine.session_template = cfg.get("name", "template")
 
     def _upload_shared_asset(
         self,
@@ -1922,6 +1986,7 @@ class App(ctk.CTk):
                 now=engine.session_now,
                 sid=engine.session_sid,
             )
+            session_error = None
             try:
                 final_ext = os.path.splitext(composite_path)[1] or ".jpg"
                 final_remote = paths["file_path"]("final", final_ext)
@@ -1942,7 +2007,10 @@ class App(ctk.CTk):
                     if gif_link:
                         engine.shared_links["gif"] = gif_link
 
-                raw_files = list(getattr(engine, "raw_photo_paths", None) or engine.save_raw_photos(suffix="raw"))
+                raw_files = list(
+                    getattr(engine, "raw_photo_paths", None)
+                    or (engine.save_raw_photos(suffix="raw") if hasattr(engine, "save_raw_photos") else [])
+                )
                 uploaded_raws = []
                 for idx, rpath in enumerate(raw_files, start=1):
                     if os.path.isfile(rpath):
@@ -1960,7 +2028,7 @@ class App(ctk.CTk):
                     if bundle_link:
                         engine.shared_links["bundle"] = bundle_link
 
-                engine.upload_manager.insert_photo_session(
+                session_ok = engine.upload_manager.insert_photo_session(
                     session_id=paths["sid"],
                     owner_name=paths["owner_name"],
                     mode=paths["mode"],
@@ -1969,6 +2037,15 @@ class App(ctk.CTk):
                     gif_path=gif_remote,
                     raw_paths=uploaded_raws,
                 )
+                if session_ok and hasattr(engine.upload_manager, "build_landing_url"):
+                    landing_url = engine.upload_manager.build_landing_url(paths["sid"])
+                    if isinstance(landing_url, str) and landing_url.startswith(("http://", "https://")):
+                        engine.shared_links["landing"] = landing_url
+                elif not session_ok:
+                    session_error = (
+                        getattr(engine.upload_manager, "last_error", "").strip()
+                        or "Gagal mendaftarkan sesi foto untuk Landing Page."
+                    )
                 link = engine.shared_links.get(kind) or final_link
             except Exception:
                 logging.exception("Gagal mengupload %s ke Supabase", kind)
@@ -1976,35 +2053,38 @@ class App(ctk.CTk):
 
             together_room = getattr(engine, "together_room", None)
             if link and together_room is not None:
-                for k in ("photo", "gif", "bundle"):
-                    if engine.shared_links.get(k):
-                        together_room.set_shared_download_link(k, engine.shared_links[k])
+                payload = {
+                    k: engine.shared_links.get(k)
+                    for k in ("landing", "photo", "gif", "bundle")
+                    if engine.shared_links.get(k)
+                }
+                if hasattr(together_room, "set_shared_download_links"):
+                    together_room.set_shared_download_links(payload, uploading=False, error=session_error)
+                else:
+                    for k, url in payload.items():
+                        together_room.set_shared_download_link(k, url)
             elif not link and together_room is not None:
                 detail = getattr(engine.upload_manager, "last_error", "").strip()
                 together_room.set_shared_download_link(
                     kind,
                     None,
                     error=detail
-                    or "Upload ke Supabase gagal. Periksa konfigurasi .env (SUPABASE_URL, SUPABASE_KEY, SUPABASE_BUCKET) dan koneksi internet.",
+                    or "Upload ke Supabase gagal. Periksa konfigurasi .env (SUPABASE_URL, SUPABASE_KEY, SUPABASE_BUCKET, LANDING_BASE_URL) dan koneksi internet.",
                 )
             return link
 
     def _auto_upload_together_result(self, engine, composite_path: str, gif_path: str | None):
         """
         Auto-upload hasil Play Together ke Supabase Storage di background agar
-        Host & Guest langsung mendapatkan link download Supabase yang sama.
+        Host & Guest langsung mendapatkan link Landing Page yang sama seperti mode Solo.
         """
         together_room = getattr(engine, "together_room", None)
         if together_room is None:
             return
 
-        photo_link = self._upload_shared_asset(engine, "photo", composite_path, gif_path)
-        if not photo_link:
-            # Jika Supabase belum dikonfigurasi/gagal, berhenti tanpa spam percobaan
-            return
-        if gif_path and os.path.isfile(gif_path):
-            self._upload_shared_asset(engine, "gif", composite_path, gif_path)
-            self._upload_shared_asset(engine, "bundle", composite_path, gif_path)
+        # Satu panggilan sudah mengunggah foto final, GIF, foto raw, mendaftarkan sesi,
+        # dan mengirim link Landing Page ke Guest tanpa upload berulang.
+        self._upload_shared_asset(engine, "photo", composite_path, gif_path)
 
     def _process_after_upscale(self, engine, scale=1):
         try:
@@ -2062,7 +2142,7 @@ class App(ctk.CTk):
                         engine, composite_path, gif_path
                     )
                     self._set_status_safe("✅ Link siap (sama untuk Host & Guest)!" if is_together else "✅ Upload selesai!", GREEN)
-                    engine.upload_manager.show_qr_window(
+                    self._qr_window = engine.upload_manager.show_qr_window(
                         qr_path,
                         landing_url,
                         reupload_callback=reupload,
@@ -2205,7 +2285,8 @@ class App(ctk.CTk):
             )
 
         def on_photo_edited(edited_path):
-            # Hapus cache link foto & bundle agar upload/QR memakai foto hasil edit terbaru
+            # Hapus cache link foto, bundle & landing agar upload/QR memakai foto hasil edit terbaru
+            engine.shared_links["landing"] = None
             engine.shared_links["photo"] = None
             engine.shared_links["bundle"] = None
             self._set_status_safe("✅ Hasil edit foto berhasil disimpan!", GREEN)
@@ -2442,9 +2523,10 @@ class App(ctk.CTk):
         together_page = getattr(self, "_together_page", None)
         if together_page is not None:
             try:
-                together_page.cleanup()
+                together_page.cleanup(blocking=True)
             except Exception:
                 pass
+            self._together_page = None
 
         if hasattr(self, "_idle_timer"):
             try:

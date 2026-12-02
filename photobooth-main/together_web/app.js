@@ -6,6 +6,8 @@
   const connBadgeEl = document.getElementById("connBadge");
   const transportBadgeEl = document.getElementById("transportBadge");
   const takeBadgeEl = document.getElementById("takeBadge");
+  const stageHeadingEl = document.getElementById("stageHeading");
+  const stageSubtextEl = document.getElementById("stageSubtext");
   const splitStageEl = document.getElementById("splitStage");
   const hostVideoEl = document.getElementById("hostVideo");
   const hostCanvasEl = document.getElementById("hostCanvas");
@@ -37,11 +39,13 @@
   const resultImgEl = document.getElementById("resultImg");
   const resultGifBoxEl = document.getElementById("resultGifBox");
   const resultGifImgEl = document.getElementById("resultGifImg");
+  const btnOpenLanding = document.getElementById("btnOpenLanding");
+  const landingFeatureHintEl = document.getElementById("landingFeatureHint");
   const supabaseLinkBoxEl = document.getElementById("supabaseLinkBox");
   const sharedLinkInputEl = document.getElementById("sharedLinkInput");
   const btnCopySharedLink = document.getElementById("btnCopySharedLink");
   const uploadErrorBoxEl = document.getElementById("uploadErrorBox");
-  const btnDownloadBundle = document.getElementById("btnDownloadBundle");
+  const localFallbackActionsEl = document.getElementById("localFallbackActions");
   const btnDownloadPhoto = document.getElementById("btnDownloadPhoto");
   const btnDownloadGif = document.getElementById("btnDownloadGif");
 
@@ -62,99 +66,129 @@
   let frameSize = [1280, 800];
   let previewTimer = null;
   let reconnectTimer = null;
+  let reconnectAttempts = 0;
   let roomClosed = false;
   let hasGifResult = false;
   let localPhotoFallbackUrl = "";
   let localGifFallbackUrl = "";
-  let sharedDownloadLinks = { photo: null, gif: null, bundle: null };
+  let sharedDownloadLinks = { landing: null, photo: null, gif: null, bundle: null };
+
+  if (btnOpenLanding) {
+    btnOpenLanding.addEventListener("click", (ev) => {
+      if (btnOpenLanding.getAttribute("aria-disabled") === "true") {
+        ev.preventDefault();
+      }
+    });
+  }
 
   function updateSharedDownloadUI(links, uploading = false, errorMsg = "") {
     if (links && typeof links === "object") {
       sharedDownloadLinks = {
+        landing: links.landing || sharedDownloadLinks.landing,
         photo: links.photo || sharedDownloadLinks.photo,
         gif: links.gif || sharedDownloadLinks.gif,
         bundle: links.bundle || sharedDownloadLinks.bundle,
       };
     }
 
-    const photoUrl = sharedDownloadLinks.photo;
-    const gifUrl = sharedDownloadLinks.gif;
-    const bundleUrl = sharedDownloadLinks.bundle;
+    const landingUrl = sharedDownloadLinks.landing;
 
-    if (errorMsg && !photoUrl && !bundleUrl) {
+    if (landingUrl) {
+      // Link Landing Page siap: arahkan Guest langsung ke Landing Page seperti mode Solo
+      uploadErrorBoxEl.hidden = true;
+      if (localFallbackActionsEl) localFallbackActionsEl.hidden = true;
+      resultSubtextEl.textContent =
+        "✨ Foto selesai! Masuk ke Landing Page untuk unduh Foto, GIF, Raw, & edit stiker.";
+
+      if (btnOpenLanding) {
+        btnOpenLanding.hidden = false;
+        btnOpenLanding.href = landingUrl;
+        btnOpenLanding.removeAttribute("aria-disabled");
+        btnOpenLanding.classList.remove("is-disabled");
+        btnOpenLanding.textContent = "✨ Masuk ke Landing Page Hasil →";
+      }
+      if (landingFeatureHintEl) landingFeatureHintEl.hidden = false;
+
+      sharedLinkInputEl.value = landingUrl;
+      supabaseLinkBoxEl.hidden = false;
+      return;
+    }
+
+    if (errorMsg) {
+      // Fallback bila upload Supabase / registrasi Landing Page gagal
       uploadErrorBoxEl.textContent = errorMsg;
       uploadErrorBoxEl.hidden = false;
-      resultSubtextEl.textContent = "Upload Supabase gagal — memakai link sementara dari room.";
-    } else if (photoUrl || bundleUrl) {
-      uploadErrorBoxEl.hidden = true;
-      resultSubtextEl.textContent = "✓ Tersimpan di Supabase Storage — Host & Guest mendapat link download yang sama!";
-    } else if (uploading) {
-      uploadErrorBoxEl.hidden = true;
-      resultSubtextEl.textContent = "⏳ Mengupload hasil ke Supabase Storage agar link sama dengan Host...";
-    }
-
-    const displayLink = bundleUrl || photoUrl || gifUrl || "";
-    if (displayLink) {
-      sharedLinkInputEl.value = displayLink;
-      supabaseLinkBoxEl.hidden = false;
-    } else {
+      if (landingFeatureHintEl) landingFeatureHintEl.hidden = true;
       supabaseLinkBoxEl.hidden = true;
+      if (btnOpenLanding) {
+        btnOpenLanding.hidden = true;
+        btnOpenLanding.href = "#";
+        btnOpenLanding.setAttribute("aria-disabled", "true");
+        btnOpenLanding.classList.add("is-disabled");
+      }
+      resultSubtextEl.textContent =
+        "Landing Page belum dapat dibuka — kamu tetap bisa mengunduh langsung dari room ini.";
+
+      if (localFallbackActionsEl) {
+        localFallbackActionsEl.hidden = !localPhotoFallbackUrl;
+      }
+      if (btnDownloadPhoto && localPhotoFallbackUrl) {
+        btnDownloadPhoto.href = `${localPhotoFallbackUrl}&download=1`;
+        btnDownloadPhoto.hidden = false;
+      }
+      if (btnDownloadGif) {
+        if (hasGifResult && localGifFallbackUrl) {
+          btnDownloadGif.href = `${localGifFallbackUrl}&download=1`;
+          btnDownloadGif.hidden = false;
+        } else {
+          btnDownloadGif.hidden = true;
+        }
+      }
+      return;
     }
 
-    // Tombol Download Foto (prioritas link Supabase bersama, fallback lokal jika Supabase error)
-    if (photoUrl) {
-      btnDownloadPhoto.href = photoUrl;
-      btnDownloadPhoto.removeAttribute("download");
-      btnDownloadPhoto.classList.remove("is-disabled");
-      btnDownloadPhoto.textContent = "📸 Download Foto";
-    } else if (errorMsg && localPhotoFallbackUrl) {
-      btnDownloadPhoto.href = `${localPhotoFallbackUrl}&download=1`;
-      btnDownloadPhoto.setAttribute("download", "");
-      btnDownloadPhoto.classList.remove("is-disabled");
-      btnDownloadPhoto.textContent = "📸 Download Foto (Lokal)";
-    } else {
-      btnDownloadPhoto.href = "#";
-      btnDownloadPhoto.classList.add("is-disabled");
-      btnDownloadPhoto.textContent = "⏳ Menyiapkan Foto...";
-    }
+    // Masih proses upload ke Supabase & menyiapkan Landing Page
+    uploadErrorBoxEl.hidden = true;
+    if (localFallbackActionsEl) localFallbackActionsEl.hidden = true;
+    if (landingFeatureHintEl) landingFeatureHintEl.hidden = true;
+    supabaseLinkBoxEl.hidden = true;
+    resultSubtextEl.textContent = uploading
+      ? "⏳ Menyiapkan Landing Page hasil foto (sama seperti mode Solo)..."
+      : "⏳ Menunggu link Landing Page dari Host...";
 
-    // Tombol Download GIF
+    if (btnOpenLanding) {
+      btnOpenLanding.hidden = false;
+      btnOpenLanding.href = "#";
+      btnOpenLanding.setAttribute("aria-disabled", "true");
+      btnOpenLanding.classList.add("is-disabled");
+      btnOpenLanding.textContent = "⏳ Menyiapkan Landing Page...";
+    }
+  }
+
+  function showResultCard(payload, scrollIntoView = true) {
+    if (!payload) return;
+    localPhotoFallbackUrl = payload.photo_preview_url || payload.photo_url || "";
+    localGifFallbackUrl = payload.gif_preview_url || payload.gif_url || "";
+    hasGifResult = Boolean(localGifFallbackUrl);
+
+    if (localPhotoFallbackUrl) {
+      resultImgEl.src = localPhotoFallbackUrl;
+      resultCardEl.hidden = false;
+      if (scrollIntoView) {
+        resultCardEl.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    }
     if (hasGifResult) {
-      btnDownloadGif.hidden = false;
-      if (gifUrl) {
-        btnDownloadGif.href = gifUrl;
-        btnDownloadGif.removeAttribute("download");
-        btnDownloadGif.classList.remove("is-disabled");
-        btnDownloadGif.textContent = "🎞 Download GIF";
-      } else if (errorMsg && localGifFallbackUrl) {
-        btnDownloadGif.href = `${localGifFallbackUrl}&download=1`;
-        btnDownloadGif.setAttribute("download", "");
-        btnDownloadGif.classList.remove("is-disabled");
-        btnDownloadGif.textContent = "🎞 Download GIF (Lokal)";
-      } else {
-        btnDownloadGif.href = "#";
-        btnDownloadGif.classList.add("is-disabled");
-        btnDownloadGif.textContent = "⏳ Menyiapkan GIF...";
-      }
-
-      // Tombol Bundle ZIP (sama dengan tombol utama di mode Solo)
-      btnDownloadBundle.hidden = false;
-      if (bundleUrl) {
-        btnDownloadBundle.href = bundleUrl;
-        btnDownloadBundle.removeAttribute("download");
-        btnDownloadBundle.classList.remove("is-disabled");
-        btnDownloadBundle.textContent = "📦 Download Foto + GIF (ZIP)";
-      } else if (errorMsg) {
-        btnDownloadBundle.hidden = true;
-      } else {
-        btnDownloadBundle.href = "#";
-        btnDownloadBundle.classList.add("is-disabled");
-        btnDownloadBundle.textContent = "⏳ Menyiapkan ZIP Foto + GIF...";
-      }
+      resultGifImgEl.src = localGifFallbackUrl;
+      resultGifBoxEl.hidden = false;
     } else {
-      btnDownloadGif.hidden = true;
-      btnDownloadBundle.hidden = true;
+      resultGifBoxEl.hidden = true;
     }
+    updateSharedDownloadUI(
+      payload.download_links || {},
+      Boolean(payload.uploading),
+      payload.error || ""
+    );
   }
 
   if (btnCopySharedLink) {
@@ -185,7 +219,7 @@
   let webrtcConnected = false;
   let webrtcConnecting = false;
   let webrtcTimeoutId = null;
-  let iceServers = [{ urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"] }];
+  let iceServers = [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302", "stun:stun.cloudflare.com:3478"] }];
   let peerConnection = null;
   let videoSender = null;
 
@@ -310,6 +344,11 @@
     const videoTrack = mediaStream.getVideoTracks()[0];
     if (!videoTrack) return;
 
+    // Jangan batalkan negosiasi WebRTC yang sedang berjalan
+    if (webrtcConnecting && peerConnection && peerConnection.connectionState !== "failed" && peerConnection.connectionState !== "closed") {
+      return;
+    }
+
     // Jika WebRTC sudah hidup dan user hanya ganti kamera, cukup ganti track tanpa putus koneksi
     if (peerConnection && videoSender && peerConnection.connectionState !== "failed" && peerConnection.connectionState !== "closed") {
       try {
@@ -347,7 +386,14 @@
         const tryPlayHost = () => {
           hostVideoEl.play().catch(() => {});
         };
+        const notifyMediaReady = () => {
+          if (peerConnection === pc && ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: "webrtc_media_ok" }));
+          }
+        };
         hostVideoEl.onloadedmetadata = tryPlayHost;
+        hostVideoEl.onloadeddata = notifyMediaReady;
+        hostVideoEl.onplaying = notifyMediaReady;
         event.track.onunmute = tryPlayHost;
         tryPlayHost();
       };
@@ -362,7 +408,16 @@
         }
       };
 
+      let disconnectGraceTimer = null;
+      const clearDisconnectGrace = () => {
+        if (disconnectGraceTimer) {
+          clearTimeout(disconnectGraceTimer);
+          disconnectGraceTimer = null;
+        }
+      };
+
       const markConnected = () => {
+        clearDisconnectGrace();
         webrtcConnected = true;
         webrtcConnecting = false;
         if (webrtcTimeoutId) {
@@ -377,7 +432,16 @@
         const state = pc.connectionState;
         if (state === "connected") {
           markConnected();
-        } else if (state === "failed" || state === "disconnected" || state === "closed") {
+        } else if (state === "disconnected") {
+          // Beri jeda 3 detik karena jaringan seluler/Wi-Fi sering pulih otomatis
+          clearDisconnectGrace();
+          disconnectGraceTimer = setTimeout(() => {
+            if (peerConnection === pc && pc.connectionState === "disconnected") {
+              fallbackToWebSocket("Koneksi WebRTC terputus");
+            }
+          }, 3000);
+        } else if (state === "failed" || state === "closed") {
+          clearDisconnectGrace();
           fallbackToWebSocket("NAT/Firewall");
         }
       };
@@ -388,6 +452,7 @@
         if (iceState === "connected" || iceState === "completed") {
           markConnected();
         } else if (iceState === "failed") {
+          clearDisconnectGrace();
           fallbackToWebSocket("ICE gagal");
         }
       };
@@ -399,8 +464,8 @@
 
       const finalOffer = pc.localDescription || offer;
       if (ws && ws.readyState === WebSocket.OPEN && peerConnection === pc) {
-        // Mulai batas tunggu SETELAH offer benar-benar dikirim (15 detik agar cukup untuk jaringan seluler + SSH)
-        scheduleWebRTCTimeout(6000, "NAT/CGNAT ketat");
+        // Mulai batas tunggu SETELAH offer benar-benar dikirim (16 detik agar cukup untuk jaringan seluler + SSH)
+        scheduleWebRTCTimeout(16000, "NAT/CGNAT ketat (Answer)");
         ws.send(JSON.stringify({
           type: "webrtc_offer",
           sdp: finalOffer.sdp,
@@ -440,6 +505,23 @@
     takeBadgeEl.textContent = `Take ${Math.min(completedTakes, totalTakes)} / ${totalTakes}`;
   }
 
+  function applyBackgroundMode(enabled, bgName = "") {
+    const isUnified = Boolean(enabled);
+    if (splitStageEl) {
+      splitStageEl.classList.toggle("is-unified", isUnified);
+    }
+    if (stageHeadingEl) {
+      stageHeadingEl.textContent = isUnified
+        ? "Live 1 Tempat Bersama (Virtual Background)"
+        : "Live Split Frame (Kamu & Host)";
+    }
+    if (stageSubtextEl) {
+      stageSubtextEl.textContent = isUnified
+        ? (bgName ? `Background aktif: ${bgName}` : "Background dihilangkan • Kamu & Host digabung dalam 1 latar")
+        : "Kiri: Host • Kanan: Kamera Kamu";
+    }
+  }
+
   function applyRoomInfo(info) {
     totalTakes = Number(info.photo_count) || 1;
     if (Array.isArray(info.frame_size) && info.frame_size.length === 2) {
@@ -447,6 +529,9 @@
     }
     const ratio = Number(info.slot_ratio) || (frameSize[0] / frameSize[1]);
     splitStageEl.style.setProperty("--slot-ratio", String(ratio));
+    if (typeof info.bg_removal_enabled === "boolean") {
+      applyBackgroundMode(info.bg_removal_enabled, info.bg_name || "");
+    }
 
     templateNameEl.textContent = info.template_name || "Template";
     templateMetaEl.textContent = `Total ${totalTakes} kali jepretan • 1 frame split kiri (Host) & kanan (Kamu)`;
@@ -461,6 +546,10 @@
       templateFallbackEl.textContent = "Preview template tidak tersedia.";
     };
     templateImgEl.src = tplUrl;
+
+    if (info.has_result && info.result) {
+      showResultCard(info.result, false);
+    }
   }
 
   function drawCroppedToCanvas(canvas, targetW, targetH) {
@@ -558,13 +647,13 @@
       guestVideoEl.onloadedmetadata = tryPlayGuest;
       tryPlayGuest();
 
-      startPreviewStream();
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ type: "guest_ready", name: "Teman" }));
         if (webrtcEnabled) {
           startWebRTC();
         }
       }
+      startPreviewStream();
     } catch (err) {
       guestPlaceholderEl.hidden = false;
       const msg =
@@ -590,7 +679,7 @@
 
       const halfW = frameSize[0] / 2;
       const halfH = frameSize[1];
-      const sendW = 200;
+      const sendW = 240;
       const sendH = Math.max(140, Math.round(sendW * (halfH / Math.max(1, halfW))));
 
       if (!drawCroppedToCanvas(previewCanvas, sendW, sendH)) return;
@@ -607,9 +696,9 @@
           ws.send(blob);
         },
         "image/jpeg",
-        0.42
+        0.50
       );
-    }, 160);
+    }, 95);
   }
 
   function renderHostViaImg(jpegBlob, onDone) {
@@ -701,25 +790,29 @@
       return;
     }
 
-    // toBlob asinkron sehingga video dan UI tidak membeku.
+    // toBlob asinkron sehingga video dan UI tidak membeku, lalu kirim sebagai guest_capture agar take sinkron
     captureCanvas.toBlob(
       (blob) => {
         if (!blob) {
           showError("Foto tidak berhasil diproses.");
           return;
         }
-
-        if (!ws || ws.readyState !== WebSocket.OPEN) {
-          showError("Koneksi ke Host terputus saat mengirim foto.");
-          return;
-        }
-
-        // Kirim JPEG biner langsung.
-        // Tidak perlu Base64 dan JSON.stringify untuk file besar.
-        ws.send(blob);
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          if (!ws || ws.readyState !== WebSocket.OPEN) {
+            showError("Koneksi ke Host terputus saat mengirim foto.");
+            return;
+          }
+          const resultStr = typeof reader.result === "string" ? reader.result : "";
+          const b64 = resultStr.includes(",") ? resultStr.split(",", 2)[1] : "";
+          if (b64) {
+            ws.send(JSON.stringify({ type: "guest_capture", take: takeNum, jpeg_b64: b64 }));
+          }
+        };
+        reader.readAsDataURL(blob);
       },
       "image/jpeg",
-      0.82
+      0.86
     );
   }
 
@@ -742,8 +835,8 @@
 
       case "webrtc_answer":
         if (peerConnection && msg.sdp) {
-          // Perpanjang batas tunggu 10 detik untuk menyelesaikan ICE + DTLS setelah Answer diterima
-          scheduleWebRTCTimeout(5000, "NAT/CGNAT ketat");
+          // Perpanjang batas tunggu 12 detik untuk menyelesaikan ICE + DTLS setelah Answer diterima
+          scheduleWebRTCTimeout(12000, "NAT/CGNAT ketat (ICE)");
           peerConnection
             .setRemoteDescription({ type: msg.sdp_type || "answer", sdp: msg.sdp })
             .catch(() => {
@@ -803,38 +896,34 @@
         countdownOverlayEl.hidden = true;
         processingOverlayEl.hidden = true;
         setStatus("Foto selesai!", "ready");
-        sharedDownloadLinks = { photo: null, gif: null, bundle: null };
-        localPhotoFallbackUrl = msg.photo_preview_url || msg.photo_url || "";
-        localGifFallbackUrl = msg.gif_preview_url || msg.gif_url || "";
-        hasGifResult = Boolean(localGifFallbackUrl);
-
-        if (localPhotoFallbackUrl) {
-          resultImgEl.src = localPhotoFallbackUrl;
-          resultCardEl.hidden = false;
-          resultCardEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
-        }
-        if (hasGifResult) {
-          resultGifImgEl.src = localGifFallbackUrl;
-          resultGifBoxEl.hidden = false;
-        } else {
-          resultGifBoxEl.hidden = true;
-        }
-        updateSharedDownloadUI(msg.download_links || {}, Boolean(msg.uploading), "");
+        sharedDownloadLinks = { landing: null, photo: null, gif: null, bundle: null };
+        showResultCard(msg, true);
         break;
 
-      case "download_links":
+      case "download_links": {
+        const hadLanding = Boolean(sharedDownloadLinks.landing);
         updateSharedDownloadUI(msg.links || {}, Boolean(msg.uploading), msg.error || "");
+        if (!hadLanding && sharedDownloadLinks.landing && !resultCardEl.hidden) {
+          resultCardEl.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+        break;
+      }
+
+      case "bg_mode":
+        applyBackgroundMode(Boolean(msg.enabled), msg.bg_name || "");
         break;
 
       case "reset":
         completedTakes = 0;
         activeTake = 0;
         hasGifResult = false;
-        sharedDownloadLinks = { photo: null, gif: null, bundle: null };
+        sharedDownloadLinks = { landing: null, photo: null, gif: null, bundle: null };
         countdownOverlayEl.hidden = true;
         processingOverlayEl.hidden = true;
         resultCardEl.hidden = true;
         resultGifBoxEl.hidden = true;
+        if (landingFeatureHintEl) landingFeatureHintEl.hidden = true;
+        if (localFallbackActionsEl) localFallbackActionsEl.hidden = true;
         supabaseLinkBoxEl.hidden = true;
         uploadErrorBoxEl.hidden = true;
         takeGalleryEl.hidden = true;
@@ -850,11 +939,7 @@
         break;
 
       case "room_closed":
-        roomClosed = true;
-        countdownOverlayEl.hidden = true;
-        processingOverlayEl.hidden = true;
-        setStatus("Room ditutup", "error");
-        showError(msg.reason || "Room telah ditutup oleh Host.");
+        handleRoomClosed(msg.reason || "Room telah ditutup oleh Host.");
         break;
 
       case "error":
@@ -863,6 +948,44 @@
 
       default:
         break;
+    }
+  }
+
+  function handleRoomClosed(reason) {
+    roomClosed = true;
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+    if (previewTimer) {
+      clearInterval(previewTimer);
+      previewTimer = null;
+    }
+    closeWebRTC();
+    if (mediaStream) {
+      mediaStream.getTracks().forEach((track) => {
+        try {
+          track.stop();
+        } catch (_err) {}
+      });
+      mediaStream = null;
+      if (guestVideoEl) {
+        guestVideoEl.srcObject = null;
+      }
+    }
+    if (ws && ws.readyState !== WebSocket.CLOSED) {
+      try {
+        ws.close(1000, "Room closed");
+      } catch (_err) {}
+    }
+    countdownOverlayEl.hidden = true;
+    processingOverlayEl.hidden = true;
+    if (sharedDownloadLinks.landing) {
+      setStatus("Sesi selesai", "ready");
+      showError("Room telah ditutup oleh Host. Kamu tetap bisa masuk ke Landing Page hasil foto di samping/bawah.");
+    } else {
+      setStatus("Room ditutup", "error");
+      showError(reason || "Room telah ditutup oleh Host.");
     }
   }
 
@@ -880,6 +1003,7 @@
     ws = new WebSocket(wsUrl);
     ws.binaryType = "blob";
     ws.onopen = () => {
+      reconnectAttempts = 0;
       setStatus("Terhubung ke Host", "ready");
       if (mediaStream) {
         ws.send(JSON.stringify({ type: "guest_ready", name: "Teman" }));
@@ -902,14 +1026,45 @@
     ws.onclose = () => {
       closeWebRTC();
       if (roomClosed) return;
-      setStatus("Terputus — menyambung ulang...", "waiting");
-      reconnectTimer = setTimeout(connectWebSocket, 2500);
+      reconnectAttempts += 1;
+      setStatus("Terputus — memeriksa room...", "waiting");
+      // Cek apakah room memang sudah ditutup oleh Host agar tidak loop reconnect selamanya
+      fetch(`/api/room/${roomId}/info`, { cache: "no-store" })
+        .then((res) => {
+          if (res.status === 404 || res.status === 410) {
+            handleRoomClosed("Room telah ditutup oleh Host.");
+            return;
+          }
+          if (!res.ok && reconnectAttempts >= 2) {
+            handleRoomClosed("Room sudah ditutup oleh Host.");
+            return;
+          }
+          setStatus("Terputus — menyambung ulang...", "waiting");
+          reconnectTimer = setTimeout(connectWebSocket, 2500);
+        })
+        .catch(() => {
+          if (reconnectAttempts >= 2) {
+            handleRoomClosed("Room telah ditutup oleh Host.");
+            return;
+          }
+          setStatus("Terputus — menyambung ulang...", "waiting");
+          reconnectTimer = setTimeout(connectWebSocket, 2500);
+        });
     };
 
     ws.onerror = () => {
       // Penanganan reconnect dilakukan oleh onclose
     };
   }
+
+  window.addEventListener("pagehide", () => {
+    closeWebRTC();
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      try {
+        ws.close(1000, "Guest menutup halaman");
+      } catch (_err) {}
+    }
+  });
 
   btnStartCam.addEventListener("click", () => {
     startCamera();

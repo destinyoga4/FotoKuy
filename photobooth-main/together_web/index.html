@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="dark">
   <title>Fotoskuy Play Together</title>
-  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/style.css?v=20261202e">
 </head>
 <body>
   <div class="app-shell">
@@ -81,8 +81,55 @@
           <div id="errorBanner" class="error-banner" role="alert" hidden></div>
         </section>
 
-        <!-- Panel Samping: Template & Progress (terpisah dari frame kamera) -->
+        <!-- Panel Samping: Hasil Akhir (Landing Page) & Info Template -->
         <aside class="side-panel" aria-label="Informasi template dan hasil">
+          <!-- Kartu Hasil Akhir: langsung mengarah ke Landing Page seperti mode Solo -->
+          <article id="resultCard" class="info-card result-card" aria-labelledby="resultHeading" hidden>
+            <span class="eyebrow eyebrow-green">YOUR MOMENT • FOTO SELESAI</span>
+            <h2 id="resultHeading">Hasil Foto Bersama</h2>
+            <p id="resultSubtext" class="muted" aria-live="polite">Menyiapkan halaman hasil (Landing Page)...</p>
+
+            <div class="result-previews">
+              <figure class="result-figure">
+                <figcaption>FINAL PHOTO</figcaption>
+                <img id="resultImg" class="result-img" alt="Hasil foto bersama dalam template">
+              </figure>
+              <figure id="resultGifBox" class="result-figure" hidden>
+                <figcaption>ANIMATED FRAME</figcaption>
+                <img id="resultGifImg" class="result-img" alt="Animasi GIF hasil foto bersama">
+              </figure>
+            </div>
+
+            <div class="result-actions">
+              <a
+                id="btnOpenLanding"
+                class="btn btn-green btn-full btn-landing is-disabled"
+                href="#"
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-disabled="true"
+              >⏳ Menyiapkan Landing Page...</a>
+            </div>
+            <p id="landingFeatureHint" class="landing-hint" hidden>
+              Di Landing Page kamu bisa unduh Foto, GIF, Raw, &amp; tambah stiker seperti mode Solo.
+            </p>
+
+            <div id="supabaseLinkBox" class="shared-link-box" hidden>
+              <label for="sharedLinkInput" class="shared-link-label">Link Landing Page (sama dengan Host)</label>
+              <div class="shared-link-row">
+                <input id="sharedLinkInput" class="shared-link-input" type="text" readonly>
+                <button id="btnCopySharedLink" type="button" class="btn btn-surface">Salin</button>
+              </div>
+            </div>
+
+            <div id="uploadErrorBox" class="error-banner" role="alert" hidden></div>
+
+            <div id="localFallbackActions" class="result-actions fallback-actions" hidden>
+              <a id="btnDownloadPhoto" class="btn btn-surface" href="#" download>📸 Unduh Foto (Lokal)</a>
+              <a id="btnDownloadGif" class="btn btn-surface" href="#" download hidden>🎞 Unduh GIF (Lokal)</a>
+            </div>
+          </article>
+
           <div class="info-card">
             <span class="eyebrow eyebrow-green">TEMPLATE TERPILIH</span>
             <h2 id="templateName">Memuat template...</h2>
@@ -106,40 +153,6 @@
               <div id="takeThumbs" class="take-thumbs"></div>
             </div>
           </div>
-
-          <!-- Kartu Hasil Akhir (disamakan dengan menu download mode Solo via Supabase Storage) -->
-          <div id="resultCard" class="info-card result-card" hidden>
-            <span class="eyebrow eyebrow-green">YOUR MOMENT • SUPABASE STORAGE</span>
-            <h2>Hasil Foto Bersama</h2>
-            <p id="resultSubtext" class="muted">Mengupload ke Supabase agar Host &amp; Guest mendapat link yang sama...</p>
-
-            <div class="result-previews">
-              <figure class="result-figure">
-                <figcaption>FINAL PHOTO</figcaption>
-                <img id="resultImg" class="result-img" alt="Hasil foto bersama dalam template">
-              </figure>
-              <figure id="resultGifBox" class="result-figure" hidden>
-                <figcaption>ANIMATED FRAME</figcaption>
-                <img id="resultGifImg" class="result-img" alt="Animasi GIF hasil foto bersama">
-              </figure>
-            </div>
-
-            <div id="supabaseLinkBox" class="shared-link-box" hidden>
-              <label for="sharedLinkInput" class="shared-link-label">Link Download Bersama (Supabase — sama dengan Host)</label>
-              <div class="shared-link-row">
-                <input id="sharedLinkInput" class="shared-link-input" type="text" readonly>
-                <button id="btnCopySharedLink" type="button" class="btn btn-surface">Salin</button>
-              </div>
-            </div>
-
-            <div id="uploadErrorBox" class="error-banner" role="alert" hidden></div>
-
-            <div class="result-actions">
-              <a id="btnDownloadBundle" class="btn btn-green btn-full" href="#" target="_blank" rel="noopener noreferrer" hidden>📦 Download Foto + GIF (ZIP)</a>
-              <a id="btnDownloadPhoto" class="btn btn-surface" href="#" target="_blank" rel="noopener noreferrer">📸 Download Foto</a>
-              <a id="btnDownloadGif" class="btn btn-surface" href="#" target="_blank" rel="noopener noreferrer" hidden>🎞 Download GIF</a>
-            </div>
-          </div>
         </aside>
       </div>
     </main>
@@ -149,6 +162,6 @@
   <canvas id="previewCanvas" hidden></canvas>
   <canvas id="captureCanvas" hidden></canvas>
 
-  <script src="/static/app.js"></script>
+  <script src="/static/app.js?v=20261202e"></script>
 </body>
 </html>

@@ -16,6 +16,7 @@ from urllib.parse import urlparse
 import cv2
 import numpy as np
 
+from background_engine import PersonSegmenter, compose_unified_scene
 from webrtc_peer import WebRTCHostManager, get_ice_servers_dict
 
 
@@ -389,6 +390,7 @@ class TogetherRoom:
         # Frame terbaru Host (dipakai baik oleh WebRTC 25fps track maupun fallback WebSocket)
         self._latest_host_frame: np.ndarray | None = None
         self.webrtc_connected: bool = False
+        self.webrtc_media_ok: bool = False
         self.webrtc_negotiating: bool = False
         self._webrtc_negotiate_until: float = 0.0
 
@@ -403,16 +405,25 @@ class TogetherRoom:
         self._capture_events: dict[int, threading.Event] = {}
         self._captured_guest_frames: dict[int, np.ndarray] = {}
 
-        # Hasil akhir & link Supabase bersama (identik untuk Host dan Guest)
+        # Hasil akhir & link Landing Page / Supabase bersama (identik untuk Host dan Guest)
         self.result_photo_path: str | None = None
         self.result_gif_path: str | None = None
         self._result_version: int = 0
         self.shared_download_links: dict[str, str | None] = {
+            "landing": None,
             "photo": None,
             "gif": None,
             "bundle": None,
         }
         self.upload_error: str | None = None
+
+        # Virtual background bersama (hapus background Host + Guest -> gabung 1 tempat)
+        self.bg_removal_enabled: bool = False
+        self.bg_name: str = ""
+        self._bg_image_bgr: np.ndarray | None = None
+        self.bg_version: int = 0
+        self._latest_unified_frame: np.ndarray | None = None
+        self.segmenter = PersonSegmenter()
 
         # Callback opsional ke UI Host
         self.on_guest_change = None
@@ -426,6 +437,115 @@ class TogetherRoom:
         cleaned = (name or "").strip() or "guest"
         with self._lock:
             self.host_name = cleaned
+
+    def set_virtual_background(
+        self,
+        enabled: bool,
+        bg_bgr: np.ndarray | None = None,
+        bg_name: str = "",
+    ):
+        """Aktifkan/nonaktifkan mode hapus background (gabung 1 tempat) & sinkronkan ke Guest."""
+        active = bool(enabled) and self.segmenter.available
+        with self._lock:
+            self.bg_removal_enabled = active
+            if bg_bgr is not None:
+                self._bg_image_bgr = bg_bgr
+            if bg_name:
+                self.bg_name = bg_name
+            elif not active:
+                self.bg_name = ""
+            self.bg_version += 1
+            if not active:
+                self._latest_unified_frame = None
+            name_snapshot = self.bg_name
+
+        if not active:
+            self.segmenter.reset_temporal()
+
+        threading.Thread(
+            target=self.send_to_guest,
+            args=({
+                "type": "bg_mode",
+                "enabled": active,
+                "bg_name": name_snapshot,
+            },),
+            daemon=True,
+        ).start()
+
+    def compose_frame(
+        self,
+        host_bgr: np.ndarray | None,
+        guest_bgr: np.ndarray | None,
+        target_size: tuple[int, int] | None = None,
+        draw_divider: bool = True,
+        fast: bool = False,
+        host_seq: int | None = None,
+        guest_seq: int | None = None,
+        show_waiting_hint: bool = True,
+    ) -> np.ndarray:
+        """Susun frame live/HD: mode gabung 1 background (bila aktif) atau Split-2 standar."""
+        size = target_size or self.frame_size
+        with self._lock:
+            enabled = self.bg_removal_enabled
+            bg_bgr = self._bg_image_bgr
+
+        if enabled and self.segmenter.available:
+            merged = compose_unified_scene(
+                host_bgr,
+                guest_bgr,
+                bg_bgr,
+                self.segmenter,
+                target_size=size,
+                fast=fast,
+                host_seq=host_seq,
+                guest_seq=guest_seq,
+                show_waiting_hint=show_waiting_hint,
+            )
+            if fast:
+                with self._lock:
+                    self._latest_unified_frame = merged
+            return merged
+
+        return compose_split_frame(
+            host_bgr,
+            guest_bgr,
+            target_size=size,
+            draw_divider=draw_divider,
+            fast=fast,
+        )
+
+    def get_guest_stream_frame(self) -> tuple[np.ndarray | None, bool]:
+        """Frame yang dikirim ke Guest (WebRTC/WS): 1 tempat gabungan bila BG removal aktif, atau Host saja."""
+        with self._lock:
+            enabled = self.bg_removal_enabled
+            unified = self._latest_unified_frame
+            host_bgr = self._latest_host_frame
+            guest_bgr = self._latest_guest_frame
+            bg_bgr = self._bg_image_bgr
+            g_seq = self.guest_frame_seq
+
+        if enabled and self.segmenter.available:
+            if unified is not None:
+                return unified, True
+            if host_bgr is not None:
+                full_w, full_h = self.frame_size
+                sw = 560
+                sh = max(220, int(round(sw * (full_h / max(1, full_w)))))
+                sh -= sh % 2
+                composed = compose_unified_scene(
+                    host_bgr,
+                    guest_bgr,
+                    bg_bgr,
+                    self.segmenter,
+                    target_size=(sw, sh),
+                    fast=True,
+                    guest_seq=g_seq,
+                    show_waiting_hint=False,
+                )
+                with self._lock:
+                    self._latest_unified_frame = composed
+                return composed, True
+        return host_bgr, False
 
     def attach_guest(self, ws: WebSocketConnection) -> bool:
         with self._lock:
@@ -447,6 +567,7 @@ class TogetherRoom:
             if self._guest_ws is ws:
                 self._guest_ws = None
                 self.guest_connected = False
+                self.webrtc_media_ok = False
                 self._latest_guest_frame = None
                 if self.state == "ready":
                     self.state = "waiting"
@@ -462,7 +583,7 @@ class TogetherRoom:
             self._webrtc_negotiate_until = (time.monotonic() + max_seconds) if active else 0.0
 
     def _is_ws_preview_paused(self) -> bool:
-        if self.webrtc_connected and self.webrtc_media_ok:
+        if self.webrtc_connected:
             return True
         if self.webrtc_negotiating:
             if time.monotonic() < self._webrtc_negotiate_until:
@@ -473,6 +594,8 @@ class TogetherRoom:
     def set_webrtc_state(self, connected: bool):
         changed = False
         with self._lock:
+            if not connected:
+                self.webrtc_media_ok = False
             if self.webrtc_connected != connected:
                 self.webrtc_connected = connected
                 changed = True
@@ -555,12 +678,22 @@ class TogetherRoom:
                 continue
 
             try:
-                half_w = self.frame_size[0] // 2
-                half_h = self.frame_size[1]
-                preview_w = 260
-                preview_h = max(140, int(round(preview_w * (half_h / max(1, half_w)))))
-                cropped = _center_crop_resize(frame, preview_w, preview_h, fast=True)
-                jpeg_bytes = encode_jpeg_bytes(cropped, quality=52)
+                stream_frame, is_unified = self.get_guest_stream_frame()
+                if stream_frame is None:
+                    continue
+                if is_unified:
+                    full_w, full_h = self.frame_size
+                    preview_w = 420
+                    preview_h = max(160, int(round(preview_w * (full_h / max(1, full_w)))))
+                    cropped = _center_crop_resize(stream_frame, preview_w, preview_h, fast=True)
+                    jpeg_bytes = encode_jpeg_bytes(cropped, quality=54)
+                else:
+                    half_w = self.frame_size[0] // 2
+                    half_h = self.frame_size[1]
+                    preview_w = 260
+                    preview_h = max(140, int(round(preview_w * (half_h / max(1, half_w)))))
+                    cropped = _center_crop_resize(stream_frame, preview_w, preview_h, fast=True)
+                    jpeg_bytes = encode_jpeg_bytes(cropped, quality=52)
                 ok = ws.send_binary(jpeg_bytes)
                 last_sent = time.monotonic()
                 if not ok:
@@ -639,6 +772,7 @@ class TogetherRoom:
 
     def notify_processing(self, message: str = "Host sedang memproses template & AI Upscale..."):
         self.state = "processing"
+        self.capture_in_progress = False
         self.send_to_guest({"type": "processing", "message": message})
 
     def set_final_result(
@@ -652,9 +786,10 @@ class TogetherRoom:
             self.result_gif_path = gif_path if (gif_path and os.path.exists(gif_path)) else None
             self._result_version += 1
             ver = self._result_version
-            self.shared_download_links = {"photo": None, "gif": None, "bundle": None}
+            self.shared_download_links = {"landing": None, "photo": None, "gif": None, "bundle": None}
             self.upload_error = None
             self.state = "result"
+            self.capture_in_progress = False
             has_gif = self.result_gif_path is not None
         self.send_to_guest({
             "type": "result",
@@ -666,23 +801,35 @@ class TogetherRoom:
             "uploading": bool(uploading),
         })
 
-    def set_shared_download_link(self, kind: str, url: str | None, error: str | None = None):
-        """Simpan & kirim link publik Supabase yang sama ke Guest agar identik dengan Host."""
+    def set_shared_download_links(
+        self,
+        links: dict[str, str | None],
+        uploading: bool = False,
+        error: str | None = None,
+    ):
+        """Simpan & kirim kumpulan link hasil bersama (termasuk Landing Page) ke Guest dalam satu pesan."""
         with self._lock:
-            if kind in self.shared_download_links and url:
-                self.shared_download_links[kind] = url
+            has_any = False
+            for kind, url in (links or {}).items():
+                if kind in self.shared_download_links and url:
+                    self.shared_download_links[kind] = url
+                    has_any = True
             if error:
                 self.upload_error = error
-            elif url:
+            elif has_any:
                 self.upload_error = None
             links_snapshot = dict(self.shared_download_links)
             err_snapshot = self.upload_error
         self.send_to_guest({
             "type": "download_links",
             "links": links_snapshot,
-            "uploading": False,
+            "uploading": bool(uploading),
             "error": err_snapshot,
         })
+
+    def set_shared_download_link(self, kind: str, url: str | None, error: str | None = None):
+        """Simpan & kirim link publik bersama (Landing Page / Supabase) ke Guest agar identik dengan Host."""
+        self.set_shared_download_links({kind: url} if url else {}, uploading=False, error=error)
 
     def broadcast_download_links(self, uploading: bool = False, error: str | None = None):
         with self._lock:
@@ -700,30 +847,51 @@ class TogetherRoom:
     def reset_for_retake(self):
         with self._lock:
             self.state = "ready" if self.guest_connected else "waiting"
+            self.capture_in_progress = False
             self._capture_events.clear()
             self._captured_guest_frames.clear()
-            self.shared_download_links = {"photo": None, "gif": None, "bundle": None}
+            self.shared_download_links = {"landing": None, "photo": None, "gif": None, "bundle": None}
             self.upload_error = None
         self.send_to_guest({"type": "reset"})
 
     def close(self, reason: str = "Room telah ditutup oleh Host."):
         self._closed_event.set()
         self._host_send_event.set()
-        try:
-            self.webrtc.close()
-        except Exception:
-            pass
+        self.on_guest_change = None
+        self.on_transport_change = None
+        self.on_guest_upload_request = None
+
         with self._lock:
             ws = self._guest_ws
             self._guest_ws = None
             self.guest_connected = False
+            self.state = "closed"
+            self.capture_in_progress = False
             self._pending_host_frame = None
+            capture_events = list(self._capture_events.values())
+            self._capture_events.clear()
+            self._captured_guest_frames.clear()
+
+        for ev in capture_events:
+            ev.set()
+
+        # Kirim notifikasi room_closed ke Guest terlebih dahulu dengan timeout singkat
+        # sebelum menutup WebRTC & tunnel agar browser Guest segera menerima status tutup.
         if ws is not None:
+            try:
+                ws.sock.settimeout(0.4)
+            except OSError:
+                pass
             try:
                 ws.send_json({"type": "room_closed", "reason": reason})
             except Exception:
                 pass
             ws.close(1000, reason)
+
+        try:
+            self.webrtc.close()
+        except Exception:
+            pass
 
 
 class _TogetherHTTPServer(ThreadingHTTPServer):
@@ -747,7 +915,9 @@ class _TogetherRequestHandler(BaseHTTPRequestHandler):
 
     def do_HEAD(self):
         parsed = urlparse(self.path)
-        if parsed.path.startswith("/room/"):
+        if self.room._closed_event.is_set():
+            status = HTTPStatus.GONE
+        elif parsed.path.startswith("/room/"):
             req_room_id = parsed.path[len("/room/") :].strip("/").upper()
             status = HTTPStatus.OK if req_room_id == self.room.room_id else HTTPStatus.NOT_FOUND
         else:
@@ -761,6 +931,16 @@ class _TogetherRequestHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         parsed = urlparse(self.path)
         path = parsed.path
+
+        if self.room._closed_event.is_set():
+            if path.startswith("/api/"):
+                self._send_json({"error": "Room telah ditutup oleh Host."}, status=HTTPStatus.GONE)
+            else:
+                self._send_text(
+                    "Room telah ditutup oleh Host.",
+                    status=HTTPStatus.GONE,
+                )
+            return
 
         # WebSocket upgrade: /ws/<room_id>
         if path.startswith("/ws/"):
@@ -797,6 +977,18 @@ class _TogetherRequestHandler(BaseHTTPRequestHandler):
 
         # API info room
         if path == f"/api/room/{self.room.room_id}/info":
+            has_result = bool(self.room.result_photo_path and os.path.exists(self.room.result_photo_path))
+            result_payload = None
+            if has_result:
+                ver = self.room._result_version
+                has_gif = bool(self.room.result_gif_path and os.path.exists(self.room.result_gif_path))
+                result_payload = {
+                    "photo_preview_url": f"/api/room/{self.room.room_id}/result.jpg?v={ver}",
+                    "gif_preview_url": f"/api/room/{self.room.room_id}/result.gif?v={ver}" if has_gif else None,
+                    "download_links": dict(self.room.shared_download_links),
+                    "uploading": self.room.shared_download_links.get("landing") is None and not self.room.upload_error,
+                    "error": self.room.upload_error or "",
+                }
             self._send_json({
                 "room_id": self.room.room_id,
                 "template_name": self.room.template_name,
@@ -806,7 +998,10 @@ class _TogetherRequestHandler(BaseHTTPRequestHandler):
                 "timer_seconds": self.room.timer_seconds,
                 "guest_connected": self.room.guest_connected,
                 "state": self.room.state,
-                "has_result": bool(self.room.result_photo_path and os.path.exists(self.room.result_photo_path)),
+                "bg_removal_enabled": self.room.bg_removal_enabled,
+                "bg_name": self.room.bg_name,
+                "has_result": has_result,
+                "result": result_payload,
             })
             return
 
@@ -938,6 +1133,8 @@ class _TogetherRequestHandler(BaseHTTPRequestHandler):
                 "timer_seconds": self.room.timer_seconds,
                 "webrtc_enabled": self.room.webrtc.available,
                 "ice_servers": get_ice_servers_dict(),
+                "bg_removal_enabled": self.room.bg_removal_enabled,
+                "bg_name": self.room.bg_name,
             })
 
             while True:

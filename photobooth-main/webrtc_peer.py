@@ -2,6 +2,7 @@ import asyncio
 from fractions import Fraction
 import logging
 import os
+import socket
 import sys
 import threading
 import time
@@ -10,6 +11,7 @@ import cv2
 import numpy as np
 
 try:
+    import aioice.ice as _aioice_ice
     from aiortc import (
         RTCConfiguration,
         RTCIceServer,
@@ -23,6 +25,7 @@ try:
     HAS_AIORTC = True
 except ImportError:
     HAS_AIORTC = False
+    _aioice_ice = None
     RTCConfiguration = None
     RTCIceServer = None
     RTCPeerConnection = None
@@ -32,10 +35,53 @@ except ImportError:
     VideoFrame = None
 
 
+def _detect_primary_ipv4() -> str | None:
+    """Cari IPv4 adapter jaringan utama yang punya rute internet (hindari adapter virtual WSL/Hyper-V)."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.connect(("8.8.8.8", 80))
+        ip = sock.getsockname()[0]
+        if ip and not ip.startswith(("127.", "169.254.")):
+            return ip
+    except OSError:
+        pass
+    finally:
+        sock.close()
+    return None
+
+
+def _install_fast_ice_host_filter():
+    """
+    Di Windows, adapter virtual (WSL/Hyper-V 172.x.x.1 dan APIPA 169.254.x.x) tidak memiliki
+    rute internet sehingga aioice menunggu timeout STUN 5 detik penuh pada setiap adapter mati.
+    Dengan memfokuskan ICE pada adapter jaringan utama yang aktif, waktu pembuatan SDP Answer
+    turun dari ~5000 ms menjadi ~30-150 ms.
+    """
+    if _aioice_ice is None or getattr(_aioice_ice, "_fotoskuy_patched", False):
+        return
+    orig_get_host_addresses = _aioice_ice.get_host_addresses
+
+    def _fast_get_host_addresses(use_ipv4: bool, use_ipv6: bool) -> list[str]:
+        if use_ipv4:
+            primary = _detect_primary_ipv4()
+            if primary:
+                return [primary]
+        addrs = orig_get_host_addresses(use_ipv4, use_ipv6)
+        filtered = [a for a in addrs if not str(a).startswith("169.254.")]
+        return filtered or addrs
+
+    _aioice_ice.get_host_addresses = _fast_get_host_addresses
+    _aioice_ice._fotoskuy_patched = True
+
+
+if HAS_AIORTC:
+    _install_fast_ice_host_filter()
+
+
 DEFAULT_STUN_URLS = [
-    "stun:stun.cloudflare.com:3478",
     "stun:stun.l.google.com:19302",
     "stun:stun1.l.google.com:19302",
+    "stun:stun.cloudflare.com:3478",
 ]
 
 
@@ -109,14 +155,29 @@ class HostVideoTrack(VideoStreamTrack):
 
     kind = "video"
 
-    def __init__(self, frame_provider, target_size: tuple[int, int] = (480, 480), fps: int = 25):
+    def __init__(
+        self,
+        frame_provider,
+        target_size: tuple[int, int] = (480, 480),
+        fps: int = 25,
+        unified_provider=None,
+        unified_size: tuple[int, int] | None = None,
+    ):
         super().__init__()
         self._frame_provider = frame_provider
+        self._unified_provider = unified_provider
         self._fps = max(10, min(30, int(fps)))
         self._frame_interval = 1.0 / self._fps
         w, h = target_size
         self._target_w = max(160, w - (w % 2))
         self._target_h = max(160, h - (h % 2))
+        if unified_size is not None:
+            uw, uh = unified_size
+            self._unified_w = max(240, uw - (uw % 2))
+            self._unified_h = max(160, uh - (uh % 2))
+        else:
+            self._unified_w = self._target_w
+            self._unified_h = self._target_h
         self._clock_rate = 90000
         self._time_base = Fraction(1, self._clock_rate)
         self._start_time: float | None = None
@@ -135,9 +196,18 @@ class HostVideoTrack(VideoStreamTrack):
                 await asyncio.sleep(delay)
             pts = int(round((time.monotonic() - self._start_time) * self._clock_rate))
 
-        raw_bgr = self._frame_provider()
+        raw_bgr = None
+        is_unified = False
+        if self._unified_provider is not None:
+            raw_bgr, is_unified = self._unified_provider()
+        else:
+            raw_bgr = self._frame_provider()
+
         if raw_bgr is not None and raw_bgr.size > 0:
-            bgr = _crop_even_frame(raw_bgr, self._target_w, self._target_h)
+            if is_unified:
+                bgr = _crop_even_frame(raw_bgr, self._unified_w, self._unified_h)
+            else:
+                bgr = _crop_even_frame(raw_bgr, self._target_w, self._target_h)
         else:
             bgr = self._blank
 
@@ -201,6 +271,18 @@ class WebRTCHostManager:
         self._thread = threading.Thread(target=_runner, daemon=True, name="WebRTCLoop")
         self._thread.start()
         ready.wait(timeout=3.0)
+
+    def _compute_stream_full_size(self) -> tuple[int, int]:
+        """Ukuran stream gabungan 1 tempat (genap, ~640px sisi terpanjang mengikuti rasio frame penuh)."""
+        full_w, full_h = self.room.frame_size
+        ratio = full_w / max(1, full_h)
+        if ratio >= 1.0:
+            w = 640
+            h = max(240, int(round(w / ratio)))
+        else:
+            h = 640
+            w = max(240, int(round(h * ratio)))
+        return w - (w % 2), h - (h % 2)
 
     def _compute_stream_half_size(self) -> tuple[int, int]:
         """Ukuran stream sisi Host (genap, ~480px sisi terpanjang untuk balance kualitas & CPU)."""
@@ -306,10 +388,13 @@ class WebRTCHostManager:
 
             # Tambahkan track kamera Host (25 FPS) untuk dikirim ke Guest
             stream_size = self._compute_stream_half_size()
+            full_stream_size = self._compute_stream_full_size()
             host_track = HostVideoTrack(
                 frame_provider=self.room.get_latest_host_frame,
                 target_size=stream_size,
                 fps=25,
+                unified_provider=self.room.get_guest_stream_frame,
+                unified_size=full_stream_size,
             )
             pc.addTrack(host_track)
 
@@ -328,6 +413,8 @@ class WebRTCHostManager:
 
             answer = await pc.createAnswer()
             await pc.setLocalDescription(answer)
+            if self._closed or self._pc is not pc or pc.connectionState == "closed":
+                return
             gather_ms = int((time.monotonic() - t_start) * 1000)
 
             answer_payload = {
