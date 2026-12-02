@@ -7,19 +7,20 @@ from PIL import Image, ImageTk, ImageSequence
 
 from idle_timer import IdleTimer
 from sticker_editor import StickerEditorCanvas, StickerEditorSidebar
+from ui.theme import bind_smooth_scroll
 
 
-BG = "#0b1220"
-SURFACE = "#111c31"
-CARD = "#17243b"
-SURFACE_HOVER = "#2b4163"
-BORDER = "#2b4163"
-TEXT = "#f4f7fb"
-MUTED = "#91a2bb"
-ACCENT = "#f0627b"
-GREEN = "#34d3ad"
-ORANGE = "#f6b756"
-BLUE = "#60a5fa"
+BG = "#05143c"
+SURFACE = "#091d54"
+CARD = "#0d2566"
+SURFACE_HOVER = "#1c43a8"
+BORDER = "#2958bd"
+TEXT = "#f8fbff"
+MUTED = "#8eb0e8"
+ACCENT = "#f54b7e"
+GREEN = "#29d9a4"
+ORANGE = "#fbbf24"
+BLUE = "#60b0ff"
 
 
 class PreviewWindow:
@@ -278,7 +279,7 @@ class PreviewWindow:
                 relief="flat", cursor="hand2", padx=4, pady=4, highlightthickness=0,
             )
             button.pack(fill="x", padx=3, pady=3)
-            button.bind("<MouseWheel>", lambda event: canvas.yview_scroll(-int(event.delta / 120), "units"))
+        bind_smooth_scroll(canvas, orientation="vertical", speed=1.0, container=panel)
         return panel
 
     def _make_retake_thumbnail(self, photo):

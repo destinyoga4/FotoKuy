@@ -22,23 +22,24 @@ from typing import Callable, Optional
 
 import customtkinter as ctk
 from PIL import Image, ImageOps, ImageTk
-
-
-BG_DARK = "#0b1220"
-BG_MID = "#111c31"
-BG_CARD = "#17243b"
-BG_SURFACE = "#1d2d48"
-BORDER = "#2b4163"
-FG_TEXT = "#f4f7fb"
-FG_MUTED = "#91a2bb"
-ACCENT = "#f0627b"
-ACCENT_HOVER = "#ff7f96"
-GREEN = "#34d3ad"
-GREEN_HOVER = "#57e0bd"
-ORANGE = "#f6b756"
-BLUE = "#60a5fa"
-INDIGO = "#6366f1"
-INDIGO_HOVER = "#818cf8"
+from ui.theme import (
+    ACCENT,
+    ACCENT_HOVER,
+    BG_CARD,
+    BG_DARK,
+    BG_MID,
+    BG_SURFACE,
+    BLUE,
+    BORDER,
+    FG_MUTED,
+    FG_TEXT,
+    GREEN,
+    GREEN_HOVER,
+    INDIGO,
+    INDIGO_HOVER,
+    ORANGE,
+    bind_smooth_scroll,
+)
 
 MIN_STICKER_SCALE = 0.06
 MAX_STICKER_SCALE = 0.85
@@ -882,10 +883,11 @@ class StickerEditorSidebar(ctk.CTkFrame):
             corner_radius=12,
             border_width=1,
             border_color=BORDER,
-            scrollbar_button_color=INDIGO,
+            scrollbar_button_color=BLUE,
             scrollbar_button_hover_color=INDIGO_HOVER,
         )
         self.sticker_gallery.grid_columnconfigure((0, 1), weight=1)
+        bind_smooth_scroll(self.sticker_gallery, orientation="vertical", speed=1.1)
 
         if not self.stickers:
             ctk.CTkLabel(

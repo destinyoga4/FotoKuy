@@ -1,5 +1,6 @@
 import customtkinter as ctk
 from tkinter import messagebox
+from ui.theme import bind_smooth_scroll
 
 
 class TemplateSetupPage(ctk.CTkFrame):
@@ -11,7 +12,7 @@ class TemplateSetupPage(ctk.CTkFrame):
     ):
         super().__init__(
             parent,
-            fg_color="#0b1220"
+            fg_color="#05143c"
         )
 
         self.on_back = on_back
@@ -47,7 +48,7 @@ class TemplateSetupPage(ctk.CTkFrame):
             self,
             height=82,
             corner_radius=0,
-            fg_color="#111c31"
+            fg_color="#091d54"
         )
         header.pack(fill="x")
         header.pack_propagate(False)
@@ -58,8 +59,8 @@ class TemplateSetupPage(ctk.CTkFrame):
             width=120,
             height=40,
             corner_radius=10,
-            fg_color="#1d2d48",
-            hover_color="#2b4163",
+            fg_color="#133180",
+            hover_color="#2958bd",
             command=self.go_back
         )
         back_button.pack(
@@ -82,7 +83,7 @@ class TemplateSetupPage(ctk.CTkFrame):
             title_container,
             text="TEMPLATE STUDIO",
             font=("Segoe UI", 11, "bold"),
-            text_color="#34d3ad"
+            text_color="#29d9a4"
         ).pack(anchor="w")
 
         ctk.CTkLabel(
@@ -103,6 +104,7 @@ class TemplateSetupPage(ctk.CTkFrame):
             padx=55,
             pady=30
         )
+        bind_smooth_scroll(page_content, orientation="vertical", speed=1.15)
 
         page_content.grid_columnconfigure(
             0,
@@ -119,10 +121,10 @@ class TemplateSetupPage(ctk.CTkFrame):
     def build_setup_panel(self, parent):
         setup_panel = ctk.CTkFrame(
             parent,
-            fg_color="#111c31",
+            fg_color="#091d54",
             corner_radius=18,
             border_width=1,
-            border_color="#2b4163"
+            border_color="#2958bd"
         )
         setup_panel.grid(
             row=0,
@@ -169,8 +171,8 @@ class TemplateSetupPage(ctk.CTkFrame):
             textvariable=self.template_name_var,
             height=44,
             corner_radius=10,
-            fg_color="#17243b",
-            border_color="#2b4163",
+            fg_color="#0d2566",
+            border_color="#2958bd",
             text_color="#f4f7fb",
             placeholder_text="Contoh: My Pink Strip"
         )
@@ -275,10 +277,10 @@ class TemplateSetupPage(ctk.CTkFrame):
 
         self.custom_size_frame = ctk.CTkFrame(
             setup_panel,
-            fg_color="#17243b",
+            fg_color="#0d2566",
             corner_radius=12,
             border_width=1,
-            border_color="#2b4163"
+            border_color="#2958bd"
         )
 
         self.build_custom_size_inputs()
@@ -288,7 +290,7 @@ class TemplateSetupPage(ctk.CTkFrame):
             text="LANJUT KE EDITOR →",
             height=50,
             corner_radius=12,
-            fg_color="#34d3ad",
+            fg_color="#29d9a4",
             hover_color="#2bbf9d",
             text_color="#07111d",
             font=("Segoe UI", 14, "bold"),
@@ -318,10 +320,10 @@ class TemplateSetupPage(ctk.CTkFrame):
             ),
             height=115,
             corner_radius=14,
-            fg_color="#17243b",
-            hover_color="#1d2d48",
+            fg_color="#0d2566",
+            hover_color="#133180",
             border_width=1,
-            border_color="#2b4163",
+            border_color="#2958bd",
             text_color="#f4f7fb",
             font=("Segoe UI", 13, "bold"),
             anchor="w",
@@ -372,8 +374,8 @@ class TemplateSetupPage(ctk.CTkFrame):
             placeholder_text="Lebar",
             height=40,
             justify="center",
-            fg_color="#0b1220",
-            border_color="#2b4163"
+            fg_color="#05143c",
+            border_color="#2958bd"
         )
         self.width_entry.grid(
             row=0,
@@ -398,8 +400,8 @@ class TemplateSetupPage(ctk.CTkFrame):
             placeholder_text="Tinggi",
             height=40,
             justify="center",
-            fg_color="#0b1220",
-            border_color="#2b4163"
+            fg_color="#05143c",
+            border_color="#2958bd"
         )
         self.height_entry.grid(
             row=0,
@@ -452,10 +454,10 @@ class TemplateSetupPage(ctk.CTkFrame):
         preview_panel = ctk.CTkFrame(
             parent,
             width=340,
-            fg_color="#111c31",
+            fg_color="#091d54",
             corner_radius=18,
             border_width=1,
-            border_color="#2b4163"
+            border_color="#2958bd"
         )
         preview_panel.grid(
             row=0,
@@ -468,7 +470,7 @@ class TemplateSetupPage(ctk.CTkFrame):
             preview_panel,
             text="PREVIEW UKURAN",
             font=("Segoe UI", 12, "bold"),
-            text_color="#34d3ad"
+            text_color="#29d9a4"
         ).pack(
             pady=(28, 5)
         )
@@ -493,7 +495,7 @@ class TemplateSetupPage(ctk.CTkFrame):
 
         preview_area = ctk.CTkFrame(
             preview_panel,
-            fg_color="#0b1220",
+            fg_color="#05143c",
             corner_radius=14
         )
         preview_area.pack(
@@ -507,7 +509,7 @@ class TemplateSetupPage(ctk.CTkFrame):
             preview_area,
             width=250,
             height=390,
-            bg="#0b1220",
+            bg="#05143c",
             highlightthickness=0
         )
         self.preview_canvas.pack(
@@ -538,15 +540,15 @@ class TemplateSetupPage(ctk.CTkFrame):
         for card_value, card in self.resolution_cards.items():
             if card_value == value:
                 card.configure(
-                    border_color="#34d3ad",
+                    border_color="#29d9a4",
                     border_width=2,
-                    fg_color="#1d2d48"
+                    fg_color="#133180"
                 )
             else:
                 card.configure(
-                    border_color="#2b4163",
+                    border_color="#2958bd",
                     border_width=1,
-                    fg_color="#17243b"
+                    fg_color="#0d2566"
                 )
 
         if value == "custom":
@@ -641,7 +643,7 @@ class TemplateSetupPage(ctk.CTkFrame):
             right,
             bottom,
             fill="#f4f7fb",
-            outline="#34d3ad",
+            outline="#29d9a4",
             width=3
         )
 
@@ -649,7 +651,7 @@ class TemplateSetupPage(ctk.CTkFrame):
             canvas_width / 2,
             canvas_height / 2,
             text=f"{width}\n×\n{height}",
-            fill="#17243b",
+            fill="#0d2566",
             font=("Segoe UI", 14, "bold"),
             justify="center"
         )

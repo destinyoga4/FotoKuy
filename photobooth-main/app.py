@@ -1,4 +1,6 @@
+import ctypes
 import customtkinter as ctk
+import sys
 import tkinter as tk
 from tkinter import messagebox
 import os
@@ -26,23 +28,38 @@ from ui.togetherRoom import TogetherRoomPage
 from ui.templateSetup import TemplateSetupPage
 from ui.templateUpload import TemplateUploadPage
 from ui.templateSlotEditor import TemplateSlotEditorPage
+from ui.theme import (
+    ACCENT,
+    ACCENT_HOVER,
+    BG_CARD,
+    BG_DARK,
+    BG_INPUT,
+    BG_MID,
+    BG_SURFACE,
+    BG_SURFACE_HOVER,
+    BLUE,
+    BLUE_HOVER,
+    BORDER,
+    BORDER_GLOW,
+    CYAN,
+    FG_DARK,
+    FG_MUTED,
+    FG_SOFT,
+    FG_TEXT,
+    GREEN,
+    GREEN_HOVER,
+    INDIGO,
+    INDIGO_HOVER,
+    ORANGE,
+    bind_smooth_scroll,
+    render_brand_camera_icon,
+    render_wave_strip,
+)
 
 
 # ── Theme ──────────────────────────────────────────────────────────
 ctk.set_appearance_mode("Dark")
 ctk.set_default_color_theme("blue")
-
-ACCENT = "#f0627b"
-ACCENT_HOVER = "#ff7f96"
-BG_DARK = "#0b1220"
-BG_MID = "#111c31"
-BG_CARD = "#17243b"
-BG_SURFACE = "#1d2d48"
-BORDER = "#2b4163"
-FG_TEXT = "#f4f7fb"
-FG_MUTED = "#91a2bb"
-GREEN = "#34d3ad"
-ORANGE = "#f6b756"
 
 # Shared geometry keeps visual rhythm consistent across the main window.
 CONTENT_GAP = 12
@@ -151,10 +168,10 @@ class LiveCamSidebar(ctk.CTkFrame):
     ):
         super().__init__(
             master,
-            fg_color="#070b13" if fill_parent else BG_CARD,
-            corner_radius=0 if fill_parent else CORNER_RADIUS,
-            border_width=0 if fill_parent else 1,
-            border_color=BORDER,
+            fg_color=BG_MID if fill_parent else BG_CARD,
+            corner_radius=18 if fill_parent else CORNER_RADIUS,
+            border_width=2 if fill_parent else 1,
+            border_color=BORDER_GLOW if fill_parent else BORDER,
             **kwargs
         )
 
@@ -173,6 +190,7 @@ class LiveCamSidebar(ctk.CTkFrame):
         self._start_after = None
         self._poll_after = None
         self._destroyed = False
+        self._canvas_img_id = None
         self.current_filter = 0
 
         # Status kamera.
@@ -190,7 +208,7 @@ class LiveCamSidebar(ctk.CTkFrame):
         # Canvas untuk menampilkan frame OpenCV.
         self.canvas = tk.Canvas(
             self,
-            bg="#070b13",
+            bg="#041030",
             highlightthickness=0,
             bd=0,
             relief="flat"
@@ -199,7 +217,9 @@ class LiveCamSidebar(ctk.CTkFrame):
         if self.fill_parent:
             self.canvas.pack(
                 fill="both",
-                expand=True
+                expand=True,
+                padx=8,
+                pady=(8, 4),
             )
         else:
             self.canvas.configure(
@@ -216,10 +236,6 @@ class LiveCamSidebar(ctk.CTkFrame):
             "<Configure>",
             self._on_canvas_resize
         )
-        self.canvas.pack(
-            padx=12,
-            pady=4
-        )
 
         # Nama filter aktif.
         self._filter_label = ctk.CTkLabel(
@@ -228,12 +244,12 @@ class LiveCamSidebar(ctk.CTkFrame):
                 "Filter aktif  •  "
                 f"{get_filter_name(self.current_filter)}"
             ),
-            font=("Segoe UI", 10),
-            text_color=FG_MUTED,
+            font=("Segoe UI", 11, "bold"),
+            text_color=CYAN,
             anchor="w"
         )
         self._filter_label.pack(
-            pady=2
+            pady=(2, 8)
         )
 
         if self.show_filter_button:
@@ -242,19 +258,16 @@ class LiveCamSidebar(ctk.CTkFrame):
                 text="🔄 Ganti Filter",
                 command=self._next_filter,
                 fg_color=BG_SURFACE,
-                hover_color="#2b4163",
+                hover_color=BG_SURFACE_HOVER,
+                border_width=1,
+                border_color=BORDER_GLOW,
                 font=("Segoe UI", 11, "bold"),
                 width=176,
                 height=CONTROL_HEIGHT,
-                corner_radius=10
+                corner_radius=18
             )
             self.filter_button.pack(
                 pady=(4, 12)
-            )
-        else:
-            ctk.CTkLabel(
-                self,
-                text="",
             )
 
         # Mulai polling frame dari antrean kamera ke canvas.
@@ -314,63 +327,31 @@ class LiveCamSidebar(ctk.CTkFrame):
         self.preview_width = event.width
         self.preview_height = event.height
 
-    def _resize_frame_to_fill(self, pil_image):
-        canvas_width = max(
-            self.canvas.winfo_width(),
-            2
-        )
-        canvas_height = max(
-            self.canvas.winfo_height(),
-            2
-        )
+    def _resize_frame_bgr(self, frame_bgr):
+        """Crop & resize cepat memakai cv2 (C++/SIMD) tanpa menyentuh widget Tk dari worker thread."""
+        target_w = max(int(self.preview_width), 2)
+        target_h = max(int(self.preview_height), 2)
+        img_h, img_w = frame_bgr.shape[:2]
+        if img_w <= 0 or img_h <= 0:
+            return frame_bgr
 
-        image_width, image_height = pil_image.size
+        if self.fill_parent:
+            image_ratio = img_w / img_h
+            canvas_ratio = target_w / target_h
+            if image_ratio > canvas_ratio:
+                new_w = max(1, int(img_h * canvas_ratio))
+                left = max(0, (img_w - new_w) // 2)
+                frame_bgr = frame_bgr[:, left : left + new_w]
+            else:
+                new_h = max(1, int(img_w / canvas_ratio))
+                top = max(0, (img_h - new_h) // 2)
+                frame_bgr = frame_bgr[top : top + new_h, :]
+            return cv2.resize(frame_bgr, (target_w, target_h), interpolation=cv2.INTER_LINEAR)
 
-        image_ratio = image_width / image_height
-        canvas_ratio = canvas_width / canvas_height
-
-        if image_ratio > canvas_ratio:
-            new_width = int(
-                image_height * canvas_ratio
-            )
-
-            left = (
-                image_width - new_width
-            ) // 2
-
-            pil_image = pil_image.crop(
-                (
-                    left,
-                    0,
-                    left + new_width,
-                    image_height
-                )
-            )
-        else:
-            new_height = int(
-                image_width / canvas_ratio
-            )
-
-            top = (
-                image_height - new_height
-            ) // 2
-
-            pil_image = pil_image.crop(
-                (
-                    0,
-                    top,
-                    image_width,
-                    top + new_height
-                )
-            )
-
-        return pil_image.resize(
-            (
-                canvas_width,
-                canvas_height
-            ),
-            Image.LANCZOS
-        )
+        scale = min(target_w / img_w, target_h / img_h, 1.0)
+        nw = max(1, int(img_w * scale))
+        nh = max(1, int(img_h * scale))
+        return cv2.resize(frame_bgr, (nw, nh), interpolation=cv2.INTER_LINEAR)
 
     def _loop(self, cam_index, stop_event):
         cap = None
@@ -461,26 +442,10 @@ class LiveCamSidebar(ctk.CTkFrame):
                     self.current_filter
                 )
 
-                frame_rgb = cv2.cvtColor(
-                    frame,
-                    cv2.COLOR_BGR2RGB
-                )
-
+                # Resize cepat dengan OpenCV di thread kamera sebelum konversi ke PIL
+                frame_resized = self._resize_frame_bgr(frame)
+                frame_rgb = cv2.cvtColor(frame_resized, cv2.COLOR_BGR2RGB)
                 pil_image = Image.fromarray(frame_rgb)
-
-                # Sesuaikan dengan ukuran canvas yang sebenarnya.
-                if self.fill_parent:
-                    pil_image = self._resize_frame_to_fill(
-                        pil_image
-                    )
-                else:
-                    pil_image.thumbnail(
-                        (
-                            self.preview_width,
-                            self.preview_height
-                        ),
-                        Image.LANCZOS
-                    )
 
                 try:
                     if self._frame_queue.full():
@@ -527,6 +492,7 @@ class LiveCamSidebar(ctk.CTkFrame):
                     self._show_camera_placeholder(status)
                 else:
                     self.canvas.delete("all")
+                    self._canvas_img_id = None
                     self.canvas.image = None
             try:
                 pil_img = self._frame_queue.get_nowait()
@@ -555,6 +521,7 @@ class LiveCamSidebar(ctk.CTkFrame):
             return
 
         self.canvas.delete("all")
+        self._canvas_img_id = None
         self.canvas.image = None
 
         self.canvas.create_text(
@@ -585,16 +552,21 @@ class LiveCamSidebar(ctk.CTkFrame):
             return
 
         tk_img = ImageTk.PhotoImage(pil_img)
-
-        self.canvas.delete("all")
         self.canvas.image = tk_img
+        cx = self.canvas.winfo_width() // 2
+        cy = self.canvas.winfo_height() // 2
 
-        self.canvas.create_image(
-            self.canvas.winfo_width() // 2,
-            self.canvas.winfo_height() // 2,
-            image=tk_img,
-            anchor="center"
-        )
+        if self._canvas_img_id is None:
+            self.canvas.delete("all")
+            self._canvas_img_id = self.canvas.create_image(
+                cx,
+                cy,
+                image=tk_img,
+                anchor="center",
+            )
+        else:
+            self.canvas.coords(self._canvas_img_id, cx, cy)
+            self.canvas.itemconfigure(self._canvas_img_id, image=tk_img)
 
 # ══════════════════════════════════════════════════════════════════
 # Main App
@@ -605,10 +577,12 @@ class App(ctk.CTk):
         super().__init__()
 
         # Pengaturan window utama
-        self.title("Fotoskuy")
+        self.title("FotoSkuy")
         self.geometry("1200x750")
         self.minsize(900, 600)
         self.configure(fg_color=BG_DARK)
+        self._app_icon_photo = None
+        self._apply_window_icon()
 
         # State dasar aplikasi
         self._closing = False
@@ -653,6 +627,32 @@ class App(ctk.CTk):
 
         # Halaman pertama
         self.show_home_page()
+
+    def _apply_window_icon(self):
+        """Pasang ikon rounded FotoSkuy pada titlebar, taskbar Windows, dan dialog anak."""
+        assets_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
+        ico_path = os.path.join(assets_dir, "fotoskuy_icon.ico")
+        png_path = os.path.join(assets_dir, "fotoskuy_icon.png")
+
+        if os.path.isfile(ico_path):
+            try:
+                self.iconbitmap(ico_path)
+            except Exception:
+                pass
+            if sys.platform == "win32":
+                try:
+                    self.wm_iconbitmap(default=ico_path)
+                except Exception:
+                    pass
+
+        if os.path.isfile(png_path):
+            try:
+                with Image.open(png_path) as icon_img:
+                    rgba = icon_img.convert("RGBA")
+                self._app_icon_photo = ImageTk.PhotoImage(rgba, master=self)
+                self.iconphoto(True, self._app_icon_photo)
+            except Exception:
+                pass
 
     def _handle_escape(self, event=None):
         active_preview = getattr(self, "_active_preview", None)
@@ -804,13 +804,15 @@ class App(ctk.CTk):
 
         self.capture_area = ctk.CTkFrame(
             self,
-            fg_color="#070b13",
+            fg_color=BG_DARK,
             corner_radius=0,
             border_width=0
         )
         self.capture_area.grid(
             row=1,
             column=0,
+            padx=(16, 8),
+            pady=(10, 10),
             sticky="nsew"
         )
 
@@ -1185,259 +1187,288 @@ class App(ctk.CTk):
             self._display_session_frame(latest_frame)
 
         if not self._closing:
-            self.update_idletasks()
-            self._ui_after = self.after(25, self._poll_ui_queue)
+            # Hindari update_idletasks() tanpa henti saat idle agar UI tidak lag/stutter
+            if latest_frame is not None:
+                self.update_idletasks()
+            interval_ms = 25 if (self._session_active or processed > 0 or latest_frame is not None) else 85
+            self._ui_after = self.after(interval_ms, self._poll_ui_queue)
 
     # ── Layout builders ─────────────────────────────────────────
 
     def _build_header(self):
-        header = ctk.CTkFrame(
+        header_h = 76
+        header = tk.Canvas(
             self,
-            fg_color=BG_MID,
-            corner_radius=0,
-            height=78,
-            border_width=0,
+            bg=BG_DARK,
+            height=header_h,
+            highlightthickness=0,
+            bd=0,
         )
         header.grid(row=0, column=0, columnspan=2, sticky="ew")
-        header.grid_propagate(False)
-        header.grid_columnconfigure(1, weight=1)
+        self._studio_header_canvas = header
+        self._studio_header_bg_tk = None
+        self._studio_header_after = None
+        self._studio_header_last_w = 0
 
         self.back_button = ctk.CTkButton(
             header,
             text="←  Kembali",
             command=self.back_to_template_preview,
-            width=110,
-            height=36,
-            corner_radius=10,
+            width=120,
+            height=38,
+            corner_radius=19,
+            bg_color="#0a297e",
             fg_color=BG_SURFACE,
-            hover_color=BORDER,
+            hover_color=BG_SURFACE_HOVER,
+            border_width=2,
+            border_color=BORDER_GLOW,
             text_color=FG_TEXT,
-            font=("Segoe UI", 11, "bold"),
-        )
-        self.back_button.grid(
-            row=0,
-            column=0,
-            padx=(18, 8),
-            pady=12,
-            sticky="w",
+            font=("Segoe UI", 12, "bold"),
         )
 
-        # Logo/Title
-        brand = ctk.CTkFrame(header, fg_color="transparent")
-        brand.grid(row=0, column=1, padx=(8, 24), pady=8, sticky="w")
+        # Pill brand PHOTO BOOTH • Pro Studio
+        brand = ctk.CTkFrame(
+            header,
+            bg_color="#0a297e",
+            fg_color=BG_CARD,
+            corner_radius=18,
+            border_width=2,
+            border_color=BORDER_GLOW,
+        )
         ctk.CTkLabel(
             brand,
             text="PHOTO BOOTH",
-            font=("Segoe UI", 11, "bold"),
-            text_color=GREEN,
-        ).pack(anchor="w")
+            font=("Segoe UI", 10, "bold"),
+            text_color=CYAN,
+        ).pack(anchor="w", padx=16, pady=(6, 0))
         ctk.CTkLabel(
             brand,
             text="📸  Pro Studio",
-            font=("Segoe UI", 21, "bold"),
+            font=("Segoe UI", 17, "bold"),
             text_color=FG_TEXT,
-        ).pack(anchor="w")
-        ctk.CTkLabel(
-            brand,
-            text="Capture moments. Keep them moving.",
-            font=("Segoe UI", 9),
-            text_color=FG_MUTED,
-        ).pack(anchor="w")
+        ).pack(anchor="w", padx=16, pady=(0, 6))
 
-        # Camera selector
-        cam_frame = ctk.CTkFrame(header, fg_color="transparent")
-        cam_frame.grid(row=0, column=2, padx=16, sticky="e")
+        # Camera selector + shortcut hint
+        right_box = ctk.CTkFrame(header, fg_color="#081b50", corner_radius=18)
         ctk.CTkLabel(
-            cam_frame,
+            right_box,
             text="Kamera:",
-            font=("Segoe UI", 12),
-            text_color=FG_MUTED,
-        ).pack(side="left", padx=(0, 8))
+            font=("Segoe UI", 12, "bold"),
+            text_color=FG_SOFT,
+        ).pack(side="left", padx=(12, 8), pady=6)
 
-        self.cameras = list_available_cameras()
+        # Gunakan cache daftar kamera agar masuk Photo Studio instan tanpa freeze probing DirectShow
+        cached_cams = getattr(self, "_cached_cameras", None)
+        self.cameras = list(cached_cams) if cached_cams else ["Camera 0"]
         self.camera_var = ctk.StringVar(
             value=self.cameras[0] if self.cameras else "Camera 0"
         )
         self.camera_combo = ctk.CTkComboBox(
-            cam_frame,
+            right_box,
             values=self.cameras,
             variable=self.camera_var,
             width=176,
             height=CONTROL_HEIGHT,
             state="readonly",
-            font=("Segoe UI", 12),
+            font=("Segoe UI", 12, "bold"),
             fg_color=BG_SURFACE,
-            border_color=BORDER,
+            border_color=BORDER_GLOW,
+            border_width=2,
             button_color=ACCENT,
             button_hover_color=ACCENT_HOVER,
-            corner_radius=10,
+            dropdown_fg_color=BG_CARD,
+            dropdown_hover_color=BG_SURFACE_HOVER,
+            dropdown_text_color=FG_TEXT,
+            text_color=FG_TEXT,
+            corner_radius=18,
             command=self._on_camera_change,
         )
-        self.camera_combo.pack(side="left")
+        self.camera_combo.pack(side="left", pady=4)
+
+        if cached_cams is None:
+            def _probe_cameras_bg():
+                try:
+                    found = list_available_cameras()
+                except Exception:
+                    found = ["Camera 0 (Default)"]
+                self._cached_cameras = found
+
+                def _apply_cams():
+                    if getattr(self, "_closing", False):
+                        return
+                    self.cameras = list(found)
+                    combo = getattr(self, "camera_combo", None)
+                    if combo is not None:
+                        try:
+                            if combo.winfo_exists():
+                                combo.configure(values=self.cameras)
+                                if self.camera_var.get() not in self.cameras and self.cameras:
+                                    self.camera_var.set(self.cameras[0])
+                        except tk.TclError:
+                            pass
+
+                self._run_on_ui(_apply_cams)
+
+            threading.Thread(target=_probe_cameras_bg, daemon=True).start()
 
         ctk.CTkLabel(
-            header,
+            right_box,
             text="ESC = kembali  •  F11 = fullscreen",
-            font=("Segoe UI", 10),
-            text_color=FG_MUTED,
-        ).grid(row=0, column=3, padx=(4, 18))
+            font=("Segoe UI", 10, "bold"),
+            text_color=FG_SOFT,
+        ).pack(side="left", padx=(14, 14))
 
-    def _build_main(self):
-        # Scrollable template grid
-        self.scroll_frame = ctk.CTkScrollableFrame(
-            self,
-            label_text="✨  Pilih gaya foto",
-            label_font=("Segoe UI", 17, "bold"),
-            label_text_color=FG_TEXT,
-            fg_color=BG_DARK,
-            scrollbar_button_color=ACCENT,
-            scrollbar_button_hover_color=ACCENT_HOVER,
-            corner_radius=CORNER_RADIUS,
-        )
-        self.scroll_frame.grid(row=1, column=0, padx=(16, 10), pady=CONTENT_GAP, sticky="nsew")
-        self.scroll_frame.grid_columnconfigure((0, 1, 2), weight=1)
-        self.scroll_frame.bind("<Configure>", self._on_template_area_resize, add="+")
-        self._grid_resize_after = None
-        self._grid_columns = 3
+        def _render_studio_header():
+            self._studio_header_after = None
+            try:
+                if not header.winfo_exists():
+                    return
+            except tk.TclError:
+                return
+            w = max(header.winfo_width(), 1)
+            if w < 120:
+                w = 1200
+            if abs(w - self._studio_header_last_w) < 8 and self._studio_header_bg_tk is not None:
+                return
+            self._studio_header_last_w = w
+            self._studio_header_bg_tk = ImageTk.PhotoImage(
+                render_wave_strip(w, header_h, style="header_studio"),
+                master=header,
+            )
+            header.delete("all")
+            header.create_image(0, 0, anchor="nw", image=self._studio_header_bg_tk)
+            back_w = max(124, self.back_button.winfo_reqwidth())
+            header.create_window(18, header_h // 2, window=self.back_button, anchor="w")
+            header.create_window(18 + back_w + 14, header_h // 2, window=brand, anchor="w")
+            header.create_window(w - 18, header_h // 2, window=right_box, anchor="e")
 
-        ctk.CTkLabel(
-            self.scroll_frame,
-            text="Pilih template untuk mulai sesi foto",
-            font=("Segoe UI", 11),
-            text_color=FG_MUTED,
-        ).grid(row=0, column=0, columnspan=3, sticky="w", padx=4, pady=(0, 8))
+        def _on_header_cfg(_event=None):
+            if self._studio_header_after is not None:
+                try:
+                    self.after_cancel(self._studio_header_after)
+                except tk.TclError:
+                    pass
+            self._studio_header_after = self.after(60, _render_studio_header)
 
-        self._template_hint_row = 0
-
-        # Loading indicator
-        self.loading_label = ctk.CTkLabel(
-            self.scroll_frame,
-            text="⏳  Memuat template...",
-            font=("Segoe UI", 14),
-            text_color=FG_MUTED,
-        )
-        self.loading_label.grid(row=1, column=0, columnspan=3, pady=40)
-
-    def _select_template_card(self, selected_card):
-        for card in getattr(self, "_template_cards", []):
-            card.set_selected(card is selected_card)
-
-    def _on_template_area_resize(self, event=None):
-        if self._grid_resize_after is not None:
-            self.after_cancel(self._grid_resize_after)
-        self._grid_resize_after = self.after(120, self._reflow_templates)
-
-    def _reflow_templates(self):
-        self._grid_resize_after = None
-        if not self.templates:
-            return
-        width = max(self.scroll_frame.winfo_width(), 1)
-        columns = max(1, min(3, width // (CARD_WIDTH + 24)))
-        if columns == self._grid_columns and all(
-            getattr(card, "grid_info", None) for card in getattr(self, "_template_cards", [])
-        ):
-            return
-        self._grid_columns = columns
-        for idx, card in enumerate(getattr(self, "_template_cards", [])):
-            card.grid(row=idx // columns + 1, column=idx % columns, padx=10, pady=10, sticky="n")
-        for column in range(3):
-            self.scroll_frame.grid_columnconfigure(column, weight=1 if column < columns else 0)
-
-    def _clear_template_cards(self):
-        for card in getattr(self, "_template_cards", []):
-            card.destroy()
-        self._template_cards = []
+        header.bind("<Configure>", _on_header_cfg)
+        self.after(10, _render_studio_header)
 
     # ── Sidebar ─────────────────────────────────────────────────
 
     def _build_sidebar(self):
-        self.sidebar = ctk.CTkFrame(self, fg_color=BG_MID, corner_radius=0, width=370)
-        self.sidebar.grid(row=1, column=1, padx=0, pady=0, sticky="nsew")
+        self.sidebar = ctk.CTkFrame(
+            self,
+            fg_color=BG_MID,
+            corner_radius=20,
+            border_width=2,
+            border_color=BORDER_GLOW,
+            width=366,
+        )
+        self.sidebar.grid(row=1, column=1, padx=(6, 16), pady=(10, 10), sticky="nsew")
         self.sidebar.grid_propagate(False)
 
         self.sidebar_default_frame = ctk.CTkFrame(self.sidebar, fg_color="transparent")
-        self.sidebar_default_frame.pack(fill="both", expand=True)
+        self.sidebar_default_frame.pack(fill="both", expand=True, padx=4, pady=6)
 
-        ctk.CTkLabel(
+        sidebar_scroll = ctk.CTkScrollableFrame(
             self.sidebar_default_frame,
+            fg_color="transparent",
+            corner_radius=14,
+            scrollbar_fg_color=BG_MID,
+            scrollbar_button_color=BLUE,
+            scrollbar_button_hover_color=BLUE_HOVER,
+        )
+        sidebar_scroll.pack(fill="both", expand=True)
+        bind_smooth_scroll(sidebar_scroll, orientation="vertical", speed=1.1)
+
+        head_row = ctk.CTkFrame(sidebar_scroll, fg_color="transparent")
+        head_row.pack(fill="x", padx=12, pady=(6, 6))
+        head_left = ctk.CTkFrame(head_row, fg_color="transparent")
+        head_left.pack(side="left", fill="x", expand=True)
+        ctk.CTkLabel(
+            head_left,
             text="YOUR STUDIO",
             font=("Segoe UI", 10, "bold"),
-            text_color=GREEN,
-        ).pack(anchor="w", padx=18, pady=(14, 0))
+            text_color=CYAN,
+        ).pack(anchor="w")
         ctk.CTkLabel(
-            self.sidebar_default_frame,
+            head_left,
             text="Preview & controls",
-            font=("Segoe UI", 16, "bold"),
+            font=("Segoe UI", 17, "bold"),
             text_color=FG_TEXT,
-        ).pack(anchor="w", padx=18, pady=(2, 8))
+        ).pack(anchor="w")
+        ctk.CTkLabel(
+            head_row,
+            text="✦",
+            font=("Segoe UI", 22, "bold"),
+            text_color=CYAN,
+        ).pack(side="right", padx=(4, 2))
 
         # Timer manual 2-10 detik.
         timer_card = ctk.CTkFrame(
-            self.sidebar_default_frame,
+            sidebar_scroll,
             fg_color=BG_CARD,
-            corner_radius=CORNER_RADIUS,
+            corner_radius=16,
             border_width=1,
             border_color=BORDER,
         )
-        timer_card.pack(padx=14, pady=(0, 8), fill="x")
+        timer_card.pack(padx=10, pady=(0, 8), fill="x")
         ctk.CTkLabel(timer_card, text="⏱  Timer sebelum foto", font=("Segoe UI", 12, "bold"), text_color=FG_TEXT).pack(anchor="w", padx=14, pady=(10, 2))
-        ctk.CTkLabel(timer_card, text="Ketik angka 2 sampai 10 detik", font=("Segoe UI", 9), text_color=FG_MUTED).pack(anchor="w", padx=14, pady=(0, 6))
+        ctk.CTkLabel(timer_card, text="Ketik angka 2 sampai 10 detik", font=("Segoe UI", 10), text_color=FG_SOFT).pack(anchor="w", padx=14, pady=(0, 6))
         timer_control = ctk.CTkFrame(timer_card, fg_color="transparent")
         timer_control.pack(padx=12, pady=(0, 10), fill="x")
         validate_timer = (self.register(self._validate_timer_keystroke), "%P")
         self.timer_entry = ctk.CTkEntry(
-            timer_control, textvariable=self.timer_var, height=36, justify="center",
-            placeholder_text="2-10", font=("Segoe UI", 13, "bold"),
-            text_color=ORANGE, fg_color=BG_SURFACE, border_color=BORDER,
-            corner_radius=10, validate="key", validatecommand=validate_timer,
+            timer_control, textvariable=self.timer_var, height=38, justify="center",
+            placeholder_text="2-10", font=("Segoe UI", 14, "bold"),
+            text_color=FG_TEXT, fg_color=BG_INPUT, border_color=BORDER,
+            corner_radius=12, validate="key", validatecommand=validate_timer,
         )
         self.timer_entry.pack(side="left", fill="x", expand=True)
         self.timer_entry.bind("<Return>", self._normalize_timer_input)
         self.timer_entry.bind("<FocusOut>", self._normalize_timer_input)
-        ctk.CTkLabel(timer_control, text="detik", width=48, font=("Segoe UI", 11, "bold"), text_color=FG_MUTED).pack(side="left", padx=(8, 0))
+        ctk.CTkLabel(timer_control, text="detik", width=48, font=("Segoe UI", 11, "bold"), text_color=FG_SOFT).pack(side="left", padx=(8, 0))
 
         name_card = ctk.CTkFrame(
-          self.sidebar_default_frame,
-          fg_color=BG_CARD,
-          corner_radius=CORNER_RADIUS,
-          border_width=1,
-          border_color=BORDER,
+            sidebar_scroll,
+            fg_color=BG_CARD,
+            corner_radius=16,
+            border_width=1,
+            border_color=BORDER,
         )
-        name_card.pack(padx=14, pady=(0, 8), fill="x")
+        name_card.pack(padx=10, pady=(0, 8), fill="x")
         ctk.CTkLabel(
             name_card,
             text="👤  Nama (opsional)",
             font=("Segoe UI", 12, "bold"),
             text_color=FG_TEXT,
-        ).pack(anchor="w", padx=14, pady=(10, 2))
+        ).pack(anchor="w", padx=14, pady=(10, 4))
         self.owner_name_entry = ctk.CTkEntry(
             name_card,
             textvariable=self.owner_name_var,
-            height=34,
+            height=36,
             placeholder_text="guest",
             font=("Segoe UI", 12),
-            fg_color=BG_SURFACE,
+            text_color=FG_TEXT,
+            placeholder_text_color=FG_MUTED,
+            fg_color=BG_INPUT,
             border_color=BORDER,
-            corner_radius=10,
+            corner_radius=12,
         )
         self.owner_name_entry.pack(padx=12, pady=(0, 10), fill="x")
 
         challenge_card = ctk.CTkFrame(
-            self.sidebar_default_frame,
+            sidebar_scroll,
             fg_color=BG_CARD,
-            corner_radius=CORNER_RADIUS,
+            corner_radius=16,
             border_width=1,
             border_color=BORDER,
         )
-        challenge_card.pack(
-            padx=14,
-            pady=(0, 8),
-            fill="x",
-        )
+        challenge_card.pack(padx=10, pady=(0, 10), fill="x")
 
         ctk.CTkLabel(
             challenge_card,
-            text="🎭 Challenge Pose",
+            text="🏆  Challenge Pose",
             font=("Segoe UI", 12, "bold"),
             text_color=FG_TEXT,
         ).pack(anchor="w", padx=14, pady=(10, 4))
@@ -1446,59 +1477,67 @@ class App(ctk.CTk):
             challenge_card,
             text="Aktifkan pose challenge acak",
             variable=self.challenge_pose_var,
+            fg_color=GREEN,
+            hover_color=GREEN_HOVER,
+            border_color=BORDER_GLOW,
+            checkmark_color=FG_DARK,
+            text_color=FG_SOFT,
+            font=("Segoe UI", 11, "bold"),
         ).pack(anchor="w", padx=14, pady=(0, 10))
 
         self.start_session_button = ctk.CTkButton(
-            self.sidebar_default_frame,
+            sidebar_scroll,
             text="▶  Mulai Sesi Foto",
             command=self._start_configured_session,
             fg_color=GREEN,
-            hover_color="#2bbf9d",
-            text_color=BG_DARK,
-            font=("Segoe UI", 11, "bold"),
-            height=40,
-            corner_radius=10,
+            hover_color=GREEN_HOVER,
+            text_color=FG_DARK,
+            font=("Segoe UI", 12, "bold"),
+            height=42,
+            corner_radius=21,
             state="normal",
         )
-        self.start_session_button.pack(padx=14, pady=(0, 6), fill="x")
+        self.start_session_button.pack(padx=10, pady=(0, 7), fill="x")
 
         self.cancel_session_button = ctk.CTkButton(
-            self.sidebar_default_frame,
-            text="✕  Batalkan sesi",
+            sidebar_scroll,
+            text="✕  Batalkan Sesi",
             command=self._cancel_current_session,
             fg_color=ACCENT,
             hover_color=ACCENT_HOVER,
             text_color=FG_TEXT,
-            font=("Segoe UI", 11, "bold"),
-            height=36,
-            corner_radius=10,
+            font=("Segoe UI", 12, "bold"),
+            height=40,
+            corner_radius=20,
             state="disabled",
         )
-        self.cancel_session_button.pack(padx=14, pady=(0, 6), fill="x")
+        self.cancel_session_button.pack(padx=10, pady=(0, 7), fill="x")
 
         self.edit_photo_button = ctk.CTkButton(
-            self.sidebar_default_frame,
-            text="✏️  Edit Hasil Foto",
+            sidebar_scroll,
+            text="🖼️  Edit Hasil Foto",
             command=self._enter_photo_edit_mode,
             fg_color=BG_SURFACE,
-            hover_color="#818cf8",
-            text_color=FG_MUTED,
-            font=("Segoe UI", 11, "bold"),
-            height=38,
-            corner_radius=10,
+            hover_color=BG_SURFACE_HOVER,
+            border_width=1,
+            border_color=BORDER_GLOW,
+            text_color=FG_SOFT,
+            font=("Segoe UI", 12, "bold"),
+            height=40,
+            corner_radius=20,
             state="disabled",
         )
-        self.edit_photo_button.pack(padx=14, pady=(0, 8), fill="x")
+        self.edit_photo_button.pack(padx=10, pady=(0, 10), fill="x")
 
         # Info card
         info = ctk.CTkFrame(
-            self.sidebar_default_frame,
+            sidebar_scroll,
             fg_color=BG_CARD,
-            corner_radius=CORNER_RADIUS,
+            corner_radius=16,
             border_width=1,
             border_color=BORDER,
         )
-        info.pack(padx=14, pady=0, fill="x")
+        info.pack(padx=10, pady=(0, 6), fill="x")
 
         ctk.CTkLabel(
             info,
@@ -1516,22 +1555,22 @@ class App(ctk.CTk):
         ]
         for key, desc in controls:
             row = ctk.CTkFrame(info, fg_color="transparent")
-            row.pack(fill="x", padx=12, pady=1)
+            row.pack(fill="x", padx=12, pady=2)
             ctk.CTkLabel(
                 row,
                 text=key,
                 font=("Consolas", 10, "bold"),
                 text_color=ORANGE,
                 fg_color=BG_SURFACE,
-                corner_radius=6,
-                width=52,
+                corner_radius=8,
+                width=54,
                 height=22,
             ).pack(side="left")
             ctk.CTkLabel(
                 row,
                 text=desc,
-                font=("Segoe UI", 10),
-                text_color=FG_MUTED,
+                font=("Segoe UI", 10, "bold"),
+                text_color=FG_SOFT,
                 anchor="w",
             ).pack(side="left", padx=9)
 
@@ -1545,15 +1584,17 @@ class App(ctk.CTk):
                     if enabled:
                         edit_btn.configure(
                             state="normal",
-                            fg_color="#6366f1",
-                            hover_color="#818cf8",
-                            text_color="#ffffff",
+                            fg_color=BLUE,
+                            hover_color=BLUE_HOVER,
+                            border_color=CYAN,
+                            text_color=FG_TEXT,
                         )
                     else:
                         edit_btn.configure(
                             state="disabled",
                             fg_color=BG_SURFACE,
-                            hover_color=BORDER,
+                            hover_color=BG_SURFACE_HOVER,
+                            border_color=BORDER,
                             text_color=FG_MUTED,
                         )
             except tk.TclError:
@@ -1598,33 +1639,76 @@ class App(ctk.CTk):
                 pass
 
     def _build_footer(self):
-        footer = ctk.CTkFrame(self, fg_color=BG_MID, corner_radius=0, height=38, border_width=0)
+        footer_h = 42
+        footer = tk.Canvas(
+            self,
+            bg=BG_DARK,
+            height=footer_h,
+            highlightthickness=0,
+            bd=0,
+        )
         footer.grid(row=2, column=0, columnspan=2, sticky="ew")
-        footer.grid_propagate(False)
-
-        ctk.CTkLabel(
-            footer,
-            text="Photo Booth Pro  •  Simpan otomatis  •  Upload aman via QR",
-            font=("Segoe UI", 10),
-            text_color=FG_MUTED,
-        ).pack(side="left", padx=20)
+        self._studio_footer_bg_tk = None
+        self._studio_footer_icon_tk = ImageTk.PhotoImage(
+            render_brand_camera_icon(24),
+            master=footer,
+        )
+        self._studio_footer_after = None
+        self._studio_footer_last_w = 0
 
         self.status_label = ctk.CTkLabel(
             footer,
             text="●  Siap",
-            font=("Segoe UI", 10, "bold"),
+            font=("Segoe UI", 11, "bold"),
             text_color=GREEN,
+            fg_color="#081d58",
+            corner_radius=12,
+            padx=12,
+            pady=2,
         )
-        self.status_label.pack(side="right", padx=20)
+
+        def _render_studio_footer():
+            self._studio_footer_after = None
+            try:
+                if not footer.winfo_exists():
+                    return
+            except tk.TclError:
+                return
+            w = max(footer.winfo_width(), 1)
+            if w < 120:
+                w = 1200
+            if abs(w - self._studio_footer_last_w) < 8 and self._studio_footer_bg_tk is not None:
+                return
+            self._studio_footer_last_w = w
+            self._studio_footer_bg_tk = ImageTk.PhotoImage(
+                render_wave_strip(w, footer_h, style="footer_studio"),
+                master=footer,
+            )
+            footer.delete("all")
+            footer.create_image(0, 0, anchor="nw", image=self._studio_footer_bg_tk)
+            footer.create_image(30, footer_h // 2, image=self._studio_footer_icon_tk)
+            footer.create_text(
+                50,
+                footer_h // 2,
+                text="Photo Booth Pro  •  Simpan otomatis  •  Upload aman via QR",
+                anchor="w",
+                font=("Segoe UI", 10, "bold"),
+                fill=FG_SOFT,
+            )
+            footer.create_window(w - 18, footer_h // 2, window=self.status_label, anchor="e")
+
+        def _on_footer_cfg(_event=None):
+            if self._studio_footer_after is not None:
+                try:
+                    self.after_cancel(self._studio_footer_after)
+                except tk.TclError:
+                    pass
+            self._studio_footer_after = self.after(60, _render_studio_footer)
+
+        footer.bind("<Configure>", _on_footer_cfg)
+        self.after(15, _render_studio_footer)
 
     # ── Template loading ─────────────────────────────────────────
-
-    def _load_templates_async(self):
-        def _worker():
-            templates = self._load_templates()
-            self._run_on_ui(self._populate_grid, templates)
-
-        threading.Thread(target=_worker, daemon=True).start()
 
     def _load_templates(self):
         templates = []
@@ -1677,29 +1761,6 @@ class App(ctk.CTk):
         print(f"{len(templates)} template ditemukan.")
         return templates
 
-    def _populate_grid(self, templates):
-        if self.loading_label.winfo_exists():
-            self.loading_label.destroy()
-        self._clear_template_cards()
-        self.templates = templates
-
-        if not templates:
-            ctk.CTkLabel(
-                self.scroll_frame,
-                text="⚠️  Tidak ada template ditemukan di assets/templates/",
-                font=("Segoe UI", 13),
-                text_color=ORANGE,
-            ).grid(row=1, column=0, columnspan=3, pady=40)
-            return
-
-        self._template_cards = [
-            TemplateCard(self.scroll_frame, tmpl, self.on_template_select)
-            for tmpl in templates
-        ]
-        self._grid_columns = 0
-        self._reflow_templates()
-        self.status_label.configure(text=f"●  {len(templates)} template siap")
-
     # ── Camera controls ──────────────────────────────────────────
 
     def _start_live_cam(self):
@@ -1721,6 +1782,7 @@ class App(ctk.CTk):
         self.live_cam.stop()
         self.live_cam._camera_status = "Siap — gerakkan mouse untuk preview"
         self.live_cam.canvas.delete("all")
+        self.live_cam._canvas_img_id = None
         self.live_cam.canvas.image = None
 
     def _resume_idle_camera(self):
@@ -2555,6 +2617,12 @@ class App(ctk.CTk):
 # ══════════════════════════════════════════════════════════════════
 
 if __name__ == "__main__":
+    if sys.platform == "win32":
+        try:
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("FotoSkuy.PhotoBooth.App")
+        except Exception:
+            pass
+
     log_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "photobooth.log")
     logging.basicConfig(
         level=logging.INFO,

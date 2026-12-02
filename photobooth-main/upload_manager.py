@@ -422,13 +422,13 @@ class UploadManager:
 
         is_embedded = parent is not None
         if is_embedded:
-            root = tk.Frame(parent, bg="#0b1220")
+            root = tk.Frame(parent, bg="#05143c")
             root.place(x=0, y=0, relwidth=1, relheight=1)
             root.lift()
         else:
             root = tk.Toplevel()
             root.title(f"Scan untuk Download {download_label}")
-            root.configure(bg="#0b1220")
+            root.configure(bg="#05143c")
             root.resizable(False, False)
             root.grab_set()
 
@@ -461,15 +461,15 @@ class UploadManager:
             if reupload_callback:
                 reupload_callback()
 
-        top_bar = tk.Frame(root, bg="#0b1220")
+        top_bar = tk.Frame(root, bg="#05143c")
         top_bar.pack(fill="x", padx=18, pady=(14, 0))
         tk.Button(
             top_bar,
             text="✕",
             font=("Segoe UI", 12, "bold"),
-            bg="#1d2d48",
-            fg="#f4f7fb",
-            activebackground="#f0627b",
+            bg="#133180",
+            fg="#f8fbff",
+            activebackground="#f54b7e",
             activeforeground="white",
             relief="flat",
             cursor="hand2",
@@ -481,8 +481,8 @@ class UploadManager:
             root,
             text="📸 SCAN UNTUK DOWNLOAD",
             font=("Segoe UI", 18, "bold"),
-            bg="#0b1220",
-            fg="#f0627b",
+            bg="#05143c",
+            fg="#f8fbff",
         ).pack(pady=(6, 2))
 
         display_owner = (owner_name or "").strip() or "guest"
@@ -490,16 +490,16 @@ class UploadManager:
             root,
             text=f"👤 {display_owner}  •  {download_label}",
             font=("Segoe UI", 12, "bold"),
-            bg="#0b1220",
-            fg="#34d3b0",
+            bg="#05143c",
+            fg="#29d9a4",
         ).pack(pady=4)
 
         tk.Label(
             root,
             text="Scan QR dengan kamera HP untuk mengunduh, mengedit teks, atau membagikan foto.",
             font=("Segoe UI", 10),
-            bg="#0b1220",
-            fg="#91a2bb",
+            bg="#05143c",
+            fg="#c9dcff",
         ).pack(padx=20)
 
         qr_tk = ImageTk.PhotoImage(qr_img_raw, master=root)
@@ -512,8 +512,8 @@ class UploadManager:
             root,
             text=url_display,
             font=("Consolas", 10, "underline"),
-            bg="#0b1220",
-            fg="#34d3b0",
+            bg="#05143c",
+            fg="#60b0ff",
             cursor="hand2",
             wraplength=420,
         )
@@ -524,8 +524,8 @@ class UploadManager:
             root,
             text="",
             font=("Segoe UI", 9, "bold"),
-            bg="#0b1220",
-            fg="#34d3b0",
+            bg="#05143c",
+            fg="#29d9a4",
         )
         copy_status.pack(pady=(0, 6))
 
@@ -538,16 +538,16 @@ class UploadManager:
             except Exception:
                 copy_status.configure(text="Gagal menyalin link")
 
-        btn_frame = tk.Frame(root, bg="#0b1220")
+        btn_frame = tk.Frame(root, bg="#05143c")
         btn_frame.pack(pady=12)
 
         tk.Button(
             btn_frame,
             text="📋  Salin Link",
             font=("Segoe UI", 11, "bold"),
-            bg="#1d2d48",
-            fg="#f4f7fb",
-            activebackground="#2b4163",
+            bg="#133180",
+            fg="#f8fbff",
+            activebackground="#1c43a8",
             activeforeground="white",
             relief="flat",
             cursor="hand2",
@@ -561,10 +561,10 @@ class UploadManager:
                 btn_frame,
                 text="🔄  Upload Ulang",
                 font=("Segoe UI", 11, "bold"),
-                bg="#17243b",
-                fg="#34d3b0",
-                activebackground="#34d3b0",
-                activeforeground="#0b1220",
+                bg="#0d2566",
+                fg="#29d9a4",
+                activebackground="#29d9a4",
+                activeforeground="#05143c",
                 relief="flat",
                 cursor="hand2",
                 padx=16,
@@ -576,9 +576,9 @@ class UploadManager:
             btn_frame,
             text="Tutup",
             font=("Segoe UI", 11, "bold"),
-            bg="#f0627b",
+            bg="#f54b7e",
             fg="white",
-            activebackground="#ff7f96",
+            activebackground="#ff6c98",
             relief="flat",
             cursor="hand2",
             padx=18,

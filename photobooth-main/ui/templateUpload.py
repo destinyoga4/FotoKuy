@@ -5,6 +5,7 @@ import tkinter as tk
 
 from tkinter import filedialog, messagebox
 from PIL import Image, ImageTk
+from ui.theme import bind_smooth_scroll
 
 
 class TemplateUploadPage(ctk.CTkFrame):
@@ -17,7 +18,7 @@ class TemplateUploadPage(ctk.CTkFrame):
     ):
         super().__init__(
             parent,
-            fg_color="#0b1220"
+            fg_color="#05143c"
         )
 
         self.setup_data = setup_data
@@ -68,7 +69,7 @@ class TemplateUploadPage(ctk.CTkFrame):
             self,
             height=82,
             corner_radius=0,
-            fg_color="#111c31"
+            fg_color="#091d54"
         )
         header.pack(fill="x")
         header.pack_propagate(False)
@@ -79,8 +80,8 @@ class TemplateUploadPage(ctk.CTkFrame):
             width=120,
             height=40,
             corner_radius=10,
-            fg_color="#1d2d48",
-            hover_color="#2b4163",
+            fg_color="#133180",
+            hover_color="#2958bd",
             command=self.go_back
         )
         back_button.pack(
@@ -103,7 +104,7 @@ class TemplateUploadPage(ctk.CTkFrame):
             title_container,
             text="TEMPLATE STUDIO",
             font=("Segoe UI", 11, "bold"),
-            text_color="#34d3ad"
+            text_color="#29d9a4"
         ).pack(anchor="w")
 
         ctk.CTkLabel(
@@ -146,12 +147,12 @@ class TemplateUploadPage(ctk.CTkFrame):
         self.control_panel = ctk.CTkScrollableFrame(
             parent,
             width=330,
-            fg_color="#111c31",
+            fg_color="#091d54",
             corner_radius=18,
             border_width=1,
-            border_color="#2b4163",
-            scrollbar_button_color="#2b4163",
-            scrollbar_button_hover_color="#34d3ad"
+            border_color="#2958bd",
+            scrollbar_button_color="#2958bd",
+            scrollbar_button_hover_color="#29d9a4"
         )
 
         self.control_panel.grid(
@@ -160,6 +161,7 @@ class TemplateUploadPage(ctk.CTkFrame):
             padx=(0, 20),
             sticky="nsew"
         )
+        bind_smooth_scroll(self.control_panel, orientation="vertical", speed=1.15)
 
         control_panel = self.control_panel
 
@@ -178,10 +180,10 @@ class TemplateUploadPage(ctk.CTkFrame):
 
         information_card = ctk.CTkFrame(
             control_panel,
-            fg_color="#17243b",
+            fg_color="#0d2566",
             corner_radius=14,
             border_width=1,
-            border_color="#2b4163"
+            border_color="#2958bd"
         )
         information_card.pack(
             fill="x",
@@ -218,7 +220,7 @@ class TemplateUploadPage(ctk.CTkFrame):
             text="⬆  PILIH GAMBAR",
             height=48,
             corner_radius=12,
-            fg_color="#34d3ad",
+            fg_color="#29d9a4",
             hover_color="#2bbf9d",
             text_color="#07111d",
             font=("Segoe UI", 13, "bold"),
@@ -235,8 +237,8 @@ class TemplateUploadPage(ctk.CTkFrame):
             text="✕  Hapus Gambar",
             height=42,
             corner_radius=12,
-            fg_color="#1d2d48",
-            hover_color="#2b4163",
+            fg_color="#133180",
+            hover_color="#2958bd",
             text_color="#f4f7fb",
             font=("Segoe UI", 12, "bold"),
             command=self.remove_image
@@ -249,10 +251,10 @@ class TemplateUploadPage(ctk.CTkFrame):
 
         crop_control = ctk.CTkFrame(
             control_panel,
-            fg_color="#17243b",
+            fg_color="#0d2566",
             corner_radius=14,
             border_width=1,
-            border_color="#2b4163"
+            border_color="#2958bd"
         )
         crop_control.pack(
             fill="x",
@@ -310,7 +312,7 @@ class TemplateUploadPage(ctk.CTkFrame):
             crop_control,
             text="100%",
             font=("Segoe UI", 11, "bold"),
-            text_color="#34d3ad"
+            text_color="#29d9a4"
         )
         self.zoom_value_label.pack(
             pady=(0, 10)
@@ -320,8 +322,8 @@ class TemplateUploadPage(ctk.CTkFrame):
             crop_control,
             text="Reset Posisi",
             height=34,
-            fg_color="#1d2d48",
-            hover_color="#2b4163",
+            fg_color="#133180",
+            hover_color="#2958bd",
             command=self.reset_crop
         )
         reset_crop_button.pack(
@@ -362,7 +364,7 @@ class TemplateUploadPage(ctk.CTkFrame):
             text="LANJUT ATUR SLOT FOTO →",
             height=48,
             corner_radius=12,
-            fg_color="#f0627b",
+            fg_color="#f54b7e",
             hover_color="#ff7f96",
             text_color="#ffffff",
             font=("Segoe UI", 13, "bold"),
@@ -413,10 +415,10 @@ class TemplateUploadPage(ctk.CTkFrame):
     def build_preview_panel(self, parent):
         preview_panel = ctk.CTkFrame(
             parent,
-            fg_color="#111c31",
+            fg_color="#091d54",
             corner_radius=18,
             border_width=1,
-            border_color="#2b4163"
+            border_color="#2958bd"
         )
         preview_panel.grid(
             row=0,
@@ -428,7 +430,7 @@ class TemplateUploadPage(ctk.CTkFrame):
             preview_panel,
             text="PREVIEW TEMPLATE",
             font=("Segoe UI", 12, "bold"),
-            text_color="#34d3ad"
+            text_color="#29d9a4"
         ).pack(
             pady=(24, 4)
         )
@@ -456,7 +458,7 @@ class TemplateUploadPage(ctk.CTkFrame):
 
         self.preview_area = ctk.CTkFrame(
             preview_panel,
-            fg_color="#0b1220",
+            fg_color="#05143c",
             corner_radius=14
         )
         self.preview_area.pack(
@@ -468,7 +470,7 @@ class TemplateUploadPage(ctk.CTkFrame):
 
         self.preview_canvas = tk.Canvas(
             self.preview_area,
-            bg="#0b1220",
+            bg="#05143c",
             highlightthickness=0,
             bd=0
         )
@@ -1167,7 +1169,7 @@ class TemplateUploadPage(ctk.CTkFrame):
             self.crop_top,
             self.crop_right,
             self.crop_bottom,
-            outline="#34d3ad",
+            outline="#29d9a4",
             width=3,
             tags="crop_border"
         )

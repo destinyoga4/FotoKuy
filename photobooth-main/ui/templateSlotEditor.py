@@ -8,6 +8,7 @@ import customtkinter as ctk
 
 from tkinter import messagebox
 from PIL import Image, ImageTk
+from ui.theme import bind_smooth_scroll
 
 
 class TemplateSlotEditorPage(ctk.CTkFrame):
@@ -20,7 +21,7 @@ class TemplateSlotEditorPage(ctk.CTkFrame):
     ):
         super().__init__(
             parent,
-            fg_color="#0b1220"
+            fg_color="#05143c"
         )
 
         self.editor_data = editor_data
@@ -75,7 +76,7 @@ class TemplateSlotEditorPage(ctk.CTkFrame):
             self,
             height=82,
             corner_radius=0,
-            fg_color="#111c31"
+            fg_color="#091d54"
         )
         header.pack(fill="x")
         header.pack_propagate(False)
@@ -86,8 +87,8 @@ class TemplateSlotEditorPage(ctk.CTkFrame):
             width=120,
             height=40,
             corner_radius=10,
-            fg_color="#1d2d48",
-            hover_color="#2b4163",
+            fg_color="#133180",
+            hover_color="#2958bd",
             command=self.go_back
         )
         back_button.pack(
@@ -110,7 +111,7 @@ class TemplateSlotEditorPage(ctk.CTkFrame):
             title_container,
             text="TEMPLATE STUDIO",
             font=("Segoe UI", 11, "bold"),
-            text_color="#34d3ad"
+            text_color="#29d9a4"
         ).pack(anchor="w")
 
         ctk.CTkLabel(
@@ -126,7 +127,7 @@ class TemplateSlotEditorPage(ctk.CTkFrame):
             width=180,
             height=42,
             corner_radius=10,
-            fg_color="#34d3ad",
+            fg_color="#29d9a4",
             hover_color="#2bbf9d",
             text_color="#07111d",
             font=("Segoe UI", 13, "bold"),
@@ -173,12 +174,12 @@ class TemplateSlotEditorPage(ctk.CTkFrame):
         self.control_panel = ctk.CTkScrollableFrame(
             parent,
             width=310,
-            fg_color="#111c31",
+            fg_color="#091d54",
             corner_radius=18,
             border_width=1,
-            border_color="#2b4163",
-            scrollbar_button_color="#2b4163",
-            scrollbar_button_hover_color="#34d3ad"
+            border_color="#2958bd",
+            scrollbar_button_color="#2958bd",
+            scrollbar_button_hover_color="#29d9a4"
         )
 
         self.control_panel.grid(
@@ -187,6 +188,7 @@ class TemplateSlotEditorPage(ctk.CTkFrame):
             padx=(0, 20),
             sticky="nsew"
         )
+        bind_smooth_scroll(self.control_panel, orientation="vertical", speed=1.15)
 
         ctk.CTkLabel(
             self.control_panel,
@@ -217,10 +219,10 @@ class TemplateSlotEditorPage(ctk.CTkFrame):
 
         info_card = ctk.CTkFrame(
             self.control_panel,
-            fg_color="#17243b",
+            fg_color="#0d2566",
             corner_radius=14,
             border_width=1,
-            border_color="#2b4163"
+            border_color="#2958bd"
         )
         info_card.pack(
             fill="x",
@@ -257,7 +259,7 @@ class TemplateSlotEditorPage(ctk.CTkFrame):
             info_card,
             text="Jumlah slot: 0",
             font=("Segoe UI", 12, "bold"),
-            text_color="#34d3ad"
+            text_color="#29d9a4"
         )
         self.slot_count_label.pack(
             anchor="w",
@@ -296,8 +298,8 @@ class TemplateSlotEditorPage(ctk.CTkFrame):
             placeholder_text="Lebar",
             justify="center",
             height=40,
-            fg_color="#17243b",
-            border_color="#2b4163"
+            fg_color="#0d2566",
+            border_color="#2958bd"
         )
         self.slot_width_entry.grid(
             row=0,
@@ -322,8 +324,8 @@ class TemplateSlotEditorPage(ctk.CTkFrame):
             placeholder_text="Tinggi",
             justify="center",
             height=40,
-            fg_color="#17243b",
-            border_color="#2b4163"
+            fg_color="#0d2566",
+            border_color="#2958bd"
         )
         self.slot_height_entry.grid(
             row=0,
@@ -336,7 +338,7 @@ class TemplateSlotEditorPage(ctk.CTkFrame):
             text="+ TAMBAH SLOT FOTO",
             height=46,
             corner_radius=11,
-            fg_color="#34d3ad",
+            fg_color="#29d9a4",
             hover_color="#2bbf9d",
             text_color="#07111d",
             font=("Segoe UI", 13, "bold"),
@@ -397,8 +399,8 @@ class TemplateSlotEditorPage(ctk.CTkFrame):
             placeholder_text="Lebar",
             justify="center",
             height=38,
-            fg_color="#17243b",
-            border_color="#2b4163"
+            fg_color="#0d2566",
+            border_color="#2958bd"
         )
         self.selected_width_entry.grid(
             row=0,
@@ -412,8 +414,8 @@ class TemplateSlotEditorPage(ctk.CTkFrame):
             placeholder_text="Tinggi",
             justify="center",
             height=38,
-            fg_color="#17243b",
-            border_color="#2b4163"
+            fg_color="#0d2566",
+            border_color="#2958bd"
         )
         self.selected_height_entry.grid(
             row=0,
@@ -426,8 +428,8 @@ class TemplateSlotEditorPage(ctk.CTkFrame):
             self.control_panel,
             text="Terapkan Ukuran",
             height=38,
-            fg_color="#1d2d48",
-            hover_color="#2b4163",
+            fg_color="#133180",
+            hover_color="#2958bd",
             command=self.update_selected_slot_size
         )
         update_size_button.pack(
@@ -440,7 +442,7 @@ class TemplateSlotEditorPage(ctk.CTkFrame):
             self.control_panel,
             text="HAPUS SLOT TERPILIH",
             height=40,
-            fg_color="#f0627b",
+            fg_color="#f54b7e",
             hover_color="#ff7f96",
             command=self.delete_selected_slot
         )
@@ -472,10 +474,10 @@ class TemplateSlotEditorPage(ctk.CTkFrame):
     def build_canvas_panel(self, parent):
         canvas_panel = ctk.CTkFrame(
             parent,
-            fg_color="#111c31",
+            fg_color="#091d54",
             corner_radius=18,
             border_width=1,
-            border_color="#2b4163"
+            border_color="#2958bd"
         )
         canvas_panel.grid(
             row=0,
@@ -487,7 +489,7 @@ class TemplateSlotEditorPage(ctk.CTkFrame):
             canvas_panel,
             text="PREVIEW SLOT FOTO",
             font=("Segoe UI", 12, "bold"),
-            text_color="#34d3ad"
+            text_color="#29d9a4"
         ).pack(
             pady=(20, 3)
         )
@@ -686,7 +688,7 @@ class TemplateSlotEditorPage(ctk.CTkFrame):
         outline_color = (
             "#f6b756"
             if is_selected
-            else "#34d3ad"
+            else "#29d9a4"
         )
 
         outline_width = (
@@ -700,7 +702,7 @@ class TemplateSlotEditorPage(ctk.CTkFrame):
             top,
             right,
             bottom,
-            fill="#34d3ad",
+            fill="#29d9a4",
             stipple="gray50",
             outline=outline_color,
             width=outline_width,
