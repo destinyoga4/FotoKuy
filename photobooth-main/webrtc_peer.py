@@ -151,7 +151,7 @@ def _crop_even_frame(frame_bgr: np.ndarray, target_w: int, target_h: int) -> np.
 
 
 class HostVideoTrack(VideoStreamTrack):
-    """VideoStreamTrack 25 FPS yang mengalirkan live kamera Host langsung ke Guest via WebRTC."""
+    """VideoStreamTrack hingga 60 FPS untuk live kamera Host melalui WebRTC."""
 
     kind = "video"
 
@@ -159,14 +159,14 @@ class HostVideoTrack(VideoStreamTrack):
         self,
         frame_provider,
         target_size: tuple[int, int] = (480, 480),
-        fps: int = 25,
+        fps: int = 30,
         unified_provider=None,
         unified_size: tuple[int, int] | None = None,
     ):
         super().__init__()
         self._frame_provider = frame_provider
         self._unified_provider = unified_provider
-        self._fps = max(10, min(30, int(fps)))
+        self._fps = max(10, min(60, int(fps)))
         self._frame_interval = 1.0 / self._fps
         w, h = target_size
         self._target_w = max(160, w - (w % 2))
@@ -221,7 +221,7 @@ class WebRTCHostManager:
     """
     Mengelola RTCPeerConnection di background asyncio loop untuk 1 room Play Together.
     - Menerima SDP Offer & trickle ICE dari Guest browser
-    - Mengirim live video Host (25 FPS) via WebRTC
+    - Mengirim live video Host (hingga 60 FPS) via WebRTC
     - Menerima live video Guest (25-30 FPS) dan langsung meneruskannya ke TogetherRoom
     - Jika koneksi WebRTC gagal/putus, TogetherRoom otomatis fallback ke WebSocket biner.
     """
@@ -287,8 +287,12 @@ class WebRTCHostManager:
     def _compute_stream_half_size(self) -> tuple[int, int]:
         """Ukuran stream sisi Host (genap, ~480px sisi terpanjang untuk balance kualitas & CPU)."""
         full_w, full_h = self.room.frame_size
-        half_w = max(1, full_w // 2)
-        half_h = max(1, full_h)
+        if getattr(self.room, "split_vertical", False):
+            half_w = max(1, full_w)
+            half_h = max(1, full_h // 2)
+        else:
+            half_w = max(1, full_w // 2)
+            half_h = max(1, full_h)
         ratio = half_w / half_h
         if ratio >= 1.0:
             w = 480
@@ -392,7 +396,7 @@ class WebRTCHostManager:
             host_track = HostVideoTrack(
                 frame_provider=self.room.get_latest_host_frame,
                 target_size=stream_size,
-                fps=25,
+                fps=30,
                 unified_provider=self.room.get_guest_stream_frame,
                 unified_size=full_stream_size,
             )

@@ -221,7 +221,8 @@ p {
 
 .split-stage {
   position: relative;
-  inline-size: 100%;
+  /* Lebar dibatasi agar aspect-ratio tetap sama dengan frame yang dikirim ke Host */
+  inline-size: min(100%, calc(66dvh * var(--slot-ratio)));
   aspect-ratio: var(--slot-ratio);
   min-block-size: 220px;
   max-block-size: 66dvh;
@@ -238,6 +239,7 @@ p {
 /* Mode 1 Tempat (Hapus Background): gabungkan tampilan penuh sambil menjaga kamera Guest tetap aktif */
 .split-stage.is-unified {
   grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
 }
 
 .split-stage.is-unified .split-divider,
@@ -253,6 +255,16 @@ p {
   opacity: 0;
   pointer-events: none;
   overflow: hidden;
+}
+
+.split-stage.is-vertical:not(.is-unified) {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) 2px minmax(0, 1fr);
+}
+
+.split-stage.is-vertical:not(.is-unified) .side-tag-right {
+  inset-inline-end: auto;
+  inset-inline-start: 0.6rem;
 }
 
 .half {
@@ -690,4 +702,73 @@ p {
   .btn-landing {
     transition: none;
   }
+}
+
+.pose-overlay[hidden],
+.pose-pill[hidden],
+.pose-img[hidden] {
+  display: none;
+}
+
+/* ── Challenge Pose ── */
+.pose-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 7;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  padding: 1rem;
+  text-align: center;
+  background-color: rgba(7, 11, 19, 0.82);
+}
+
+.pose-eyebrow {
+  font-size: 0.8rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: #22d3ee;
+}
+
+.pose-img {
+  inline-size: auto;
+  max-inline-size: 55%;
+  max-block-size: 40%;
+  object-fit: contain;
+}
+
+.pose-title {
+  font-size: clamp(1.4rem, 1rem + 2.5vw, 2.4rem);
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.pose-desc {
+  font-size: 0.95rem;
+  color: #dbe4f0;
+}
+
+.pose-ready {
+  margin-block-start: 0.35rem;
+  font-weight: 700;
+  color: var(--green);
+}
+
+.pose-pill {
+  position: absolute;
+  inset-block-end: 0.7rem;
+  inset-inline: 0;
+  margin-inline: auto;
+  inline-size: max-content;
+  z-index: 4;
+  padding: 0.25rem 0.8rem;
+  border-radius: 999px;
+  background-color: rgba(11, 18, 32, 0.85);
+  border: 1px solid var(--orange);
+  color: var(--orange);
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
 }

@@ -24,6 +24,11 @@
   const processingOverlayEl = document.getElementById("processingOverlay");
   const processingTextEl = document.getElementById("processingText");
   const errorBannerEl = document.getElementById("errorBanner");
+  const poseOverlayEl = document.getElementById("poseOverlay");
+  const poseImgEl = document.getElementById("poseImg");
+  const poseTitleEl = document.getElementById("poseTitle");
+  const poseDescEl = document.getElementById("poseDesc");
+  const posePillEl = document.getElementById("posePill");
 
   const templateNameEl = document.getElementById("templateName");
   const templateMetaEl = document.getElementById("templateMeta");
@@ -64,6 +69,8 @@
   let completedTakes = 0;
   let activeTake = 0;
   let frameSize = [1280, 800];
+  let splitVertical = false;
+  let poseTimer = null;
   let previewTimer = null;
   let reconnectTimer = null;
   let reconnectAttempts = 0;
@@ -518,7 +525,7 @@
     if (stageSubtextEl) {
       stageSubtextEl.textContent = isUnified
         ? (bgName ? `Background aktif: ${bgName}` : "Background dihilangkan • Kamu & Host digabung dalam 1 latar")
-        : "Kiri: Host • Kanan: Kamera Kamu";
+        : (splitVertical ? "Atas: Host • Bawah: Kamera Kamu" : "Kiri: Host • Kanan: Kamera Kamu");
     }
   }
 
@@ -528,13 +535,19 @@
       frameSize = [Number(info.frame_size[0]) || 1280, Number(info.frame_size[1]) || 800];
     }
     const ratio = Number(info.slot_ratio) || (frameSize[0] / frameSize[1]);
+    splitVertical = Boolean(info.split_vertical);
     splitStageEl.style.setProperty("--slot-ratio", String(ratio));
+    splitStageEl.classList.toggle("is-vertical", splitVertical);
     if (typeof info.bg_removal_enabled === "boolean") {
       applyBackgroundMode(info.bg_removal_enabled, info.bg_name || "");
+    } else if (stageSubtextEl) {
+      stageSubtextEl.textContent = splitVertical
+        ? "Atas: Host • Bawah: Kamera Kamu"
+        : "Kiri: Host • Kanan: Kamera Kamu";
     }
 
     templateNameEl.textContent = info.template_name || "Template";
-    templateMetaEl.textContent = `Total ${totalTakes} kali jepretan • 1 frame split kiri (Host) & kanan (Kamu)`;
+    templateMetaEl.textContent = `Total ${totalTakes} kali jepretan • 1 frame split ${splitVertical ? "atas (Host) & bawah (Kamu)" : "kiri (Host) & kanan (Kamu)"}`;
     renderTakeDots();
 
     const tplUrl = `/api/room/${roomId}/template-preview`;
@@ -550,6 +563,40 @@
     if (info.has_result && info.result) {
       showResultCard(info.result, false);
     }
+  }
+
+  function getHalfSize() {
+    // Ukuran bidang milik Guest di dalam frame split (kiri-kanan atau atas-bawah)
+    return splitVertical
+      ? [frameSize[0], frameSize[1] / 2]
+      : [frameSize[0] / 2, frameSize[1]];
+  }
+
+  function clearPoseUI() {
+    if (poseTimer) {
+      clearTimeout(poseTimer);
+      poseTimer = null;
+    }
+    if (poseOverlayEl) poseOverlayEl.hidden = true;
+    if (posePillEl) posePillEl.hidden = true;
+  }
+
+  function showPose(msg) {
+    if (!poseOverlayEl) return;
+    processingOverlayEl.hidden = true;
+    countdownOverlayEl.hidden = true;
+    posePillEl.hidden = true;
+    poseTitleEl.textContent = msg.title || "";
+    poseDescEl.textContent = msg.desc || "";
+    poseImgEl.hidden = true;
+    if (msg.image_url) {
+      poseImgEl.onload = () => { poseImgEl.hidden = false; };
+      poseImgEl.onerror = () => { poseImgEl.hidden = true; };
+      poseImgEl.src = msg.image_url;
+    }
+    poseOverlayEl.hidden = false;
+    if (poseTimer) clearTimeout(poseTimer);
+    poseTimer = setTimeout(() => { poseOverlayEl.hidden = true; poseTimer = null; }, Number(msg.duration_ms) || 2000);
   }
 
   function drawCroppedToCanvas(canvas, targetW, targetH) {
@@ -677,10 +724,9 @@
       if (ws.bufferedAmount > 48 * 1024) return;
       if (guestVideoEl.readyState < 2) return;
 
-      const halfW = frameSize[0] / 2;
-      const halfH = frameSize[1];
+      const [halfW, halfH] = getHalfSize();
       const sendW = 240;
-      const sendH = Math.max(140, Math.round(sendW * (halfH / Math.max(1, halfW))));
+      const sendH = Math.max(80, Math.round(sendW * (halfH / Math.max(1, halfW))));
 
       if (!drawCroppedToCanvas(previewCanvas, sendW, sendH)) return;
       sendingPreview = true;
@@ -774,14 +820,16 @@
     pausePreviewUntil = Date.now() + 1500;
     triggerFlash();
     countdownOverlayEl.hidden = true;
+        clearPoseUI();
 
     // Jangan ambil snapshot terlalu besar pada perangkat guest.
     // 640 px cukup untuk setengah frame template dan jauh lebih ringan.
-    const sourceHalfW = Math.max(1, Math.round(frameSize[0] / 2));
-    const sourceHalfH = Math.max(1, Math.round(frameSize[1]));
+    const [halfW, halfH] = getHalfSize();
+    const sourceHalfW = Math.max(1, Math.round(halfW));
+    const sourceHalfH = Math.max(1, Math.round(halfH));
     const captureW = Math.min(640, sourceHalfW);
     const captureH = Math.max(
-      320,
+      120,
       Math.round(captureW * (sourceHalfH / sourceHalfW))
     );
 
@@ -858,8 +906,17 @@
         }
         break;
 
+      case "pose":
+        showPose(msg);
+        break;
+
       case "countdown":
         processingOverlayEl.hidden = true;
+        if (poseOverlayEl) poseOverlayEl.hidden = true;
+        if (posePillEl) {
+          posePillEl.textContent = msg.pose_title ? `POSE: ${msg.pose_title}` : "";
+          posePillEl.hidden = !msg.pose_title;
+        }
         activeTake = Number(msg.take) || 1;
         totalTakes = Number(msg.total) || totalTakes;
         countdownTakeEl.textContent = `TAKE ${activeTake} / ${totalTakes}`;
@@ -887,6 +944,7 @@
 
       case "processing":
         countdownOverlayEl.hidden = true;
+        clearPoseUI();
         processingTextEl.textContent = msg.message || "Host sedang memproses hasil foto...";
         processingOverlayEl.hidden = false;
         setStatus("Memproses hasil...", "waiting");
@@ -894,6 +952,7 @@
 
       case "result":
         countdownOverlayEl.hidden = true;
+        clearPoseUI();
         processingOverlayEl.hidden = true;
         setStatus("Foto selesai!", "ready");
         sharedDownloadLinks = { landing: null, photo: null, gif: null, bundle: null };
@@ -919,6 +978,7 @@
         hasGifResult = false;
         sharedDownloadLinks = { landing: null, photo: null, gif: null, bundle: null };
         countdownOverlayEl.hidden = true;
+        clearPoseUI();
         processingOverlayEl.hidden = true;
         resultCardEl.hidden = true;
         resultGifBoxEl.hidden = true;
@@ -979,6 +1039,7 @@
       } catch (_err) {}
     }
     countdownOverlayEl.hidden = true;
+    clearPoseUI();
     processingOverlayEl.hidden = true;
     if (sharedDownloadLinks.landing) {
       setStatus("Sesi selesai", "ready");

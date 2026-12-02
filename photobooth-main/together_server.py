@@ -117,34 +117,34 @@ def _make_placeholder_half(width: int, height: int, title: str, subtitle: str) -
     return panel
 
 
-def compose_split_frame(
-    host_bgr: np.ndarray | None,
-    guest_bgr: np.ndarray | None,
-    target_size: tuple[int, int] = (1280, 800),
-    draw_divider: bool = False,
-    fast: bool = False,
-) -> np.ndarray:
-    """
-    Gabungkan frame kamera Host (kiri) dan Guest (kanan) menjadi 1 frame split-2.
-    """
+def compose_split_frame(host_bgr, guest_bgr, target_size=(1280, 800),
+                        draw_divider=False, fast=False, vertical=False):
     out_w, out_h = target_size
     out_w = max(4, out_w - (out_w % 2))
-    out_h = max(4, out_h)
-    half_w = out_w // 2
+    out_h = max(4, out_h - (out_h % 2))
+
+    if vertical:                       # Host atas, Guest bawah
+        half = out_h // 2
+        hs, gs = (out_w, half), (out_w, out_h - half)
+    else:                              # Host kiri, Guest kanan
+        half = out_w // 2
+        hs, gs = (half, out_h), (out_w - half, out_h)
 
     if host_bgr is not None and host_bgr.size > 0:
-        left = _center_crop_resize(host_bgr, half_w, out_h, fast=fast)
+        a = _center_crop_resize(host_bgr, hs[0], hs[1], fast=fast)
     else:
-        left = _make_placeholder_half(half_w, out_h, "HOST", "Menyiapkan kamera...")
-
+        a = _make_placeholder_half(hs[0], hs[1], "HOST", "Menyiapkan kamera...")
     if guest_bgr is not None and guest_bgr.size > 0:
-        right = _center_crop_resize(guest_bgr, out_w - half_w, out_h, fast=fast)
+        b = _center_crop_resize(guest_bgr, gs[0], gs[1], fast=fast)
     else:
-        right = _make_placeholder_half(out_w - half_w, out_h, "GUEST", "Menunggu teman masuk...")
+        b = _make_placeholder_half(gs[0], gs[1], "GUEST", "Menunggu teman masuk...")
 
-    merged = np.concatenate([left, right], axis=1)
+    merged = np.concatenate([a, b], axis=0 if vertical else 1)
     if draw_divider:
-        cv2.line(merged, (half_w, 0), (half_w, out_h), (255, 255, 255), 2, cv2.LINE_AA)
+        if vertical:
+            cv2.line(merged, (0, half), (out_w, half), (255, 255, 255), 2, cv2.LINE_AA)
+        else:
+            cv2.line(merged, (half, 0), (half, out_h), (255, 255, 255), 2, cv2.LINE_AA)
     return merged
 
 
@@ -372,6 +372,8 @@ class TogetherRoom:
         self.template_name = template_data.get("name", "Template")
         self.photo_count = max(1, int(template_data.get("photo_count", len(template_data.get("layout", [])) or 1)))
         self.frame_size = get_together_frame_size(template_data)
+        self.split_vertical = False  # selalu berdampingan: Host kiri | Guest kanan
+        self.webrtc_media_ok = False   # lihat catatan di bawah
         self.slot_ratio = round(self.frame_size[0] / self.frame_size[1], 4)
         self.timer_seconds = max(2, min(10, int(timer_seconds)))
 
@@ -512,6 +514,7 @@ class TogetherRoom:
             target_size=size,
             draw_divider=draw_divider,
             fast=fast,
+            vertical=self.split_vertical,
         )
 
     def get_guest_stream_frame(self) -> tuple[np.ndarray | None, bool]:
@@ -607,6 +610,11 @@ class TogetherRoom:
                 except Exception:
                     logging.exception("Callback on_transport_change gagal")
 
+
+    def compose(self, host, guest, target_size, draw_divider=False, fast=False):
+        return compose_split_frame(host, guest, target_size=target_size,
+                                draw_divider=draw_divider, fast=fast,
+                                vertical=self.split_vertical)
     def get_latest_host_frame(self) -> np.ndarray | None:
         with self._lock:
             return self._latest_host_frame
@@ -652,7 +660,7 @@ class TogetherRoom:
 
     def _host_sender_loop(self):
         """Fallback: kirim frame preview biner JPEG ringan jika WebRTC belum/tidak aktif."""
-        min_interval = 0.095
+        min_interval = 1 / 60
         last_sent = 0.0
         while not self._closed_event.is_set():
             self._host_send_event.wait(timeout=0.5)
@@ -688,12 +696,16 @@ class TogetherRoom:
                     cropped = _center_crop_resize(stream_frame, preview_w, preview_h, fast=True)
                     jpeg_bytes = encode_jpeg_bytes(cropped, quality=54)
                 else:
-                    half_w = self.frame_size[0] // 2
-                    half_h = self.frame_size[1]
-                    preview_w = 260
+                    if self.split_vertical:
+                        half_w = self.frame_size[0]
+                        half_h = max(1, self.frame_size[1] // 2)
+                    else:
+                        half_w = max(1, self.frame_size[0] // 2)
+                        half_h = self.frame_size[1]
+                    preview_w = 320
                     preview_h = max(140, int(round(preview_w * (half_h / max(1, half_w)))))
                     cropped = _center_crop_resize(stream_frame, preview_w, preview_h, fast=True)
-                    jpeg_bytes = encode_jpeg_bytes(cropped, quality=52)
+                    jpeg_bytes = encode_jpeg_bytes(cropped, quality=55)
                 ok = ws.send_binary(jpeg_bytes)
                 last_sent = time.monotonic()
                 if not ok:
@@ -730,7 +742,7 @@ class TogetherRoom:
                 return self._latest_guest_frame.copy()
         return None
 
-    def notify_countdown(self, take: int, total: int, seconds_left: int):
+    def notify_countdown(self, take: int, total: int, seconds_left: int, pose_title: str | None = None):
         self.state = "capturing"
         self.capture_in_progress = True
 
@@ -741,6 +753,26 @@ class TogetherRoom:
                 "take": take,
                 "total": total,
                 "seconds_left": seconds_left,
+                "pose_title": pose_title,
+            },),
+            daemon=True,
+        ).start()
+
+    def notify_pose(self, pose: dict, take: int, total: int, hold_ms: int = 2000):
+        """Kirim challenge pose ke Guest agar layar pose tampil sinkron dengan Host."""
+        self.state = "capturing"
+        self.capture_in_progress = True
+        pose = pose or {}
+        threading.Thread(
+            target=self.send_to_guest,
+            args=({
+                "type": "pose",
+                "take": take,
+                "total": total,
+                "hold_ms": hold_ms,
+                "title": pose.get("title", ""),
+                "desc": pose.get("desc", ""),
+                "emoji": pose.get("emoji", ""),
             },),
             daemon=True,
         ).start()
