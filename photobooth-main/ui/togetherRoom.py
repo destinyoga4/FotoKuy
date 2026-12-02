@@ -1,11 +1,13 @@
 import logging
 import os
+import random
 import threading
 import time
 import tkinter as tk
 from tkinter import messagebox
 import webbrowser
 
+import camera_engine
 import customtkinter as ctk
 import cv2
 import numpy as np
@@ -13,11 +15,15 @@ import qrcode
 from PIL import Image, ImageTk
 
 from camera_engine import (
+    MOTION_MAX_HEIGHT,
+    MOTION_MAX_WIDTH,
+    POSE_CHALLENGES,
     PRE_ROLL_FRAMES,
     _beep,
     _shrink_motion_frame,
     configure_camera,
     list_available_cameras,
+    overlay_png,
 )
 from filter_engine import FILTER_COUNT, apply_filter, get_filter_name
 from together_server import (
@@ -89,6 +95,13 @@ class TogetherRoomPage(ctk.CTkFrame):
         self._take_preview_until: float = 0.0
         self._completed_takes: int = 0
         self._active_take: int = 0
+
+        # Challenge Pose (sama seperti mode solo, tapi dipakai Host & Guest sekaligus)
+        self.challenge_var = ctk.BooleanVar(value=False)
+        self._used_poses: list[str] = []
+        self._current_pose: dict | None = None
+        self._pose_screen_until: float = 0.0
+        self._pose_img_cache: dict = {}
 
         self._render_after = None
         self._canvas_img_ref = None
@@ -216,7 +229,11 @@ class TogetherRoomPage(ctk.CTkFrame):
 
         ctk.CTkLabel(
             top_bar,
-            text="1 Frame Split-2  •  Kiri: Host (Kamu)   |   Kanan: Guest (Teman)",
+            text=(
+                "1 Frame Split-2  •  Atas: Host (Kamu)   |   Bawah: Guest (Teman)"
+                if self.room.split_vertical
+                else "1 Frame Split-2  •  Kiri: Host (Kamu)   |   Kanan: Guest (Teman)"
+            ),
             font=("Segoe UI", 12, "bold"),
             text_color=FG_MUTED,
         ).pack(side="left")
@@ -455,6 +472,15 @@ class TogetherRoomPage(ctk.CTkFrame):
         )
         self.timer_entry.pack(side="right")
 
+        self.challenge_chk = ctk.CTkCheckBox(
+            ctrl_card,
+            text="🎭  Aktifkan pose challenge acak",
+            variable=self.challenge_var,
+            font=("Segoe UI", 12),
+            text_color=FG_TEXT,
+        )
+        self.challenge_chk.pack(anchor="w", padx=14, pady=(0, 10))
+
         self.start_btn = ctk.CTkButton(
             ctrl_card,
             text=f"📸  Mulai Foto Bersama ({self.photo_count} Take)",
@@ -671,8 +697,19 @@ class TogetherRoomPage(ctk.CTkFrame):
             if not cap.isOpened():
                 self._host_cam_status = "Kamera Host tidak tersedia"
                 return
+            # Meminta kamera menggunakan 60 FPS
+            cap.set(cv2.CAP_PROP_FPS, 60)
 
-            configure_camera(cap)
+            actual_fps = cap.get(cv2.CAP_PROP_FPS)
+            logging.info("[Camera] FPS yang dilaporkan kamera: %.2f", actual_fps)
+
+            configure_camera(
+                cap,
+                candidates=[
+                    (1280, 720),
+                    (640, 480)
+                ]
+            )
             self._host_cam_status = "Aktif"
             while not stop_event.is_set():
                 ok, frame = cap.read()
@@ -682,27 +719,33 @@ class TogetherRoomPage(ctk.CTkFrame):
                     stop_event.wait(0.08)
                     continue
                 frame = cv2.flip(frame, 1)
-                frame = apply_filter(frame, self.current_filter)
-
-                # Downscale ringan di thread background agar UI Tkinter tidak terbebani 1080p
                 fh, fw = frame.shape[:2]
+
                 if fw > 640:
                     scale = 640 / fw
+
                     preview_frame = cv2.resize(
                         frame,
                         (640, max(1, int(round(fh * scale)))),
-                        interpolation=cv2.INTER_LINEAR,
+                        interpolation=cv2.INTER_AREA,
                     )
                 else:
-                    preview_frame = frame
+                    preview_frame = frame.copy()
+
+                # Terapkan filter hanya satu kali pada preview
+                preview_frame = apply_filter(
+                    preview_frame,
+                    self.current_filter
+                )
 
                 with self._cam_lock:
                     self._latest_host_frame = frame
                     self._latest_host_preview = preview_frame
                     self._host_frame_seq += 1
-                # Antrekan ke background sender (non-blocking, drop-oldest)
+
                 self.room.send_host_preview(preview_frame)
-                stop_event.wait(0.03)
+
+                # Tidak perlu menambahkan jeda 30 ms.
         except Exception:
             self._host_cam_status = "Kamera Host error"
             logging.exception("Loop kamera Host Together gagal")
@@ -737,11 +780,11 @@ class TogetherRoomPage(ctk.CTkFrame):
             return
         if mode == "webrtc":
             self.guest_badge.configure(
-                text=f"⚡  {self.room.guest_name}  •  WebRTC 30fps",
+                text=f"⚡  {self.room.guest_name}  •  WebRTC 60fps",
                 text_color=GREEN,
             )
             self.status_lbl.configure(
-                text="Video P2P WebRTC aktif (30 FPS)! Siap klik Mulai Foto Bersama.",
+                text="Video P2P WebRTC aktif (60 FPS)! Siap klik Mulai Foto Bersama.",
                 text_color=GREEN,
             )
         else:
@@ -792,7 +835,7 @@ class TogetherRoomPage(ctk.CTkFrame):
     def _schedule_render(self):
         if self._destroyed:
             return
-        self._render_after = self.after(33, self._render_tick)
+        self._render_after = self.after(16, self._render_tick)
 
     def _render_tick(self):
         self._render_after = None
@@ -805,6 +848,7 @@ class TogetherRoomPage(ctk.CTkFrame):
                 now = time.monotonic()
                 is_flash = now < self._flash_until
                 is_take_preview = self._take_preview_frame is not None and now < self._take_preview_until
+                is_pose = self._current_pose is not None and now < self._pose_screen_until
                 host_preview, host_seq = self._get_latest_host_preview()
                 guest_seq = self.room.guest_frame_seq
 
@@ -817,6 +861,8 @@ class TogetherRoomPage(ctk.CTkFrame):
                     self._countdown_take_text,
                     is_flash,
                     is_take_preview,
+                    is_pose,
+                    self._current_pose["title"] if self._current_pose else None,
                     self.room.guest_connected,
                 )
                 if render_key == self._last_render_key:
@@ -841,13 +887,16 @@ class TogetherRoomPage(ctk.CTkFrame):
                     )
                 else:
                     guest_frame = self.room.get_latest_guest_frame()
-                    frame_bgr = compose_split_frame(
+                    frame_bgr = self.room.compose(
                         host_preview,
                         guest_frame,
                         target_size=(draw_w, draw_h),
                         draw_divider=True,
                         fast=True,
                     )
+
+                if is_pose and not is_flash:
+                    frame_bgr = self._draw_pose_screen(frame_bgr, self._current_pose)
 
                 rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
                 pil_img = Image.fromarray(rgb)
@@ -878,12 +927,16 @@ class TogetherRoomPage(ctk.CTkFrame):
                 )
 
                 guest_tag_color = GREEN if self.room.guest_connected else ORANGE
+                if self.room.split_vertical:
+                    gx0, gy0 = left_x + 12, top_y + draw_h // 2 + 12
+                else:
+                    gx0, gy0 = left_x + draw_w - 142, top_y + 12
                 self.stage_canvas.create_rectangle(
-                    left_x + draw_w - 142, top_y + 12, left_x + draw_w - 12, top_y + 38,
+                    gx0, gy0, gx0 + 130, gy0 + 26,
                     fill=BG_DARK, outline=BORDER, width=1,
                 )
                 self.stage_canvas.create_text(
-                    left_x + draw_w - 77, top_y + 25,
+                    gx0 + 65, gy0 + 13,
                     text="GUEST (TEMAN)",
                     fill=guest_tag_color,
                     font=("Segoe UI", 9, "bold"),
@@ -912,12 +965,92 @@ class TogetherRoomPage(ctk.CTkFrame):
                             fill=GREEN,
                             font=("Segoe UI", 11, "bold"),
                         )
+
+                # Label pose aktif selama countdown
+                if self._countdown_text and self._current_pose:
+                    self.stage_canvas.create_rectangle(
+                        cx - 120, top_y + draw_h - 46, cx + 120, top_y + draw_h - 14,
+                        fill=BG_DARK, outline=ORANGE, width=1,
+                    )
+                    self.stage_canvas.create_text(
+                        cx, top_y + draw_h - 30,
+                        text=f"POSE: {self._current_pose['title']}",
+                        fill=ORANGE,
+                        font=("Segoe UI", 12, "bold"),
+                    )
         except Exception:
             logging.exception("Gagal merender split canvas")
         finally:
             self._schedule_render()
 
     # ── Synchronized Multi-Take Capture ────────────────────────────
+
+    def _motion_size(self) -> tuple[int, int]:
+        """Ukuran frame GIF = rasio frame template (bukan 640x400 tetap) supaya tidak terpotong."""
+        fw, fh = self.room.frame_size
+        scale = min(1.0, MOTION_MAX_WIDTH / fw, MOTION_MAX_HEIGHT / fh)
+        w = max(2, int(round(fw * scale)) // 2 * 2)
+        h = max(2, int(round(fh * scale)) // 2 * 2)
+        return w, h
+
+    def _pick_pose(self) -> dict | None:
+        if not self.challenge_var.get():
+            return None
+        pool = [p for p in POSE_CHALLENGES if p["title"] not in self._used_poses] or POSE_CHALLENGES
+        pose = random.choice(pool)
+        self._used_poses.append(pose["title"])
+        return pose
+
+    def _get_pose_image(self, pose: dict):
+        title = pose["title"]
+        if title not in self._pose_img_cache:
+            base_dir = os.path.dirname(os.path.abspath(camera_engine.__file__))
+            self._pose_img_cache[title] = cv2.imread(
+                os.path.join(base_dir, pose["image"]), cv2.IMREAD_UNCHANGED
+            )
+        return self._pose_img_cache[title]
+
+    def _draw_pose_screen(self, frame_bgr: np.ndarray, pose: dict) -> np.ndarray:
+        """Layar 'CHALLENGE POSE' di canvas Host (gaya sama dengan mode solo)."""
+        h, w = frame_bgr.shape[:2]
+        out = cv2.addWeighted(np.zeros_like(frame_bgr), 0.55, frame_bgr, 0.45, 0)
+        scale = max(0.5, min(w, h) / 600)
+
+        size = max(60, int(min(w, h) * 0.38))
+        top = int(h * 0.18)
+        img = self._get_pose_image(pose)
+        if img is not None:
+            icon = cv2.resize(img, (size, size), interpolation=cv2.INTER_AREA)
+            out = overlay_png(out, icon, (w - size) // 2, top)
+
+        def centered(text, y, sc, color, thick, font=cv2.FONT_HERSHEY_DUPLEX):
+            (tw, _), _ = cv2.getTextSize(text, font, sc, thick)
+            cv2.putText(out, text, (max(4, (w - tw) // 2), y), font, sc, color, thick, cv2.LINE_AA)
+
+        centered("CHALLENGE POSE", int(h * 0.11), 0.9 * scale, (0, 255, 255), 2)
+        base = top + size + int(44 * scale)
+        centered(pose["title"], base, 1.1 * scale, (255, 255, 255), 2)
+        centered(pose["desc"], base + int(40 * scale), 0.6 * scale, (220, 220, 220), 1, cv2.FONT_HERSHEY_SIMPLEX)
+        centered("Get Ready!", base + int(86 * scale), 0.8 * scale, (0, 255, 200), 2)
+        return out
+
+    def _run_pose_screen(self, take_num: int) -> bool:
+        """Tampilkan challenge 2 detik di Host & Guest. False jika dibatalkan."""
+        pose = self._pick_pose()
+        self._current_pose = pose
+        if pose is None:
+            return True
+        hold = 2.0
+        self._pose_screen_until = time.monotonic() + hold
+        self.room.notify_pose(pose, take_num, self.photo_count, int(hold * 1000))
+        end = self._pose_screen_until
+        while time.monotonic() < end:
+            if self._capture_cancel.is_set() or self._destroyed:
+                self._pose_screen_until = 0.0
+                return False
+            time.sleep(0.05)
+        self._pose_screen_until = 0.0
+        return True
 
     def _selected_timer_seconds(self) -> int:
         try:
@@ -954,6 +1087,7 @@ class TogetherRoomPage(ctk.CTkFrame):
         self._capture_cancel.clear()
         self._completed_takes = 0
         self._active_take = 1
+        self._used_poses = []
         self._set_capture_controls(True)
         self._update_take_dots()
 
@@ -977,6 +1111,7 @@ class TogetherRoomPage(ctk.CTkFrame):
         self.back_btn.configure(state="disabled" if capturing else "normal")
         self.camera_combo.configure(state="disabled" if capturing else "readonly")
         self.timer_entry.configure(state="disabled" if capturing else "normal")
+        self.challenge_chk.configure(state="disabled" if capturing else "normal")
 
     def _capture_worker(self, timer_sec: int):
         captured_photos = []
@@ -996,6 +1131,9 @@ class TogetherRoomPage(ctk.CTkFrame):
                     text_color=ORANGE,
                 )
 
+                if not self._run_pose_screen(take_idx):
+                    break
+
                 pre_roll = []
                 # Hitung mundur sinkron ke Host & Guest
                 for sec in range(timer_sec, 0, -1):
@@ -1003,7 +1141,10 @@ class TogetherRoomPage(ctk.CTkFrame):
                         break
                     self._countdown_take_text = f"TAKE {take_idx} / {self.photo_count}"
                     self._countdown_text = str(sec)
-                    self.room.notify_countdown(take_idx, self.photo_count, sec)
+                    self.room.notify_countdown(
+                        take_idx, self.photo_count, sec,
+                        pose_title=(self._current_pose or {}).get("title"),
+                    )
                     threading.Thread(target=lambda: _beep(760, 75), daemon=True).start()
 
                     # Kumpulkan frame gerakan untuk GIF selama detik countdown berjalan
@@ -1015,7 +1156,7 @@ class TogetherRoomPage(ctk.CTkFrame):
                             h_frame = self._get_latest_host_frame()
                             g_frame = self.room.get_latest_guest_frame()
                             if h_frame is not None:
-                                mini = compose_split_frame(h_frame, g_frame, target_size=(640, 400))
+                                mini = self.room.compose(h_frame, g_frame, target_size=self._motion_size())
                                 pre_roll.append(_shrink_motion_frame(mini))
                         time.sleep(0.14)
 
@@ -1025,6 +1166,7 @@ class TogetherRoomPage(ctk.CTkFrame):
                 # Momen JEPRET serentak!
                 self._countdown_text = None
                 self._countdown_take_text = None
+                self._current_pose = None
                 self.room.prepare_take_capture(take_idx)
                 self.room.notify_capture_now(take_idx, self.photo_count)
 
@@ -1033,7 +1175,7 @@ class TogetherRoomPage(ctk.CTkFrame):
                 threading.Thread(target=lambda: _beep(1250, 95), daemon=True).start()
 
                 guest_hd = self.room.wait_guest_capture(take_idx, timeout=4.0)
-                merged_bgr = compose_split_frame(
+                merged_bgr = self.room.compose(
                     host_hd,
                     guest_hd,
                     target_size=target_size,
@@ -1059,6 +1201,7 @@ class TogetherRoomPage(ctk.CTkFrame):
 
             self._countdown_text = None
             self._countdown_take_text = None
+            self._current_pose = None
 
             if self._capture_cancel.is_set() or self._destroyed or len(captured_photos) != self.photo_count:
                 self.room.reset_for_retake()
@@ -1148,13 +1291,19 @@ class TogetherRoomPage(ctk.CTkFrame):
             merged_bgr = None
             motion_clip = None
             try:
+                if not self._run_pose_screen(take_num):
+                    return
+
                 pre_roll = []
                 for sec in range(timer_sec, 0, -1):
                     if self._capture_cancel.is_set() or self._destroyed:
                         break
                     self._countdown_take_text = f"ULANG FOTO {take_num} / {self.photo_count}"
                     self._countdown_text = str(sec)
-                    self.room.notify_countdown(take_num, self.photo_count, sec)
+                    self.room.notify_countdown(
+                        take_num, self.photo_count, sec,
+                        pose_title=(self._current_pose or {}).get("title"),
+                    )
                     threading.Thread(target=lambda: _beep(760, 75), daemon=True).start()
 
                     step_end = time.monotonic() + 1.0
@@ -1165,7 +1314,7 @@ class TogetherRoomPage(ctk.CTkFrame):
                             h_frame = self._get_latest_host_frame()
                             g_frame = self.room.get_latest_guest_frame()
                             if h_frame is not None:
-                                mini = compose_split_frame(h_frame, g_frame, target_size=(640, 400), fast=True)
+                                mini = self.room.compose(h_frame, g_frame, target_size=self._motion_size(), fast=True)
                                 pre_roll.append(_shrink_motion_frame(mini))
                         time.sleep(0.14)
 
@@ -1173,6 +1322,7 @@ class TogetherRoomPage(ctk.CTkFrame):
                 self._countdown_take_text = None
 
                 if not self._capture_cancel.is_set() and not self._destroyed:
+                    self._current_pose = None
                     self.room.prepare_take_capture(take_num)
                     self.room.notify_capture_now(take_num, self.photo_count)
                     host_hd = self._get_latest_host_frame()
@@ -1180,7 +1330,7 @@ class TogetherRoomPage(ctk.CTkFrame):
                     threading.Thread(target=lambda: _beep(1250, 95), daemon=True).start()
 
                     guest_hd = self.room.wait_guest_capture(take_num, timeout=4.0)
-                    merged_bgr = compose_split_frame(
+                    merged_bgr = self.room.compose(
                         host_hd,
                         guest_hd,
                         target_size=self.room.frame_size,
@@ -1198,6 +1348,7 @@ class TogetherRoomPage(ctk.CTkFrame):
             finally:
                 self._countdown_text = None
                 self._countdown_take_text = None
+                self._current_pose = None
                 self._safe_ui(self._finish_single_retake_ui, merged_bgr, motion_clip, on_done)
 
         threading.Thread(target=_worker, daemon=True).start()
