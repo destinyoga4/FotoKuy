@@ -366,6 +366,45 @@
       z-index: 120;
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
     }
+    .browser-banner {
+      background: rgba(52, 211, 176, 0.1);
+      border: 1px solid rgba(52, 211, 176, 0.45);
+      border-radius: 14px;
+      padding: 12px 14px;
+      margin-bottom: 14px;
+      font-size: 0.84rem;
+      line-height: 1.45;
+      color: var(--text);
+    }
+    .browser-banner-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .browser-banner-actions button,
+    .browser-banner-actions .btn-link {
+      padding: 8px 12px;
+      font-size: 0.82rem;
+      border-radius: 10px;
+    }
+    .modal-browser-hint {
+      margin-bottom: 14px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: rgba(246, 183, 86, 0.12);
+      border: 1px solid rgba(246, 183, 86, 0.45);
+      font-size: 0.82rem;
+      line-height: 1.45;
+      color: var(--text);
+    }
+    .modal-browser-hint a {
+      display: inline-block;
+      margin-top: 8px;
+      color: var(--teal);
+      font-weight: 700;
+      text-decoration: underline;
+    }
   </style>
 </head>
 <body>
@@ -386,6 +425,14 @@
     </div>
 
     <main id="mainContent" class="hidden">
+      <div id="browserBanner" class="browser-banner hidden">
+        <div id="browserBannerText"></div>
+        <div class="browser-banner-actions">
+          <a id="btnOpenChrome" class="btn-link btn-teal hidden" href="#">🌐 Buka di Chrome</a>
+          <button type="button" id="btnCopyFromBanner" class="btn-surface">🔗 Salin Link</button>
+        </div>
+      </div>
+
       <section class="card">
         <div class="owner-row">
           <div>
@@ -466,6 +513,7 @@
         <h3 id="shareModalTitle">Bagikan foto</h3>
         <button type="button" class="close-btn" id="btnCloseShare" aria-label="Tutup">✕</button>
       </div>
+      <div id="modalBrowserHint" class="modal-browser-hint hidden"></div>
       <div class="share-grid">
         <button type="button" class="share-item" data-share="wa">
           <div class="share-icon">💬</div><span>WhatsApp</span>
@@ -531,9 +579,92 @@
       let dragOffset = { x: 0, y: 0 };
       let layerCounter = 0;
 
-      // Pre-loaded File in memory for synchronous navigator.share()
+      // Pre-loaded File in RAM for synchronous navigator.share({ files: [file] })
+      let originalFinalFile = null;
       let preparedShareFile = null;
       let sharePrepTimer = null;
+      let shareGenSeq = 0;
+
+      const ua = navigator.userAgent || "";
+      const isAndroid = /Android/i.test(ua);
+      const isIOS =
+        /iPhone|iPad|iPod/i.test(ua) ||
+        (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+      const isMobile = isAndroid || isIOS;
+      const isInAppBrowser =
+        /;\s*wv\)|WebView|FBAN|FBAV|Instagram|Line\/|MicroMessenger|Twitter|TikTok|BytedanceWebview|Musical_ly|Snapchat|GSA\/|GoogleApp/i.test(
+          ua
+        ) ||
+        (isIOS &&
+          /AppleWebKit/i.test(ua) &&
+          !/Safari/i.test(ua) &&
+          !/CriOS|FxiOS|EdgiOS/i.test(ua));
+
+      function buildAndroidChromeIntentUrl() {
+        const href = window.location.href;
+        if (!/^https?:\/\//i.test(href)) return "";
+        const scheme = window.location.protocol.replace(":", "");
+        const withoutScheme = href.replace(/^https?:\/\//i, "");
+        return `intent://${withoutScheme}#Intent;scheme=${scheme};package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(href)};end`;
+      }
+
+      function inferImageMime(blob, filename) {
+        if (blob && blob.type && blob.type.startsWith("image/")) {
+          return blob.type;
+        }
+        const lower = String(filename || "").toLowerCase();
+        if (lower.endsWith(".png")) return "image/png";
+        if (lower.endsWith(".webp")) return "image/webp";
+        return "image/jpeg";
+      }
+
+      function canDirectShareFiles(file = preparedShareFile) {
+        if (
+          !file ||
+          typeof navigator.share !== "function" ||
+          typeof navigator.canShare !== "function"
+        ) {
+          return false;
+        }
+        try {
+          return navigator.canShare({ files: [file] });
+        } catch (_) {
+          return false;
+        }
+      }
+
+      function updateShareCapabilityUI() {
+        const btnShareMain = document.getElementById("btnShareMain");
+        const browserBanner = document.getElementById("browserBanner");
+        const browserBannerText = document.getElementById("browserBannerText");
+        const btnOpenChrome = document.getElementById("btnOpenChrome");
+        const directSupported = canDirectShareFiles();
+
+        btnShareMain.textContent = directSupported
+          ? "📤 Bagikan Langsung ke Sosmed"
+          : "📤 Bagikan";
+
+        if (isMobile && (!directSupported || isInAppBrowser)) {
+          if (isAndroid) {
+            browserBannerText.innerHTML =
+              "<strong>Tips Upload Tanpa Download:</strong> Buka halaman ini di <strong>Google Chrome</strong> agar tombol Bagikan bisa mengirim foto langsung dari memori ke WA Status, IG Story, atau TikTok.";
+            const intentUrl = buildAndroidChromeIntentUrl();
+            if (intentUrl) {
+              btnOpenChrome.href = intentUrl;
+              btnOpenChrome.classList.remove("hidden");
+            } else {
+              btnOpenChrome.classList.add("hidden");
+            }
+          } else {
+            browserBannerText.innerHTML =
+              "<strong>Tips Upload Tanpa Download:</strong> Ketuk ikon <strong>Safari / ⋯</strong> lalu pilih <strong>Buka di Safari</strong> agar foto bisa langsung dibagikan ke WA Status, IG Story, atau TikTok tanpa download.";
+            btnOpenChrome.classList.add("hidden");
+          }
+          browserBanner.classList.remove("hidden");
+        } else {
+          browserBanner.classList.add("hidden");
+        }
+      }
 
       function slugify(str, fallback = "guest") {
         const clean = (str || "")
@@ -573,6 +704,10 @@
         const tmpl = slugify(sessionData?.template, "default");
         const id = sessionData?.session_id || sid || "session";
         return `fotoskuy_${nama}_${tmpl}_${id}_edit.png`;
+      }
+
+      function getEditedShareFilename() {
+        return getEditedFilename().replace(/\.png$/i, ".jpg");
       }
 
       function getFinalFilename() {
@@ -639,33 +774,52 @@
 
       function regenerateShareFileNow() {
         if (!baseImage) return;
+        const seq = ++shareGenSeq;
         if (layers.length === 0) {
-          // Export clean original image as File
+          if (originalFinalFile) {
+            preparedShareFile = originalFinalFile;
+            updateShareCapabilityUI();
+            return;
+          }
           const off = document.createElement("canvas");
           off.width = baseImage.naturalWidth;
           off.height = baseImage.naturalHeight;
           off.getContext("2d").drawImage(baseImage, 0, 0);
-          off.toBlob((blob) => {
-            if (blob) {
-              preparedShareFile = new File([blob], getFinalFilename().replace(/\.\w+$/, ".png"), { type: "image/png" });
-            }
-          }, "image/png");
+          off.toBlob(
+            (blob) => {
+              if (seq !== shareGenSeq || !blob) return;
+              preparedShareFile = new File(
+                [blob],
+                getFinalFilename().replace(/\.\w+$/, ".jpg"),
+                { type: "image/jpeg" }
+              );
+              updateShareCapabilityUI();
+            },
+            "image/jpeg",
+            0.94
+          );
           return;
         }
         const off = document.createElement("canvas");
         off.width = baseImage.naturalWidth;
         off.height = baseImage.naturalHeight;
         renderLayersToContext(off.getContext("2d"), off.width, off.height, null);
-        off.toBlob((blob) => {
-          if (blob) {
-            preparedShareFile = new File([blob], getEditedFilename(), { type: "image/png" });
-          }
-        }, "image/png");
+        off.toBlob(
+          (blob) => {
+            if (seq !== shareGenSeq || !blob) return;
+            preparedShareFile = new File([blob], getEditedShareFilename(), {
+              type: "image/jpeg",
+            });
+            updateShareCapabilityUI();
+          },
+          "image/jpeg",
+          0.94
+        );
       }
 
       function scheduleShareFileRefresh() {
         clearTimeout(sharePrepTimer);
-        sharePrepTimer = setTimeout(regenerateShareFileNow, 120);
+        sharePrepTimer = setTimeout(regenerateShareFileNow, 80);
       }
 
       function syncEditorControls() {
@@ -873,6 +1027,8 @@
       function downloadActivePhoto() {
         if (layers.length > 0) {
           exportEditedPng();
+        } else if (originalFinalFile) {
+          triggerBlobDownload(originalFinalFile, originalFinalFile.name);
         } else if (finalUrl) {
           downloadRemoteFile(finalUrl, getFinalFilename());
         }
@@ -880,7 +1036,11 @@
 
       document.getElementById("btnExportEdit").addEventListener("click", exportEditedPng);
       document.getElementById("btnDownloadFinal").addEventListener("click", () => {
-        if (finalUrl) downloadRemoteFile(finalUrl, getFinalFilename());
+        if (originalFinalFile) {
+          triggerBlobDownload(originalFinalFile, originalFinalFile.name);
+        } else if (finalUrl) {
+          downloadRemoteFile(finalUrl, getFinalFilename());
+        }
       });
       document.getElementById("btnDownloadGif").addEventListener("click", () => {
         if (gifUrl) {
@@ -898,9 +1058,31 @@
       // Share Modal Logic
       const shareModal = document.getElementById("shareModal");
       const appGuideBox = document.getElementById("appGuideBox");
+      const modalBrowserHint = document.getElementById("modalBrowserHint");
 
-      function openShareModal() {
+      function openShareModal(showBrowserHint = false) {
         appGuideBox.classList.add("hidden");
+        if (isMobile && (showBrowserHint || !canDirectShareFiles())) {
+          modalBrowserHint.textContent = "";
+          if (isAndroid) {
+            modalBrowserHint.innerHTML =
+              "Browser bawaan scanner QR membatasi kirim foto langsung tanpa download. Buka di <strong>Google Chrome</strong> untuk upload langsung ke WA Status / IG Story / TikTok.";
+            const intentUrl = buildAndroidChromeIntentUrl();
+            if (intentUrl) {
+              modalBrowserHint.appendChild(document.createElement("br"));
+              const link = document.createElement("a");
+              link.href = intentUrl;
+              link.textContent = "🌐 Buka di Google Chrome";
+              modalBrowserHint.appendChild(link);
+            }
+          } else {
+            modalBrowserHint.innerHTML =
+              "Browser ini membatasi kirim foto langsung tanpa download. Buka halaman ini di <strong>Safari</strong> lalu tekan Bagikan untuk upload langsung ke WA Status / IG Story / TikTok.";
+          }
+          modalBrowserHint.classList.remove("hidden");
+        } else {
+          modalBrowserHint.classList.add("hidden");
+        }
         shareModal.classList.remove("hidden");
       }
 
@@ -908,6 +1090,7 @@
         shareModal.classList.add("hidden");
       }
 
+      document.getElementById("btnCopyFromBanner").addEventListener("click", copyLink);
       document.getElementById("btnCloseShare").addEventListener("click", closeShareModal);
       shareModal.addEventListener("click", (e) => {
         if (e.target === shareModal) closeShareModal();
@@ -919,21 +1102,19 @@
       });
 
       // Primary Share Button — MUST NOT await/fetch before navigator.share()
+      // Kirim { files: [file] } murni tanpa url/text agar Android/iOS memunculkan
+      // target upload langsung (Instagram Stories, WhatsApp Status, TikTok) dari RAM.
       document.getElementById("btnShareMain").addEventListener("click", () => {
         const file = preparedShareFile;
-        const pageUrl = window.location.href;
-        if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+        if (canDirectShareFiles(file)) {
           try {
             navigator
               .share({
                 files: [file],
-                title: "Foto FotoSkuy",
-                text: "Foto dari FotoSkuy",
-                url: pageUrl,
               })
               .catch((err) => {
                 if (!err || err.name !== "AbortError") {
-                  openShareModal();
+                  openShareModal(true);
                 }
               });
             return;
@@ -941,7 +1122,7 @@
             if (err && err.name === "AbortError") return;
           }
         }
-        openShareModal();
+        openShareModal(true);
       });
 
       function copyLink() {
@@ -1055,30 +1236,52 @@
             document.getElementById("rawSection").classList.remove("hidden");
           }
 
-          // Pre-load raw final image blob immediately as backup File before canvas loads
-          fetch(finalUrl)
-            .then((r) => (r.ok ? r.blob() : null))
-            .then((b) => {
-              if (b && !preparedShareFile) {
-                preparedShareFile = new File([b], getFinalFilename(), { type: b.type || "image/jpeg" });
-              }
-            })
-            .catch(() => {});
+          // Load final image once from Supabase Storage straight into RAM (Blob -> File)
+          // without saving to device storage, and reuse it for canvas + Web Share API.
+          let loadedBlobUrl = null;
+          try {
+            const imgResp = await fetch(finalUrl, { mode: "cors" });
+            if (imgResp.ok) {
+              const blob = await imgResp.blob();
+              const filename = getFinalFilename();
+              const mime = inferImageMime(blob, filename);
+              originalFinalFile = new File([blob], filename, { type: mime });
+              preparedShareFile = originalFinalFile;
+              loadedBlobUrl = URL.createObjectURL(blob);
+            }
+          } catch (_) {
+            // Fallback to direct crossOrigin Image load below
+          }
 
           const img = new Image();
-          img.crossOrigin = "anonymous";
+          if (!loadedBlobUrl) {
+            img.crossOrigin = "anonymous";
+          }
           img.onload = () => {
             baseImage = img;
             canvas.width = img.naturalWidth;
             canvas.height = img.naturalHeight;
             renderCanvas();
-            regenerateShareFileNow();
+            if (loadedBlobUrl) {
+              URL.revokeObjectURL(loadedBlobUrl);
+              loadedBlobUrl = null;
+            }
+            if (!preparedShareFile) {
+              regenerateShareFileNow();
+            }
+            updateShareCapabilityUI();
             loadingBox.classList.add("hidden");
             mainContent.classList.remove("hidden");
             stickyShareBar.classList.remove("hidden");
           };
-          img.onerror = () => showNotFound();
-          img.src = finalUrl;
+          img.onerror = () => {
+            if (loadedBlobUrl) {
+              URL.revokeObjectURL(loadedBlobUrl);
+              loadedBlobUrl = null;
+            }
+            showNotFound();
+          };
+          img.src = loadedBlobUrl || finalUrl;
         } catch (_) {
           showNotFound();
         }
