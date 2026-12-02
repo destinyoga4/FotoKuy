@@ -106,35 +106,116 @@ def _widget_exists(widget) -> bool:
         return False
 
 
-def _dispatch_global_scroll(event, axis_hint: Optional[str] = None, linux_dir: int = 0):
-    """Arahkan event scroll ke scroller tepat di bawah kursor/touchpad."""
+def _find_scroll_entry(event):
+    """Temukan scroller terdaftar di bawah posisi kursor/touchpad (fallback ke event.widget)."""
     alive = [entry for entry in _REGISTERED_SCROLLERS if _widget_exists(entry["canvas"])]
     if len(alive) != len(_REGISTERED_SCROLLERS):
         _REGISTERED_SCROLLERS[:] = alive
     if not alive:
-        return
+        return None
 
-    target_widget = None
+    candidates = []
     try:
         top = event.widget.winfo_toplevel()
-        target_widget = top.winfo_containing(event.x_root, event.y_root)
+        under_cursor = top.winfo_containing(event.x_root, event.y_root)
+        if under_cursor is not None:
+            candidates.append(under_cursor)
     except Exception:
-        target_widget = getattr(event, "widget", None)
-    if target_widget is None:
-        target_widget = getattr(event, "widget", None)
+        pass
+    ev_widget = getattr(event, "widget", None)
+    if ev_widget is not None and ev_widget not in candidates:
+        candidates.append(ev_widget)
 
-    matched = None
-    for entry in reversed(alive):
-        if _widget_exists(entry["container"]) and _is_descendant(target_widget, entry["container"]):
-            matched = entry
-            break
+    for candidate in candidates:
+        for entry in reversed(alive):
+            if _widget_exists(entry["container"]) and _is_descendant(candidate, entry["container"]):
+                return entry
+    return None
+
+
+def _apply_scroll_px(entry: dict, px_x: float = 0.0, px_y: float = 0.0):
+    """Terapkan perpindahan scroll dalam piksel halus dengan akumulator sub-piksel."""
+    canvas: tk.Canvas = entry["canvas"]
+    orientation: str = entry["orientation"]
+    moved = False
+
+    # Jika scroller khusus horizontal dan user scroll vertikal, alihkan delta Y ke sumbu X
+    if orientation == "horizontal" and px_x == 0.0 and px_y != 0.0:
+        px_x, px_y = px_y, 0.0
+    elif px_y != 0.0 and canvas.yview() == (0.0, 1.0) and canvas.xview() != (0.0, 1.0) and px_x == 0.0:
+        px_x, px_y = px_y, 0.0
+
+    if px_y != 0.0 and canvas.yview() != (0.0, 1.0):
+        entry["accum_y"] += px_y
+        steps_y = int(entry["accum_y"])
+        if steps_y != 0:
+            entry["accum_y"] -= steps_y
+            try:
+                canvas.yview_scroll(steps_y, "units")
+                moved = True
+            except tk.TclError:
+                pass
+
+    if px_x != 0.0 and canvas.xview() != (0.0, 1.0):
+        entry["accum_x"] += px_x
+        steps_x = int(entry["accum_x"])
+        if steps_x != 0:
+            entry["accum_x"] -= steps_x
+            try:
+                canvas.xview_scroll(steps_x, "units")
+                moved = True
+            except tk.TclError:
+                pass
+
+    if moved:
+        on_scroll = entry.get("on_scroll")
+        if on_scroll:
+            try:
+                on_scroll()
+            except Exception:
+                pass
+
+
+def _signed_int16(val: int) -> int:
+    val &= 0xFFFF
+    return val - 0x10000 if val >= 0x8000 else val
+
+
+def _dispatch_touchpad_scroll(event):
+    """Tangani event `<TouchpadScroll>` bawaan Tk 9.0+ (TIP 684) untuk Windows Precision Touchpad & macOS."""
+    matched = _find_scroll_entry(event)
     if matched is None:
         return
 
-    canvas: tk.Canvas = matched["canvas"]
+    raw = getattr(event, "delta", 0)
+    if not raw:
+        return
+
+    # Di Tk 9.0, <TouchpadScroll> mengemas 2 signed int16:
+    # high 16-bit = horizontal (dx), low 16-bit = vertikal (dy)
+    dx = _signed_int16((raw >> 16) & 0xFFFF)
+    dy = _signed_int16(raw & 0xFFFF)
+
+    speed: float = matched["speed"]
+    if sys.platform == "darwin":
+        px_x = -float(dx) * 8.0 * speed
+        px_y = -float(dy) * 8.0 * speed
+    else:
+        # Windows Precision Touchpad mengirim delta beresolusi tinggi (skala 120 per notch)
+        px_x = (-float(dx) / 120.0) * 110.0 * speed
+        px_y = (-float(dy) / 120.0) * 110.0 * speed
+
+    _apply_scroll_px(matched, px_x=px_x, px_y=px_y)
+
+
+def _dispatch_global_scroll(event, axis_hint: Optional[str] = None, linux_dir: int = 0):
+    """Arahkan event `<MouseWheel>` / X11 scroll ke scroller tepat di bawah kursor."""
+    matched = _find_scroll_entry(event)
+    if matched is None:
+        return
+
     orientation: str = matched["orientation"]
     speed: float = matched["speed"]
-
     shift_pressed = bool(getattr(event, "state", 0) & 0x0001) or axis_hint == "x"
 
     if linux_dir != 0:
@@ -146,40 +227,13 @@ def _dispatch_global_scroll(event, axis_hint: Optional[str] = None, linux_dir: i
         if sys.platform == "darwin":
             raw_delta_px = -float(raw_delta) * 14.0 * speed
         else:
-            # Windows: mouse wheel = ±120, Precision Touchpad = ±1..±40
-            raw_delta_px = (-float(raw_delta) / 120.0) * 72.0 * speed
+            raw_delta_px = (-float(raw_delta) / 120.0) * 76.0 * speed
 
     use_x = orientation == "horizontal" or (shift_pressed and orientation != "vertical_only")
     if use_x:
-        if canvas.xview() == (0.0, 1.0):
-            return
-        key = "accum_x"
-        scroll_fn = canvas.xview_scroll
+        _apply_scroll_px(matched, px_x=raw_delta_px)
     else:
-        if canvas.yview() == (0.0, 1.0):
-            if canvas.xview() != (0.0, 1.0):
-                key = "accum_x"
-                scroll_fn = canvas.xview_scroll
-            else:
-                return
-        else:
-            key = "accum_y"
-            scroll_fn = canvas.yview_scroll
-
-    matched[key] += raw_delta_px
-    steps = int(matched[key])
-    if steps != 0:
-        matched[key] -= steps
-        try:
-            scroll_fn(steps, "units")
-        except tk.TclError:
-            pass
-        on_scroll = matched.get("on_scroll")
-        if on_scroll:
-            try:
-                on_scroll()
-            except Exception:
-                pass
+        _apply_scroll_px(matched, px_y=raw_delta_px)
 
 
 def _ensure_global_scroll_bindings(root_widget):
@@ -198,6 +252,11 @@ def _ensure_global_scroll_bindings(root_widget):
     top.bind_all("<Shift-MouseWheel>", lambda e: _dispatch_global_scroll(e, axis_hint="x"), add="+")
     top.bind_all("<Button-4>", lambda e: _dispatch_global_scroll(e, linux_dir=-1), add="+")
     top.bind_all("<Button-5>", lambda e: _dispatch_global_scroll(e, linux_dir=1), add="+")
+    # Tk 9.0+ (Python 3.15) memisahkan scroll Precision Touchpad menjadi <TouchpadScroll>
+    try:
+        top.bind_all("<TouchpadScroll>", lambda e: _dispatch_touchpad_scroll(e), add="+")
+    except tk.TclError:
+        pass
 
 
 def bind_smooth_scroll(

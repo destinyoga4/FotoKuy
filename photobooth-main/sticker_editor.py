@@ -239,6 +239,10 @@ class StickerEditorCanvas(tk.Frame):
         self.canvas.bind("<ButtonRelease-1>", self._on_release)
         self.canvas.bind("<Motion>", self._on_hover)
         self.canvas.bind("<MouseWheel>", self._on_mousewheel)
+        try:
+            self.canvas.bind("<TouchpadScroll>", self._on_touchpad_scroll)
+        except tk.TclError:
+            pass
         self.canvas.bind("<Delete>", lambda _e: self.delete_selected())
         self.canvas.bind("<BackSpace>", lambda _e: self.delete_selected())
 
@@ -524,6 +528,17 @@ class StickerEditorCanvas(tk.Frame):
             return
         delta = 0.025 if event.delta > 0 else -0.025
         self.set_selected_scale(stk.scale + delta)
+        self._notify_selection()
+
+    def _on_touchpad_scroll(self, event):
+        stk = self.get_selected()
+        if stk is None:
+            return
+        raw_y = getattr(event, "delta", 0) & 0xFFFF
+        dy = raw_y - 0x10000 if raw_y >= 0x8000 else raw_y
+        if dy == 0:
+            return
+        self.set_selected_scale(stk.scale + (dy / 120.0) * 0.04)
         self._notify_selection()
 
 

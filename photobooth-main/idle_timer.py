@@ -17,6 +17,10 @@ class IdleTimer:
             (event, window.bind(event, self.touch, add="+"))
             for event in ("<Motion>", "<ButtonPress>", "<KeyPress>", "<MouseWheel>")
         ]
+        try:
+            self._bindings.append(("<TouchpadScroll>", window.bind("<TouchpadScroll>", self.touch, add="+")))
+        except tk.TclError:
+            pass
         self._bindings.append(("<Destroy>", window.bind("<Destroy>", self._on_destroy, add="+")))
         self._schedule()
 
