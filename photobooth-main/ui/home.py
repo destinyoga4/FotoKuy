@@ -1,7 +1,7 @@
 import tkinter as tk
 
 import customtkinter as ctk
-from PIL import ImageTk
+from PIL import Image, ImageDraw, ImageTk
 
 from ui.theme import (
     BG_DARK,
@@ -25,12 +25,8 @@ class HomePage(ctk.CTkFrame):
         self.on_solo = on_solo
         self.on_together = on_together
 
-        self._destroyed = False
         self._resize_after = None
-        self._anim_after = None
         self._last_size = (0, 0)
-        self._scale = 1.0
-
         self._bg_tk = None
         self._logo_tk = None
         self._eyebrow_pill_tk = None
@@ -38,21 +34,12 @@ class HomePage(ctk.CTkFrame):
         self._solo_hover_tk = None
         self._together_normal_tk = None
         self._together_hover_tk = None
-
+        self._solo_hovered = False
+        self._together_hovered = False
         self._solo_img_id = None
         self._together_img_id = None
         self._solo_rect = (0, 0, 0, 0)
         self._together_rect = (0, 0, 0, 0)
-        self._solo_base_pos = (0, 0)
-        self._together_base_pos = (0, 0)
-
-        # State animasi hover 150ms ease-out (0.0 = diam, 1.0 = terangkat penuh 6px)
-        self._solo_hovered = False
-        self._together_hovered = False
-        self._card_anim = {
-            "solo": {"val": 0.0, "start": 0.0, "target": 0.0, "t0": 0.0},
-            "group": {"val": 0.0, "start": 0.0, "target": 0.0, "t0": 0.0},
-        }
 
         self.build_ui()
 
@@ -108,8 +95,6 @@ class HomePage(ctk.CTkFrame):
 
     def _render_scene(self):
         self._resize_after = None
-        if self._destroyed:
-            return
         try:
             if not self.winfo_exists() or not self.canvas.winfo_exists():
                 return
@@ -119,7 +104,7 @@ class HomePage(ctk.CTkFrame):
         w = max(self.canvas.winfo_width(), 1)
         h = max(self.canvas.winfo_height(), 1)
         if w < 120 or h < 120:
-            w, h = 1280, 720
+            w, h = 1200, 750
 
         size_key = (w, h)
         if size_key == self._last_size and self._bg_tk is not None:
@@ -222,9 +207,9 @@ class HomePage(ctk.CTkFrame):
             cards_cy + card_h // 2,
         )
         self._together_rect = (
-            group_cx - card_w // 2,
+            together_cx - card_w // 2,
             cards_cy - card_h // 2,
-            group_cx + card_w // 2,
+            together_cx + card_w // 2,
             cards_cy + card_h // 2,
         )
 
@@ -330,53 +315,6 @@ class HomePage(ctk.CTkFrame):
     def _point_in_rect(x: int, y: int, rect: tuple[int, int, int, int]) -> bool:
         return rect[0] <= x <= rect[2] and rect[1] <= y <= rect[3]
 
-    def _start_hover_anim(self, card_key: str, active: bool):
-        st = self._card_anim[card_key]
-        target = 1.0 if active else 0.0
-        if st["target"] == target:
-            return
-        st["start"] = st["val"]
-        st["target"] = target
-        st["t0"] = time.perf_counter()
-        self._tick_hover_anim()
-
-    def _tick_hover_anim(self):
-        self._anim_after = None
-        if self._destroyed:
-            return
-        try:
-            if not self.canvas.winfo_exists():
-                return
-        except tk.TclError:
-            return
-
-        now = time.perf_counter()
-        dur_s = max(0.01, self.HOVER_DURATION_MS / 1000.0)
-        lift_px = max(3.0, self.HOVER_LIFT_PX * max(0.75, self._scale))
-        still_running = False
-
-        for key, img_id, base_pos in (
-            ("solo", self._solo_img_id, self._solo_base_pos),
-            ("group", self._together_img_id, self._together_base_pos),
-        ):
-            st = self._card_anim[key]
-            if st["val"] != st["target"]:
-                elapsed = now - st["t0"]
-                t = min(1.0, max(0.0, elapsed / dur_s))
-                # Cubic ease-out: 1 - (1 - t)^3
-                eased = 1.0 - (1.0 - t) ** 3
-                st["val"] = st["start"] + (st["target"] - st["start"]) * eased
-                if t < 1.0:
-                    still_running = True
-                else:
-                    st["val"] = st["target"]
-            if img_id is not None:
-                dy = -lift_px * st["val"]
-                self.canvas.coords(img_id, base_pos[0], base_pos[1] + dy)
-
-        if still_running:
-            self._anim_after = self.after(15, self._tick_hover_anim)
-
     def _set_hover_state(self, solo: bool, together: bool):
         if solo != self._solo_hovered:
             self._solo_hovered = solo
@@ -385,8 +323,6 @@ class HomePage(ctk.CTkFrame):
                     self._solo_img_id,
                     image=self._solo_hover_tk if solo else self._solo_normal_tk,
                 )
-            self._start_hover_anim("solo", solo)
-
         if together != self._together_hovered:
             self._together_hovered = together
             if self._together_img_id is not None:
@@ -394,8 +330,6 @@ class HomePage(ctk.CTkFrame):
                     self._together_img_id,
                     image=self._together_hover_tk if together else self._together_normal_tk,
                 )
-            self._start_hover_anim("group", together)
-
         self.canvas.configure(cursor="hand2" if (solo or together) else "")
 
     def _on_motion(self, event):

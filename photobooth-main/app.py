@@ -19,7 +19,7 @@ from preview_window import PreviewWindow
 from print_manager import PrintDialog
 from upscale_window import UpscaleWindow
 from upscale_engine import AIUpscaler
-from filter_engine import apply_filter, get_filter_name, FILTER_COUNT, FILTER_NAMES
+from filter_engine import apply_filter, get_filter_name, FILTER_COUNT
 from idle_timer import IdleTimer
 from ui.home import HomePage
 from ui.templateMenu import TemplatePage
@@ -44,7 +44,6 @@ from ui.theme import (
     BORDER,
     BORDER_GLOW,
     CYAN,
-    EMERALD_TEXT,
     FG_DARK,
     FG_MUTED,
     FG_SOFT,
@@ -54,10 +53,6 @@ from ui.theme import (
     INDIGO,
     INDIGO_HOVER,
     ORANGE,
-    PINK_DISABLED_BG,
-    PINK_DISABLED_TEXT,
-    ROYAL_BLUE_BRIGHT,
-    YELLOW,
     bind_smooth_scroll,
     draw_step_pills,
     render_brand_camera_icon,
@@ -306,7 +301,7 @@ class LiveCamSidebar(ctk.CTkFrame):
                 hover_color=BG_SURFACE_HOVER,
                 border_width=1,
                 border_color=BORDER_GLOW,
-                font=(get_ui_font(), 11, "bold"),
+                font=("Segoe UI", 11, "bold"),
                 width=176,
                 height=CONTROL_HEIGHT,
                 corner_radius=18
@@ -1499,9 +1494,6 @@ class App(ctk.CTk):
         sidebar_scroll.pack(fill="both", expand=True)
         bind_smooth_scroll(sidebar_scroll, orientation="vertical", speed=1.1)
 
-        heading_font = get_heading_font()
-        ui_font = get_ui_font()
-
         head_row = ctk.CTkFrame(sidebar_scroll, fg_color="transparent")
         head_row.pack(fill="x", padx=12, pady=(8, 10))
         ctk.CTkLabel(
@@ -1660,7 +1652,7 @@ class App(ctk.CTk):
             textvariable=self.owner_name_var,
             height=36,
             placeholder_text="guest",
-            font=(ui_font, 12),
+            font=("Segoe UI", 12),
             text_color=FG_TEXT,
             placeholder_text_color=FG_MUTED,
             fg_color=BG_INPUT,
@@ -1973,7 +1965,10 @@ class App(ctk.CTk):
 
     def _set_live_filter(self, filter_idx):
         """Simpan filter yang dipakai saat sesi foto agar sesi berikutnya memakainya lagi."""
-        self.live_cam.set_filter(filter_idx)
+        self.live_cam.current_filter = filter_idx % FILTER_COUNT
+        self.live_cam._filter_label.configure(
+            text=f"Filter aktif  •  {get_filter_name(self.live_cam.current_filter)}"
+        )
 
     def _pause_idle_camera(self):
         if self._closing or self._session_active:
@@ -2082,41 +2077,6 @@ class App(ctk.CTk):
     def _validate_timer_keystroke(self, proposed_value):
         return proposed_value == "" or (proposed_value.isdigit() and len(proposed_value) <= 2)
 
-    def _set_timer_seconds(self, seconds: int):
-        clamped = max(2, min(10, int(seconds)))
-        self.timer_var.set(str(clamped))
-        self._sync_timer_pills()
-
-    def _step_timer(self, delta: int):
-        current = self._normalize_timer_input()
-        self._set_timer_seconds(current + delta)
-
-    def _sync_timer_pills(self):
-        try:
-            cur = int(self.timer_var.get().strip())
-        except (TypeError, ValueError):
-            cur = -1
-        for sec, btn in getattr(self, "_timer_preset_buttons", {}).items():
-            active = sec == cur
-            try:
-                if btn.winfo_exists():
-                    if active:
-                        btn.configure(
-                            fg_color=ROYAL_BLUE_BRIGHT,
-                            hover_color=BLUE_HOVER,
-                            border_color=CYAN,
-                            text_color=FG_TEXT,
-                        )
-                    else:
-                        btn.configure(
-                            fg_color=BG_INPUT,
-                            hover_color=BG_SURFACE,
-                            border_color=BORDER,
-                            text_color=FG_SOFT,
-                        )
-            except tk.TclError:
-                pass
-
     def _normalize_timer_input(self, event=None):
         try:
             seconds = int(self.timer_var.get().strip())
@@ -2124,7 +2084,6 @@ class App(ctk.CTk):
             seconds = 6
         seconds = max(2, min(10, seconds))
         self.timer_var.set(str(seconds))
-        self._sync_timer_pills()
         if event is not None and getattr(event, "keysym", "") == "Return":
             self.focus_set()
         return seconds
@@ -2791,9 +2750,7 @@ class App(ctk.CTk):
         for attr, target_state in (
             ("camera_combo", "readonly" if enabled else "disabled"),
             ("timer_entry", state),
-            ("timer_minus_btn", state),
-            ("timer_plus_btn", state),
-            ("owner_name_entry", state),
+            ("owner_name_entry", state),  
             ("start_session_button", "normal" if enabled else "disabled"),
             ("cancel_session_button", "disabled" if enabled else "normal"),
             ("back_button", "normal" if enabled else "disabled"),
@@ -2805,23 +2762,6 @@ class App(ctk.CTk):
                         widget.configure(state=target_state)
                 except tk.TclError:
                     pass
-        # Visual hierarchy: Batalkan Sesi hanya menyala coral-pink ketika sesi aktif
-        cancel_btn = getattr(self, "cancel_session_button", None)
-        if cancel_btn is not None:
-            try:
-                if cancel_btn.winfo_exists():
-                    if enabled:
-                        cancel_btn.configure(fg_color=PINK_DISABLED_BG, text_color=PINK_DISABLED_TEXT)
-                    else:
-                        cancel_btn.configure(fg_color=ACCENT, text_color=FG_TEXT)
-            except tk.TclError:
-                pass
-        for btn in getattr(self, "_timer_preset_buttons", {}).values():
-            try:
-                if btn.winfo_exists():
-                    btn.configure(state=state)
-            except tk.TclError:
-                pass
         if hasattr(self, "scroll_frame"):
             try:
                 if self.scroll_frame.winfo_exists():
@@ -2888,7 +2828,6 @@ if __name__ == "__main__":
             logging.StreamHandler(),
         ],
     )
-
     together_tpl_id = None
     owner_name_arg = ""
     if "--together-template" in sys.argv:

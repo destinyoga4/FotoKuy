@@ -1,10 +1,9 @@
-import math
 import os
 import queue
 import threading
 import tkinter as tk
 import customtkinter as ctk
-from PIL import Image, ImageTk
+from PIL import Image, ImageDraw, ImageTk
 
 from ui.theme import (
     BG_CARD,
@@ -37,62 +36,9 @@ from ui.theme import (
 _GLOBAL_THUMB_CACHE: dict[tuple[str, float, int, int], Image.Image] = {}
 _GLOBAL_THUMB_LOCK = threading.Lock()
 
-TEMPLATE_CATEGORIES = ("Semua", "Y2K", "Aesthetic", "Minimalis", "Frame Strip")
-
-_Y2K_KEYWORDS = ("about", "candy", "comic", "robot", "petir", "halloween", "laper", "sarmintong", "game", "virtual")
-_AESTHETIC_KEYWORDS = ("air", "angin", "api", "daun", "es", "shadow", "tanah", "healink", "sakura", "sunset")
-_MINIMALIS_KEYWORDS = ("classic", "modern", "netral", "wide", "baru", "about", "minimal")
-
-
-def _extract_slot_count(template_data: dict) -> int:
-    for key in ("layout", "slots", "photo_slots", "positions", "frames"):
-        val = template_data.get(key)
-        if isinstance(val, list) and val:
-            return len(val)
-        if isinstance(val, int) and val > 0:
-            return val
-    try:
-        return max(1, int(template_data.get("photo_count", 1)))
-    except (TypeError, ValueError):
-        return 1
-
-
-def _classify_template_categories(template_data: dict) -> set[str]:
-    cats: set[str] = {"Semua"}
-    explicit = template_data.get("category") or template_data.get("categories")
-    if isinstance(explicit, str) and explicit.strip():
-        cats.add(explicit.strip())
-    elif isinstance(explicit, (list, tuple)):
-        for c in explicit:
-            if str(c).strip():
-                cats.add(str(c).strip())
-
-    name_lower = str(template_data.get("name", "")).lower()
-    folder_lower = os.path.basename(str(template_data.get("folder_path", ""))).lower()
-    hay = f"{name_lower} {folder_lower}"
-
-    if any(k in hay for k in _Y2K_KEYWORDS):
-        cats.add("Y2K")
-    if any(k in hay for k in _AESTHETIC_KEYWORDS):
-        cats.add("Aesthetic")
-    if any(k in hay for k in _MINIMALIS_KEYWORDS):
-        cats.add("Minimalis")
-
-    try:
-        w = float(template_data.get("width", 0) or 0)
-        h = float(template_data.get("height", 0) or 0)
-        if w > 0 and (h / w) >= 1.95:
-            cats.add("Frame Strip")
-    except (TypeError, ValueError):
-        pass
-    if "strip" in hay:
-        cats.add("Frame Strip")
-
-    return cats
-
 
 class TemplatePage(ctk.CTkFrame):
-    """Halaman Pilih Template pada satu Canvas mulus dengan filter kategori, badge slot, & hover zoom."""
+    """Halaman Pilih Template tema laut pada satu Canvas mulus tanpa lag & tanpa ghosting."""
 
     CARD_HEIGHT = 272
     CARD_GAP_X = 20
@@ -117,7 +63,6 @@ class TemplatePage(ctk.CTkFrame):
 
         self.templates = list(templates or [])
         self._filtered_templates = list(self.templates)
-        self.active_category = "Semua"
         self.on_back = on_back
         self.on_select = on_select
         self.mode = mode
@@ -146,8 +91,6 @@ class TemplatePage(ctk.CTkFrame):
         self._card_hover_tk = None
         self._slot_badge_tk = None
         self._thumb_tk_refs: dict[str, ImageTk.PhotoImage] = {}
-        self._thumb_zoom_tk_refs: dict[str, ImageTk.PhotoImage] = {}
-        self._thumb_pil_refs: dict[str, Image.Image] = {}
 
         # Filter chip jumlah foto ("all" | "3" | "4" | "other")
         self._slot_filter = "all"
@@ -231,14 +174,11 @@ class TemplatePage(ctk.CTkFrame):
 
         w = max(self.header_canvas.winfo_width(), 1)
         if w < 120:
-            w = 1280
+            w = 1200
         if abs(w - self._last_header_w) < 8 and self._header_bg_tk is not None:
             return
         self._last_header_w = w
         h = self._header_h
-
-        heading_font = get_heading_font()
-        ui_font = get_ui_font()
 
         bg_pil = render_wave_strip(w, h, style="header_template")
         self._header_bg_tk = ImageTk.PhotoImage(bg_pil, master=self)
@@ -261,7 +201,7 @@ class TemplatePage(ctk.CTkFrame):
             bx0 + bw // 2,
             by0 + bh // 2,
             text="←  Kembali",
-            font=(ui_font, 11, "bold"),
+            font=("Segoe UI", 11, "bold"),
             fill=FG_TEXT,
         )
 
@@ -328,10 +268,9 @@ class TemplatePage(ctk.CTkFrame):
         if self._point_in_back(event.x, event.y):
             self.go_back()
 
-    # ── Search Bar + Filter Kategori Pill + Single-Canvas Grid ────
+    # ── Search Bar + Single-Canvas Grid Mulus ─────────────────────
 
     def build_content(self):
-        ui_font = get_ui_font()
         content = ctk.CTkFrame(self, fg_color=BG_DARK, corner_radius=0)
         content.pack(fill="both", expand=True, padx=24, pady=(14, 6))
 
@@ -426,6 +365,7 @@ class TemplatePage(ctk.CTkFrame):
         self.scrollbar.grid(row=0, column=1, sticky="ns", padx=(6, 0), pady=4)
         self.grid_canvas.configure(yscrollcommand=self.scrollbar.set)
 
+        # Kompatibilitas referensi bagi script/test yang mengecek template_grid
         self.template_grid = self.grid_canvas
 
         self.grid_canvas.bind("<Configure>", self._on_grid_resize)
@@ -441,34 +381,6 @@ class TemplatePage(ctk.CTkFrame):
         )
 
         self.after(20, lambda: self.render_templates(self._filtered_templates))
-
-    def _sync_category_pills(self):
-        for cat, btn in self._category_buttons.items():
-            active = cat == self.active_category
-            try:
-                if active:
-                    btn.configure(
-                        fg_color=ROYAL_BLUE_BRIGHT,
-                        hover_color=BLUE_HOVER,
-                        border_color=CYAN,
-                        text_color=FG_TEXT,
-                    )
-                else:
-                    btn.configure(
-                        fg_color=BG_CARD,
-                        hover_color=BG_SURFACE,
-                        border_color=BORDER,
-                        text_color=FG_SOFT,
-                    )
-            except tk.TclError:
-                pass
-
-    def set_category(self, category: str):
-        if category not in TEMPLATE_CATEGORIES:
-            category = "Semua"
-        self.active_category = category
-        self._sync_category_pills()
-        self.filter_templates()
 
     def build_bottom_wave(self):
         self.footer_canvas = tk.Canvas(
@@ -501,7 +413,7 @@ class TemplatePage(ctk.CTkFrame):
             return
         w = max(self.footer_canvas.winfo_width(), 1)
         if w < 120:
-            w = 1280
+            w = 1200
         if abs(w - self._last_footer_w) < 12 and self._footer_bg_tk is not None:
             return
         self._last_footer_w = w
@@ -586,25 +498,6 @@ class TemplatePage(ctk.CTkFrame):
             return text
         return text[: max_chars - 1].rstrip() + "…"
 
-    def _get_zoomed_thumb_tk(self, tk_key: str) -> ImageTk.PhotoImage | None:
-        """Buat versi zoom halus 1.06x secara lazy saat kartu di-hover (terklip rapi di area preview)."""
-        cached = self._thumb_zoom_tk_refs.get(tk_key)
-        if cached is not None:
-            return cached
-        pil_base = self._thumb_pil_refs.get(tk_key)
-        if pil_base is None:
-            return None
-        bw, bh = pil_base.size
-        zw, zh = max(1, int(round(bw * 1.06))), max(1, int(round(bh * 1.06)))
-        zoomed = pil_base.resize((zw, zh), Image.BILINEAR)
-        # Crop balik ke ukuran stage agar efek zoom halus tetap rapi di dalam kotak preview
-        left = max(0, (zw - bw) // 2)
-        top = max(0, (zh - bh) // 2)
-        cropped = zoomed.crop((left, top, left + bw, top + bh))
-        tk_zoom = ImageTk.PhotoImage(cropped, master=self)
-        self._thumb_zoom_tk_refs[tk_key] = tk_zoom
-        return tk_zoom
-
     def render_templates(self, templates, keep_scroll: bool = False):
         if self._destroyed:
             return
@@ -618,41 +511,29 @@ class TemplatePage(ctk.CTkFrame):
         self._load_generation += 1
         gen = self._load_generation
 
-        if self._result_count_lbl is not None:
-            try:
-                if len(self._filtered_templates) == len(self.templates):
-                    self._result_count_lbl.configure(text=f"{len(self.templates)} template")
-                else:
-                    self._result_count_lbl.configure(
-                        text=f"Menampilkan {len(self._filtered_templates)} dari {len(self.templates)}"
-                    )
-            except tk.TclError:
-                pass
-
         prev_y = self.grid_canvas.yview()[0] if keep_scroll else 0.0
 
         w = max(self.grid_canvas.winfo_width(), 1)
         if w < 200:
-            w = 1180
+            w = 1120
         self._last_grid_w = w
 
         cols = 3 if w >= 720 else (2 if w >= 460 else 1)
         avail_w = w - 2 * self.GRID_PAD_X - (cols - 1) * self.CARD_GAP_X
         card_w = max(210, int(avail_w // cols))
-        card_h = max(246, min(290, int(card_w * 0.76)))
+        card_h = max(246, min(286, int(card_w * 0.78)))
         self._ensure_card_skins(card_w, card_h)
 
+        # Ukuran maksimum thumbnail di dalam kotak preview atas kartu
         thumb_max_w = max(120, card_w - 48)
-        thumb_max_h = max(110, int(card_h * 0.63))
-
-        heading_font = get_heading_font()
-        ui_font = get_ui_font()
+        thumb_max_h = max(110, int(card_h * 0.64))
 
         c = self.grid_canvas
         c.delete("all")
         self._card_items.clear()
         self._hovered_card_idx = None
 
+        # Pusatkan grid secara horizontal di dalam canvas
         total_grid_w = cols * card_w + (cols - 1) * self.CARD_GAP_X
         origin_x = max(self.GRID_PAD_X, (w - total_grid_w) // 2)
 
@@ -705,7 +586,7 @@ class TemplatePage(ctk.CTkFrame):
             c.yview_moveto(0.0)
             return
 
-        # ── Kartu 1..N: Template Photobooth + Badge Jumlah Slot ──
+        # ── Kartu 1..N: Template Photobooth ──
         for idx, tmpl in enumerate(self._filtered_templates, start=1):
             row = idx // cols
             col = idx % cols
@@ -719,7 +600,7 @@ class TemplatePage(ctk.CTkFrame):
 
             thumb_path = self._resolve_thumb_path(tmpl)
             thumb_tk = None
-            tk_key = ""
+            cache_key = None
             if thumb_path:
                 try:
                     mtime = os.path.getmtime(thumb_path)
@@ -730,7 +611,6 @@ class TemplatePage(ctk.CTkFrame):
                     cached_pil = _GLOBAL_THUMB_CACHE.get(cache_key)
                 if cached_pil is not None:
                     tk_key = f"{thumb_path}|{thumb_max_w}x{thumb_max_h}"
-                    self._thumb_pil_refs[tk_key] = cached_pil
                     thumb_tk = self._thumb_tk_refs.get(tk_key)
                     if thumb_tk is None:
                         thumb_tk = ImageTk.PhotoImage(cached_pil, master=self)
@@ -749,7 +629,6 @@ class TemplatePage(ctk.CTkFrame):
                     fill=FG_MUTED,
                 )
                 if thumb_path:
-                    tk_key = f"{thumb_path}|{thumb_max_w}x{thumb_max_h}"
                     pending_loads.append((len(self._card_items), thumb_path, thumb_max_w, thumb_max_h))
 
             # Lencana kecil jumlah slot foto (terpisah rapi dari siku viewfinder kanan-atas)
@@ -774,7 +653,7 @@ class TemplatePage(ctk.CTkFrame):
                 title_x,
                 title_y,
                 text=self._truncate_title(tmpl.get("name", "Template"), max_chars=max_chars),
-                font=(heading_font, 13, "bold"),
+                font=("Segoe UI", 13, "bold"),
                 fill=FG_TEXT,
             )
 
@@ -784,7 +663,6 @@ class TemplatePage(ctk.CTkFrame):
                     "rect": (cx0, cy0, cx0 + card_w, cy0 + card_h),
                     "bg_id": bg_id,
                     "thumb_id": thumb_id,
-                    "tk_key": tk_key,
                     "placeholder_id": placeholder_id,
                     "data": tmpl,
                 }
@@ -795,6 +673,7 @@ class TemplatePage(ctk.CTkFrame):
         c.configure(scrollregion=(0, 0, w, total_h))
         c.yview_moveto(prev_y if keep_scroll else 0.0)
 
+        # Decode thumbnail yang belum ada di cache di background thread -> 0 freeze!
         self._pending_thumb_count = len(pending_loads)
         if pending_loads:
             threading.Thread(
@@ -861,8 +740,6 @@ class TemplatePage(ctk.CTkFrame):
                 return
             item = self._card_items[card_idx]
             tk_key = f"{path}|{max_w}x{max_h}"
-            item["tk_key"] = tk_key
-            self._thumb_pil_refs[tk_key] = pil_thumb
             tk_img = self._thumb_tk_refs.get(tk_key)
             if tk_img is None:
                 tk_img = ImageTk.PhotoImage(pil_thumb, master=self)
@@ -874,7 +751,7 @@ class TemplatePage(ctk.CTkFrame):
         except tk.TclError:
             pass
 
-    # ── Interaksi Hover (Border Glow + Zoom Halus) & Klik ─────────
+    # ── Interaksi Hover & Klik di Canvas Grid ─────────────────────
 
     def _find_card_at(self, canvas_x: float, canvas_y: float) -> int | None:
         for idx, item in enumerate(self._card_items):
@@ -893,22 +770,10 @@ class TemplatePage(ctk.CTkFrame):
                 p_item = self._card_items[prev]
                 normal_img = self._create_normal_tk if p_item["kind"] == "create" else self._card_normal_tk
                 self.grid_canvas.itemconfigure(p_item["bg_id"], image=normal_img)
-                if p_item["kind"] == "template":
-                    tk_key = p_item.get("tk_key", "")
-                    normal_thumb = self._thumb_tk_refs.get(tk_key)
-                    if normal_thumb is not None:
-                        self.grid_canvas.itemconfigure(p_item["thumb_id"], image=normal_thumb)
-
             if new_idx is not None and 0 <= new_idx < len(self._card_items):
                 n_item = self._card_items[new_idx]
                 hover_img = self._create_hover_tk if n_item["kind"] == "create" else self._card_hover_tk
                 self.grid_canvas.itemconfigure(n_item["bg_id"], image=hover_img)
-                if n_item["kind"] == "template":
-                    tk_key = n_item.get("tk_key", "")
-                    zoom_thumb = self._get_zoomed_thumb_tk(tk_key)
-                    if zoom_thumb is not None:
-                        self.grid_canvas.itemconfigure(n_item["thumb_id"], image=zoom_thumb)
-
             self.grid_canvas.configure(cursor="hand2" if new_idx is not None else "")
         except tk.TclError:
             pass
@@ -933,7 +798,7 @@ class TemplatePage(ctk.CTkFrame):
         elif item["data"] is not None:
             self.select_template(item["data"])
 
-    # ── Pencarian, Filter Kategori, & Navigasi ────────────────────
+    # ── Pencarian & Navigasi ──────────────────────────────────────
 
     def _refresh_filter_chips(self):
         for key, btn in self._slot_filter_buttons.items():
