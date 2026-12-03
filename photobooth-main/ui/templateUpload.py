@@ -18,7 +18,7 @@ class TemplateUploadPage(ctk.CTkFrame):
     ):
         super().__init__(
             parent,
-            fg_color="#05143c"
+            fg_color="#070e1c"
         )
 
         self.setup_data = setup_data
@@ -69,7 +69,7 @@ class TemplateUploadPage(ctk.CTkFrame):
             self,
             height=82,
             corner_radius=0,
-            fg_color="#091d54"
+            fg_color="#0c172b"
         )
         header.pack(fill="x")
         header.pack_propagate(False)
@@ -80,8 +80,8 @@ class TemplateUploadPage(ctk.CTkFrame):
             width=120,
             height=40,
             corner_radius=10,
-            fg_color="#133180",
-            hover_color="#2958bd",
+            fg_color="#182b4d",
+            hover_color="#1e3356",
             command=self.go_back
         )
         back_button.pack(
@@ -147,11 +147,11 @@ class TemplateUploadPage(ctk.CTkFrame):
         self.control_panel = ctk.CTkScrollableFrame(
             parent,
             width=330,
-            fg_color="#091d54",
+            fg_color="#0c172b",
             corner_radius=18,
             border_width=1,
-            border_color="#2958bd",
-            scrollbar_button_color="#2958bd",
+            border_color="#1e3356",
+            scrollbar_button_color="#1e3356",
             scrollbar_button_hover_color="#29d9a4"
         )
 
@@ -180,10 +180,10 @@ class TemplateUploadPage(ctk.CTkFrame):
 
         information_card = ctk.CTkFrame(
             control_panel,
-            fg_color="#0d2566",
+            fg_color="#111f38",
             corner_radius=14,
             border_width=1,
-            border_color="#2958bd"
+            border_color="#1e3356"
         )
         information_card.pack(
             fill="x",
@@ -237,8 +237,8 @@ class TemplateUploadPage(ctk.CTkFrame):
             text="✕  Hapus Gambar",
             height=42,
             corner_radius=12,
-            fg_color="#133180",
-            hover_color="#2958bd",
+            fg_color="#182b4d",
+            hover_color="#1e3356",
             text_color="#f4f7fb",
             font=("Segoe UI", 12, "bold"),
             command=self.remove_image
@@ -251,10 +251,10 @@ class TemplateUploadPage(ctk.CTkFrame):
 
         crop_control = ctk.CTkFrame(
             control_panel,
-            fg_color="#0d2566",
+            fg_color="#111f38",
             corner_radius=14,
             border_width=1,
-            border_color="#2958bd"
+            border_color="#1e3356"
         )
         crop_control.pack(
             fill="x",
@@ -322,8 +322,8 @@ class TemplateUploadPage(ctk.CTkFrame):
             crop_control,
             text="Reset Posisi",
             height=34,
-            fg_color="#133180",
-            hover_color="#2958bd",
+            fg_color="#182b4d",
+            hover_color="#1e3356",
             command=self.reset_crop
         )
         reset_crop_button.pack(
@@ -415,10 +415,10 @@ class TemplateUploadPage(ctk.CTkFrame):
     def build_preview_panel(self, parent):
         preview_panel = ctk.CTkFrame(
             parent,
-            fg_color="#091d54",
+            fg_color="#0c172b",
             corner_radius=18,
             border_width=1,
-            border_color="#2958bd"
+            border_color="#1e3356"
         )
         preview_panel.grid(
             row=0,
@@ -458,7 +458,7 @@ class TemplateUploadPage(ctk.CTkFrame):
 
         self.preview_area = ctk.CTkFrame(
             preview_panel,
-            fg_color="#05143c",
+            fg_color="#070e1c",
             corner_radius=14
         )
         self.preview_area.pack(
@@ -470,7 +470,7 @@ class TemplateUploadPage(ctk.CTkFrame):
 
         self.preview_canvas = tk.Canvas(
             self.preview_area,
-            bg="#05143c",
+            bg="#070e1c",
             highlightthickness=0,
             bd=0
         )

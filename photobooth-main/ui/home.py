@@ -1,4 +1,7 @@
+<<<<<<< HEAD
 import time
+=======
+>>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
 import tkinter as tk
 
 import customtkinter as ctk
@@ -6,17 +9,32 @@ from PIL import ImageTk
 
 from ui.theme import (
     BG_DARK,
+<<<<<<< HEAD
     WELCOME_THEME,
     render_welcome_cta_card,
     render_welcome_hero_scene,
+=======
+    BLUE_LIGHT,
+    CYAN,
+    FG_MUTED,
+    FG_SOFT,
+    FG_TEXT,
+    render_brand_camera_icon,
+    render_home_background,
+    render_mode_card_image,
+>>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
 )
 
 
 class HomePage(ctk.CTkFrame):
+<<<<<<< HEAD
     """Welcome screen FotoSkuy sesuai spesifikasi referensi (Baloo 2, ombak organik, kartu glossy + hover 150ms ease-out)."""
 
     HOVER_LIFT_PX = WELCOME_THEME["card_hover_lift_px"]
     HOVER_DURATION_MS = WELCOME_THEME["card_hover_duration_ms"]
+=======
+    """Halaman utama FotoSkuy bergaya Studio Photobooth biru yang simpel, elegan, dan nyaman."""
+>>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
 
     def __init__(self, parent, on_solo=None, on_together=None):
         super().__init__(parent, fg_color=BG_DARK, corner_radius=0)
@@ -31,6 +49,11 @@ class HomePage(ctk.CTkFrame):
         self._scale = 1.0
 
         self._bg_tk = None
+<<<<<<< HEAD
+=======
+        self._logo_tk = None
+        self._eyebrow_pill_tk = None
+>>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
         self._solo_normal_tk = None
         self._solo_hover_tk = None
         self._together_normal_tk = None
@@ -81,6 +104,7 @@ class HomePage(ctk.CTkFrame):
     def _on_destroy(self, event=None):
         if event is not None and event.widget is not self:
             return
+<<<<<<< HEAD
         self._destroyed = True
         for attr in ("_resize_after", "_anim_after"):
             after_id = getattr(self, attr, None)
@@ -90,6 +114,29 @@ class HomePage(ctk.CTkFrame):
                 except tk.TclError:
                     pass
                 setattr(self, attr, None)
+=======
+        if self._resize_after is not None:
+            try:
+                self.after_cancel(self._resize_after)
+            except tk.TclError:
+                pass
+            self._resize_after = None
+
+    @staticmethod
+    def _render_eyebrow_pill(width: int, height: int) -> Image.Image:
+        s = 2
+        W, H = width * s, height * s
+        img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        d = ImageDraw.Draw(img)
+        d.rounded_rectangle(
+            (2, 2, W - 3, H - 3),
+            radius=H // 2 - 2,
+            fill=(16, 33, 62, 225),
+            outline=(37, 99, 235, 165),
+            width=2,
+        )
+        return img.resize((width, height), Image.LANCZOS)
+>>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
 
     def _render_scene(self):
         self._resize_after = None
@@ -111,6 +158,7 @@ class HomePage(ctk.CTkFrame):
             return
         self._last_size = size_key
 
+<<<<<<< HEAD
         # 1. Render latar gelombang organik + hero Baloo 2 + dekorasi + pil pertanyaan
         bg_pil, metrics = render_welcome_hero_scene(w, h)
         self._bg_tk = ImageTk.PhotoImage(bg_pil, master=self)
@@ -133,6 +181,96 @@ class HomePage(ctk.CTkFrame):
         self._solo_hover_tk = ImageTk.PhotoImage(solo_h_img, master=self)
         self._together_normal_tk = ImageTk.PhotoImage(grp_n_img, master=self)
         self._together_hover_tk = ImageTk.PhotoImage(grp_h_img, master=self)
+=======
+        scale = max(0.72, min(1.16, min(w / 1200.0, h / 720.0)))
+
+        # 1. Latar Studio Biru Elegan
+        self._bg_tk = ImageTk.PhotoImage(render_home_background(w, h), master=self)
+
+        # 2. Emblem lensa geometris minimalis
+        logo_size = max(40, int(52 * scale))
+        self._logo_tk = ImageTk.PhotoImage(render_brand_camera_icon(logo_size), master=self)
+
+        # 3. Dua kartu mode biru studio yang proporsional dan lapang
+        card_w = max(270, min(392, int(358 * scale)))
+        card_h = max(198, min(262, int(236 * scale)))
+        card_gap = max(22, int(32 * scale))
+
+        self._solo_normal_tk = ImageTk.PhotoImage(
+            render_mode_card_image(card_w, card_h, variant="solo", hovered=False),
+            master=self,
+        )
+        self._solo_hover_tk = ImageTk.PhotoImage(
+            render_mode_card_image(card_w, card_h, variant="solo", hovered=True),
+            master=self,
+        )
+        self._together_normal_tk = ImageTk.PhotoImage(
+            render_mode_card_image(card_w, card_h, variant="together", hovered=False),
+            master=self,
+        )
+        self._together_hover_tk = ImageTk.PhotoImage(
+            render_mode_card_image(card_w, card_h, variant="together", hovered=True),
+            master=self,
+        )
+
+        c = self.canvas
+        c.delete("all")
+        c.create_image(0, 0, anchor="nw", image=self._bg_tk)
+
+        cx = w // 2
+
+        # Pill kategori kecil elegan di atas judul
+        eyebrow_y = int(h * 0.145)
+        eye_id = c.create_text(
+            cx,
+            eyebrow_y,
+            text="STUDIO PHOTOBOOTH",
+            font=("Segoe UI", max(9, int(10 * scale)), "bold"),
+            fill=CYAN,
+        )
+        eb = c.bbox(eye_id)
+        if eb:
+            pw = (eb[2] - eb[0]) + int(34 * scale)
+            ph = max(28, (eb[3] - eb[1]) + int(12 * scale))
+            self._eyebrow_pill_tk = ImageTk.PhotoImage(self._render_eyebrow_pill(pw, ph), master=self)
+            pill_id = c.create_image(cx, eyebrow_y, image=self._eyebrow_pill_tk)
+            c.tag_lower(pill_id, eye_id)
+
+        # Baris Hero Brand: [Emblem Kamera] FotoSkuy (diukur bbox agar selalu presisi di segala DPI)
+        brand_y = int(h * 0.255)
+        brand_font = ("Segoe UI", max(28, int(42 * scale)), "bold")
+        foto_tmp = c.create_text(0, -200, text="Foto", font=brand_font, anchor="w")
+        skuy_tmp = c.create_text(0, -200, text="Skuy", font=brand_font, anchor="w")
+        fb = c.bbox(foto_tmp)
+        sb = c.bbox(skuy_tmp)
+        c.delete(foto_tmp)
+        c.delete(skuy_tmp)
+
+        foto_w = (fb[2] - fb[0]) if fb else int(92 * scale)
+        skuy_w = (sb[2] - sb[0]) if sb else int(96 * scale)
+        logo_gap = int(16 * scale)
+        total_brand_w = logo_size + logo_gap + foto_w + skuy_w
+        start_x = cx - total_brand_w // 2
+
+        c.create_image(start_x + logo_size // 2, brand_y, image=self._logo_tk)
+        text_x = start_x + logo_size + logo_gap
+        c.create_text(text_x, brand_y, text="Foto", font=brand_font, fill=FG_TEXT, anchor="w")
+        c.create_text(text_x + foto_w, brand_y, text="Skuy", font=brand_font, fill=CYAN, anchor="w")
+
+        # Subtitle bersih 1 baris
+        c.create_text(
+            cx,
+            int(h * 0.345),
+            text="Abadikan momen terbaikmu — foto sendiri atau bareng teman secara online.",
+            font=("Segoe UI", max(11, int(13 * scale))),
+            fill=FG_SOFT,
+        )
+
+        # Dua kartu mode besar (Solo Studio & Play Together)
+        cards_cy = int(h * 0.625)
+        solo_cx = cx - (card_w // 2 + card_gap // 2)
+        together_cx = cx + (card_w // 2 + card_gap // 2)
+>>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
 
         self._solo_rect = (
             solo_cx - card_w // 2,
@@ -147,6 +285,7 @@ class HomePage(ctk.CTkFrame):
             cards_cy + card_h // 2,
         )
 
+<<<<<<< HEAD
         # Anchor nw dikompensasi pad_x & pad_top bayangan agar tepi kartu tepat di rect
         self._solo_base_pos = (self._solo_rect[0] - pad_x, self._solo_rect[1] - pad_top)
         self._together_base_pos = (self._together_rect[0] - pad_x, self._together_rect[1] - pad_top)
@@ -170,6 +309,104 @@ class HomePage(ctk.CTkFrame):
             self._together_base_pos[1],
             anchor="nw",
             image=self._together_normal_tk,
+=======
+        pad_x = max(22, int(card_w * 0.09))
+        title_y = cards_cy - card_h // 2 + int(card_h * 0.48)
+        desc_y = cards_cy - card_h // 2 + int(card_h * 0.61)
+        foot_y = cards_cy - card_h // 2 + int(card_h * 0.87)
+
+        # ── Kartu 1: Solo Studio ──
+        self._solo_img_id = c.create_image(
+            solo_cx,
+            cards_cy,
+            image=self._solo_hover_tk if self._solo_hovered else self._solo_normal_tk,
+        )
+        solo_left = self._solo_rect[0] + pad_x
+        solo_right = self._solo_rect[2] - pad_x
+        c.create_text(
+            solo_left,
+            title_y,
+            text="Solo Studio",
+            font=("Segoe UI", max(16, int(20 * scale)), "bold"),
+            fill=FG_TEXT,
+            anchor="w",
+        )
+        c.create_text(
+            solo_left,
+            desc_y,
+            text="Foto sendiri dengan pilihan template,\nfilter kamera, dan editor stiker.",
+            font=("Segoe UI", max(9, int(11 * scale))),
+            fill=FG_SOFT,
+            anchor="w",
+            justify="left",
+        )
+        c.create_text(
+            solo_left,
+            foot_y,
+            text="Mulai sesi solo",
+            font=("Segoe UI", max(10, int(11 * scale)), "bold"),
+            fill=BLUE_LIGHT,
+            anchor="w",
+        )
+        c.create_text(
+            solo_right,
+            foot_y,
+            text="→",
+            font=("Segoe UI", max(12, int(14 * scale)), "bold"),
+            fill=BLUE_LIGHT,
+            anchor="e",
+        )
+
+        # ── Kartu 2: Play Together ──
+        self._together_img_id = c.create_image(
+            together_cx,
+            cards_cy,
+            image=self._together_hover_tk if self._together_hovered else self._together_normal_tk,
+        )
+        tog_left = self._together_rect[0] + pad_x
+        tog_right = self._together_rect[2] - pad_x
+        c.create_text(
+            tog_left,
+            title_y,
+            text="Play Together",
+            font=("Segoe UI", max(16, int(20 * scale)), "bold"),
+            fill=FG_TEXT,
+            anchor="w",
+        )
+        c.create_text(
+            tog_left,
+            desc_y,
+            text="Foto bareng teman secara online.\nDukung mode Split-2 & 1 Tempat.",
+            font=("Segoe UI", max(9, int(11 * scale))),
+            fill=FG_SOFT,
+            anchor="w",
+            justify="left",
+        )
+        c.create_text(
+            tog_left,
+            foot_y,
+            text="Buat room online",
+            font=("Segoe UI", max(10, int(11 * scale)), "bold"),
+            fill=CYAN,
+            anchor="w",
+        )
+        c.create_text(
+            tog_right,
+            foot_y,
+            text="→",
+            font=("Segoe UI", max(12, int(14 * scale)), "bold"),
+            fill=CYAN,
+            anchor="e",
+        )
+
+        # Keterangan bawah tenang & minimalis
+        c.create_text(
+            cx,
+            int(h * 0.895),
+            text="Pilih mode di atas untuk mulai memilih template photobooth",
+            font=("Segoe UI", max(9, int(10 * scale))),
+            fill=FG_MUTED,
+>>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
         )
 
     @staticmethod

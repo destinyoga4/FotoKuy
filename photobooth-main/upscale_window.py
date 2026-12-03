@@ -7,7 +7,6 @@ from PIL import Image
 from upscale_engine import AIUpscaler
 from ui.theme import (
     ACCENT,
-    ACCENT_HOVER,
     BG_CARD,
     BG_DARK,
     BG_MID,
@@ -15,6 +14,7 @@ from ui.theme import (
     BLUE,
     BLUE_HOVER,
     BORDER,
+    CYAN,
     FG_MUTED,
     FG_TEXT,
     GREEN,
@@ -58,12 +58,12 @@ class UpscaleWindow(ctk.CTkFrame):
             title_box,
             text="TAHAP 2  •  PENINGKATAN KUALITAS FOTO",
             font=("Segoe UI", 10, "bold"),
-            text_color=GREEN,
+            text_color=CYAN,
         ).pack(anchor="w")
         ctk.CTkLabel(
             title_box,
-            text="✨  Preview Jepretan Mentah & AI Upscale",
-            font=("Segoe UI", 19, "bold"),
+            text="Preview Jepretan & AI Upscale",
+            font=("Segoe UI", 18, "bold"),
             text_color=FG_TEXT,
         ).pack(anchor="w")
 
@@ -133,8 +133,8 @@ class UpscaleWindow(ctk.CTkFrame):
                 command=self._update_resolution_info,
                 font=("Segoe UI", 12, "bold"),
                 text_color=FG_TEXT,
-                fg_color=ACCENT,
-                hover_color=ACCENT_HOVER,
+                fg_color=BLUE,
+                hover_color=BLUE_HOVER,
                 border_color=BORDER,
             )
             rb.pack(side="left", padx=(0, 22))
@@ -161,14 +161,15 @@ class UpscaleWindow(ctk.CTkFrame):
 
         self.proceed_btn = ctk.CTkButton(
             right_ctrl,
-            text="🚀  Proses & Masuk ke Template",
+            text="Proses & Masuk ke Template  →",
             command=self._start_upscale,
-            fg_color=ACCENT,
-            hover_color=ACCENT_HOVER,
+            fg_color=BLUE,
+            hover_color=BLUE_HOVER,
+            text_color=FG_TEXT,
             font=("Segoe UI", 13, "bold"),
-            height=42,
-            width=240,
-            corner_radius=10,
+            height=44,
+            width=244,
+            corner_radius=12,
         )
         self.proceed_btn.pack(anchor="e")
 
@@ -256,7 +257,7 @@ class UpscaleWindow(ctk.CTkFrame):
 
     def _finish_error(self, error):
         self._processing = False
-        self.proceed_btn.configure(state="normal", text="🚀  Proses & Masuk ke Template")
+        self.proceed_btn.configure(state="normal", text="Proses & Masuk ke Template  →")
         self.status_label.configure(text="❌ Gagal melakukan upscale", text_color=ACCENT)
         messagebox.showerror("AI Upscale Gagal", f"Terjadi kesalahan saat upscale:\n{error}")
 

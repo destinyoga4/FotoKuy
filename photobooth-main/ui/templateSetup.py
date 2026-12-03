@@ -12,7 +12,7 @@ class TemplateSetupPage(ctk.CTkFrame):
     ):
         super().__init__(
             parent,
-            fg_color="#05143c"
+            fg_color="#070e1c"
         )
 
         self.on_back = on_back
@@ -48,7 +48,7 @@ class TemplateSetupPage(ctk.CTkFrame):
             self,
             height=82,
             corner_radius=0,
-            fg_color="#091d54"
+            fg_color="#0c172b"
         )
         header.pack(fill="x")
         header.pack_propagate(False)
@@ -59,8 +59,8 @@ class TemplateSetupPage(ctk.CTkFrame):
             width=120,
             height=40,
             corner_radius=10,
-            fg_color="#133180",
-            hover_color="#2958bd",
+            fg_color="#182b4d",
+            hover_color="#1e3356",
             command=self.go_back
         )
         back_button.pack(
@@ -121,10 +121,10 @@ class TemplateSetupPage(ctk.CTkFrame):
     def build_setup_panel(self, parent):
         setup_panel = ctk.CTkFrame(
             parent,
-            fg_color="#091d54",
+            fg_color="#0c172b",
             corner_radius=18,
             border_width=1,
-            border_color="#2958bd"
+            border_color="#1e3356"
         )
         setup_panel.grid(
             row=0,
@@ -171,8 +171,8 @@ class TemplateSetupPage(ctk.CTkFrame):
             textvariable=self.template_name_var,
             height=44,
             corner_radius=10,
-            fg_color="#0d2566",
-            border_color="#2958bd",
+            fg_color="#111f38",
+            border_color="#1e3356",
             text_color="#f4f7fb",
             placeholder_text="Contoh: My Pink Strip"
         )
@@ -277,29 +277,62 @@ class TemplateSetupPage(ctk.CTkFrame):
 
         self.custom_size_frame = ctk.CTkFrame(
             setup_panel,
-            fg_color="#0d2566",
+            fg_color="#111f38",
             corner_radius=12,
             border_width=1,
-            border_color="#2958bd"
+            border_color="#1e3356"
         )
 
         self.build_custom_size_inputs()
 
-        continue_button = ctk.CTkButton(
+        action_row = ctk.CTkFrame(
             setup_panel,
-            text="LANJUT KE EDITOR →",
+            fg_color="transparent"
+        )
+        action_row.pack(
+            fill="x",
+            padx=28,
+            pady=(12, 28)
+        )
+        action_row.grid_columnconfigure(0, weight=1)
+        action_row.grid_columnconfigure(1, weight=1)
+
+        self.paint_button = ctk.CTkButton(
+            action_row,
+            text="🎨 GAMBAR TEMPLATE (PAINT) →",
             height=50,
             corner_radius=12,
             fg_color="#29d9a4",
             hover_color="#2bbf9d",
             text_color="#07111d",
-            font=("Segoe UI", 14, "bold"),
-            command=self.continue_to_editor
+            font=("Segoe UI", 13, "bold"),
+            command=lambda: self.continue_to_editor("paint")
         )
-        continue_button.pack(
-            fill="x",
-            padx=28,
-            pady=(12, 28)
+        self.paint_button.grid(
+            row=0,
+            column=0,
+            padx=(0, 8),
+            sticky="ew"
+        )
+
+        self.upload_button = ctk.CTkButton(
+            action_row,
+            text="⬆ UPLOAD GAMBAR →",
+            height=50,
+            corner_radius=12,
+            fg_color="#1d2d48",
+            hover_color="#2b4163",
+            border_width=2,
+            border_color="#34d3ad",
+            text_color="#f4f7fb",
+            font=("Segoe UI", 13, "bold"),
+            command=lambda: self.continue_to_editor("upload")
+        )
+        self.upload_button.grid(
+            row=0,
+            column=1,
+            padx=(8, 0),
+            sticky="ew"
         )
 
     def create_resolution_card(
@@ -320,10 +353,10 @@ class TemplateSetupPage(ctk.CTkFrame):
             ),
             height=115,
             corner_radius=14,
-            fg_color="#0d2566",
-            hover_color="#133180",
+            fg_color="#111f38",
+            hover_color="#182b4d",
             border_width=1,
-            border_color="#2958bd",
+            border_color="#1e3356",
             text_color="#f4f7fb",
             font=("Segoe UI", 13, "bold"),
             anchor="w",
@@ -374,8 +407,8 @@ class TemplateSetupPage(ctk.CTkFrame):
             placeholder_text="Lebar",
             height=40,
             justify="center",
-            fg_color="#05143c",
-            border_color="#2958bd"
+            fg_color="#070e1c",
+            border_color="#1e3356"
         )
         self.width_entry.grid(
             row=0,
@@ -400,8 +433,8 @@ class TemplateSetupPage(ctk.CTkFrame):
             placeholder_text="Tinggi",
             height=40,
             justify="center",
-            fg_color="#05143c",
-            border_color="#2958bd"
+            fg_color="#070e1c",
+            border_color="#1e3356"
         )
         self.height_entry.grid(
             row=0,
@@ -454,10 +487,10 @@ class TemplateSetupPage(ctk.CTkFrame):
         preview_panel = ctk.CTkFrame(
             parent,
             width=340,
-            fg_color="#091d54",
+            fg_color="#0c172b",
             corner_radius=18,
             border_width=1,
-            border_color="#2958bd"
+            border_color="#1e3356"
         )
         preview_panel.grid(
             row=0,
@@ -495,7 +528,7 @@ class TemplateSetupPage(ctk.CTkFrame):
 
         preview_area = ctk.CTkFrame(
             preview_panel,
-            fg_color="#05143c",
+            fg_color="#070e1c",
             corner_radius=14
         )
         preview_area.pack(
@@ -509,7 +542,7 @@ class TemplateSetupPage(ctk.CTkFrame):
             preview_area,
             width=250,
             height=390,
-            bg="#05143c",
+            bg="#070e1c",
             highlightthickness=0
         )
         self.preview_canvas.pack(
@@ -542,13 +575,13 @@ class TemplateSetupPage(ctk.CTkFrame):
                 card.configure(
                     border_color="#29d9a4",
                     border_width=2,
-                    fg_color="#133180"
+                    fg_color="#182b4d"
                 )
             else:
                 card.configure(
-                    border_color="#2958bd",
+                    border_color="#1e3356",
                     border_width=1,
-                    fg_color="#0d2566"
+                    fg_color="#111f38"
                 )
 
         if value == "custom":
@@ -651,12 +684,12 @@ class TemplateSetupPage(ctk.CTkFrame):
             canvas_width / 2,
             canvas_height / 2,
             text=f"{width}\n×\n{height}",
-            fill="#0d2566",
+            fill="#111f38",
             font=("Segoe UI", 14, "bold"),
             justify="center"
         )
 
-    def continue_to_editor(self):
+    def continue_to_editor(self, editor_mode="upload"):
         template_name = (
             self.template_name_var.get().strip()
         )
@@ -697,7 +730,8 @@ class TemplateSetupPage(ctk.CTkFrame):
             "name": template_name,
             "width": width,
             "height": height,
-            "resolution": f"{width}x{height}"
+            "resolution": f"{width}x{height}",
+            "editor_mode": editor_mode
         }
 
         if self.on_continue:

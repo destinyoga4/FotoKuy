@@ -36,20 +36,28 @@ from together_server import (
     TogetherServer,
 )
 from tunnel_manager import TunnelManager, get_local_ip
-
-
-ACCENT = "#f0627b"
-ACCENT_HOVER = "#ff7f96"
-BG_DARK = "#0b1220"
-BG_MID = "#111c31"
-BG_CARD = "#17243b"
-BG_SURFACE = "#1d2d48"
-BORDER = "#2b4163"
-FG_TEXT = "#f4f7fb"
-FG_MUTED = "#91a2bb"
-GREEN = "#34d3ad"
-ORANGE = "#f6b756"
-BLUE = "#60a5fa"
+from ui.theme import (
+    ACCENT,
+    ACCENT_HOVER,
+    BG_CARD,
+    BG_DARK,
+    BG_INPUT,
+    BG_MID,
+    BG_SURFACE,
+    BG_SURFACE_HOVER,
+    BLUE,
+    BLUE_HOVER,
+    BLUE_LIGHT,
+    BORDER,
+    CYAN,
+    FG_MUTED,
+    FG_SOFT,
+    FG_TEXT,
+    GREEN,
+    GREEN_HOVER,
+    ORANGE,
+    bind_smooth_scroll,
+)
 
 # Lock global untuk mencegah bentrok DirectShow saat Room lama melepas kamera
 # bersamaan dengan Room baru membuka kamera.
@@ -156,7 +164,7 @@ class TogetherRoomPage(ctk.CTkFrame):
         self._build_sidebar()
 
     def _build_header(self):
-        header = ctk.CTkFrame(self, fg_color=BG_MID, corner_radius=0, height=76)
+        header = ctk.CTkFrame(self, fg_color=BG_MID, corner_radius=0, height=68)
         header.grid(row=0, column=0, columnspan=2, sticky="ew")
         header.grid_propagate(False)
         header.grid_columnconfigure(1, weight=1)
@@ -165,29 +173,31 @@ class TogetherRoomPage(ctk.CTkFrame):
             header,
             text="←  Kembali",
             command=self._handle_back,
-            width=112,
+            width=114,
             height=36,
             corner_radius=10,
             fg_color=BG_SURFACE,
-            hover_color=BORDER,
+            hover_color=BG_SURFACE_HOVER,
+            border_width=1,
+            border_color=BORDER,
             text_color=FG_TEXT,
             font=("Segoe UI", 11, "bold"),
         )
-        self.back_btn.grid(row=0, column=0, padx=(18, 10), pady=18, sticky="w")
+        self.back_btn.grid(row=0, column=0, padx=(18, 12), pady=16, sticky="w")
 
         title_box = ctk.CTkFrame(header, fg_color="transparent")
-        title_box.grid(row=0, column=1, padx=8, pady=10, sticky="w")
+        title_box.grid(row=0, column=1, padx=6, pady=10, sticky="w")
 
         ctk.CTkLabel(
             title_box,
             text=f"PLAY TOGETHER  •  ROOM #{self.room.room_id}",
-            font=("Segoe UI", 11, "bold"),
-            text_color=ACCENT,
+            font=("Segoe UI", 10, "bold"),
+            text_color=CYAN,
         ).pack(anchor="w")
         ctk.CTkLabel(
             title_box,
-            text="🌐  Split-2 Live Photo Room",
-            font=("Segoe UI", 20, "bold"),
+            text="Live Photo Room",
+            font=("Segoe UI", 18, "bold"),
             text_color=FG_TEXT,
         ).pack(anchor="w")
 
@@ -196,11 +206,11 @@ class TogetherRoomPage(ctk.CTkFrame):
 
         self.guest_badge = ctk.CTkLabel(
             right_box,
-            text="⏳  Menunggu Guest...",
+            text="●  Menunggu Guest...",
             font=("Segoe UI", 11, "bold"),
             text_color=ORANGE,
             fg_color=BG_CARD,
-            corner_radius=16,
+            corner_radius=10,
             padx=12,
             pady=5,
         )
@@ -214,37 +224,50 @@ class TogetherRoomPage(ctk.CTkFrame):
             values=cameras,
             command=lambda _v: self._restart_camera(),
             state="readonly",
-            width=138,
+            width=142,
             height=34,
-            fg_color=BG_SURFACE,
+            corner_radius=10,
+            fg_color=BG_INPUT,
+            border_width=1,
             border_color=BORDER,
-            button_color=BORDER,
-            font=("Segoe UI", 11),
+            button_color=BLUE,
+            button_hover_color=BLUE_HOVER,
+            dropdown_fg_color=BG_CARD,
+            dropdown_hover_color=BG_SURFACE_HOVER,
+            font=("Segoe UI", 11, "bold"),
         )
         self.camera_combo.pack(side="left", padx=(0, 8))
 
         self.filter_btn = ctk.CTkButton(
             right_box,
-            text=f"🎨 {get_filter_name(self.current_filter)}",
+            text=f"Filter: {get_filter_name(self.current_filter)}",
             command=self._next_filter,
-            width=124,
+            width=132,
             height=34,
             corner_radius=10,
             fg_color=BG_SURFACE,
-            hover_color=BORDER,
+            hover_color=BG_SURFACE_HOVER,
+            border_width=1,
+            border_color=BORDER,
+            text_color=FG_TEXT,
             font=("Segoe UI", 11, "bold"),
         )
         self.filter_btn.pack(side="left")
 
+        # Garis pemisah tipis biru di bawah header
+        ctk.CTkFrame(header, fg_color=BORDER, height=1, corner_radius=0).grid(
+            row=1, column=0, columnspan=3, sticky="ew"
+        )
+
     def _build_stage(self):
-        stage_wrap = ctk.CTkFrame(self, fg_color="#070b13", corner_radius=0)
+        stage_wrap = ctk.CTkFrame(self, fg_color="#050b16", corner_radius=0)
         stage_wrap.grid(row=1, column=0, sticky="nsew")
         stage_wrap.grid_rowconfigure(1, weight=1)
         stage_wrap.grid_columnconfigure(0, weight=1)
         self.stage_wrap = stage_wrap
 
         top_bar = ctk.CTkFrame(stage_wrap, fg_color="transparent")
-        top_bar.grid(row=0, column=0, sticky="ew", padx=20, pady=(14, 6))
+        top_bar.grid(row=0, column=0, sticky="ew", padx=20, pady=(12, 6))
 
         self.stage_title_lbl = ctk.CTkLabel(
             top_bar,
@@ -253,7 +276,7 @@ class TogetherRoomPage(ctk.CTkFrame):
                 if self.room.split_vertical
                 else "1 Frame Split-2  •  Kiri: Host (Kamu)   |   Kanan: Guest (Teman)"
             ),
-            font=("Segoe UI", 12, "bold"),
+            font=("Segoe UI", 11, "bold"),
             text_color=FG_MUTED,
         )
         self.stage_title_lbl.pack(side="left")
@@ -261,14 +284,14 @@ class TogetherRoomPage(ctk.CTkFrame):
         self.stage_hint = ctk.CTkLabel(
             top_bar,
             text=f"0 / {self.photo_count} Take",
-            font=("Segoe UI", 12, "bold"),
-            text_color=GREEN,
+            font=("Segoe UI", 11, "bold"),
+            text_color=CYAN,
         )
         self.stage_hint.pack(side="right")
 
         self.stage_canvas = tk.Canvas(
             stage_wrap,
-            bg="#070b13",
+            bg="#050b16",
             highlightthickness=0,
             bd=0,
         )
@@ -279,7 +302,7 @@ class TogetherRoomPage(ctk.CTkFrame):
             self,
             fg_color=BG_MID,
             corner_radius=0,
-            width=380,
+            width=376,
         )
         self.sidebar_host.grid(row=1, column=1, sticky="nsew")
         self.sidebar_host.grid_propagate(False)
@@ -288,9 +311,13 @@ class TogetherRoomPage(ctk.CTkFrame):
             self.sidebar_host,
             fg_color=BG_MID,
             corner_radius=0,
-            width=360,
+            width=356,
+            scrollbar_fg_color=BG_MID,
+            scrollbar_button_color=BORDER,
+            scrollbar_button_hover_color=BLUE,
         )
         sidebar.pack(fill="both", expand=True)
+        bind_smooth_scroll(sidebar, orientation="vertical", speed=1.15)
         self.default_sidebar = sidebar
 
         # ── Kartu 1: Link Room Internet + QR ──
@@ -307,12 +334,12 @@ class TogetherRoomPage(ctk.CTkFrame):
             link_card,
             text="BAGIKAN LINK ROOM",
             font=("Segoe UI", 10, "bold"),
-            text_color=BLUE,
+            text_color=CYAN,
         ).pack(anchor="w", padx=14, pady=(12, 2))
 
         self.tunnel_status_lbl = ctk.CTkLabel(
             link_card,
-            text="🌐 Menyiapkan link internet (HTTPS)...",
+            text="Menyiapkan link internet (HTTPS)...",
             font=("Segoe UI", 11),
             text_color=ORANGE,
             wraplength=316,
@@ -324,9 +351,10 @@ class TogetherRoomPage(ctk.CTkFrame):
             link_card,
             textvariable=self.link_var,
             state="readonly",
-            height=36,
+            height=34,
             corner_radius=8,
-            fg_color=BG_DARK,
+            fg_color=BG_INPUT,
+            border_width=1,
             border_color=BORDER,
             text_color=FG_TEXT,
             font=("Consolas", 11),
@@ -338,39 +366,43 @@ class TogetherRoomPage(ctk.CTkFrame):
 
         self.copy_btn = ctk.CTkButton(
             link_btn_row,
-            text="📋 Salin Link",
+            text="Salin Link",
             command=self._copy_link,
             height=34,
             corner_radius=8,
-            fg_color=GREEN,
-            hover_color="#57e0bd",
-            text_color=BG_DARK,
+            fg_color=BLUE,
+            hover_color=BLUE_HOVER,
+            text_color=FG_TEXT,
             font=("Segoe UI", 11, "bold"),
         )
-        self.copy_btn.pack(side="left", fill="x", expand=True, padx=(0, 5))
+        self.copy_btn.pack(side="left", fill="x", expand=True, padx=(0, 6))
 
         self.retry_tunnel_btn = ctk.CTkButton(
             link_btn_row,
-            text="🔄 Ulang",
+            text="Ulang",
             command=self._start_tunnel,
-            width=76,
+            width=72,
             height=34,
             corner_radius=8,
             fg_color=BG_SURFACE,
-            hover_color=BORDER,
+            hover_color=BG_SURFACE_HOVER,
+            border_width=1,
+            border_color=BORDER,
             font=("Segoe UI", 11, "bold"),
         )
-        self.retry_tunnel_btn.pack(side="left", padx=(0, 5))
+        self.retry_tunnel_btn.pack(side="left", padx=(0, 6))
 
         self.open_local_btn = ctk.CTkButton(
             link_btn_row,
-            text="🌐 Tes",
+            text="Tes",
             command=self._open_in_browser,
-            width=66,
+            width=60,
             height=34,
             corner_radius=8,
             fg_color=BG_SURFACE,
-            hover_color=BORDER,
+            hover_color=BG_SURFACE_HOVER,
+            border_width=1,
+            border_color=BORDER,
             font=("Segoe UI", 11, "bold"),
         )
         self.open_local_btn.pack(side="left")
@@ -383,7 +415,7 @@ class TogetherRoomPage(ctk.CTkFrame):
         )
         self.qr_label.pack(pady=(2, 12))
 
-        # ── Kartu 2: Template Terpilih (Terpisah dari frame kamera) ──
+        # ── Kartu 2: Template Terpilih ──
         tpl_card = ctk.CTkFrame(
             sidebar,
             fg_color=BG_CARD,
@@ -397,7 +429,7 @@ class TogetherRoomPage(ctk.CTkFrame):
             tpl_card,
             text="TEMPLATE TERPILIH",
             font=("Segoe UI", 10, "bold"),
-            text_color=GREEN,
+            text_color=CYAN,
         ).pack(anchor="w", padx=14, pady=(12, 4))
 
         tpl_body = ctk.CTkFrame(tpl_card, fg_color="transparent")
@@ -453,20 +485,21 @@ class TogetherRoomPage(ctk.CTkFrame):
             self._take_dot_widgets.append(dot)
 
         # ── Kartu 2B: Opsi Hapus Background & Gabung 1 Tempat ──
-        bg_card = ctk.CTkFrame(
+        self.bg_card = ctk.CTkFrame(
             sidebar,
             fg_color=BG_CARD,
             corner_radius=14,
             border_width=1,
             border_color=BORDER,
         )
-        bg_card.pack(fill="x", padx=14, pady=(0, 10))
+        self.bg_card.pack(fill="x", padx=14, pady=(0, 10))
+        bg_card = self.bg_card
 
         ctk.CTkLabel(
             bg_card,
             text="BACKGROUND BERSAMA",
             font=("Segoe UI", 10, "bold"),
-            text_color=ACCENT,
+            text_color=CYAN,
         ).pack(anchor="w", padx=14, pady=(12, 4))
 
         self.bg_switch = ctk.CTkSwitch(
@@ -476,7 +509,7 @@ class TogetherRoomPage(ctk.CTkFrame):
             command=self._on_bg_toggle,
             onvalue=True,
             offvalue=False,
-            progress_color=GREEN,
+            progress_color=BLUE,
             button_color=FG_TEXT,
             button_hover_color="#ffffff",
             font=("Segoe UI", 12, "bold"),
@@ -512,9 +545,14 @@ class TogetherRoomPage(ctk.CTkFrame):
             command=self._on_bg_selected,
             state="readonly",
             height=34,
-            fg_color=BG_DARK,
+            corner_radius=8,
+            fg_color=BG_INPUT,
+            border_width=1,
             border_color=BORDER,
-            button_color=BORDER,
+            button_color=BLUE,
+            button_hover_color=BLUE_HOVER,
+            dropdown_fg_color=BG_CARD,
+            dropdown_hover_color=BG_SURFACE_HOVER,
             font=("Segoe UI", 11),
         )
         self.bg_combo.pack(fill="x", pady=(0, 8))
@@ -528,7 +566,7 @@ class TogetherRoomPage(ctk.CTkFrame):
             width=128,
             height=76,
             corner_radius=8,
-            fg_color=BG_DARK,
+            fg_color=BG_INPUT,
             text_color=FG_MUTED,
             font=("Segoe UI", 10),
         )
@@ -539,24 +577,28 @@ class TogetherRoomPage(ctk.CTkFrame):
 
         self.bg_browse_btn = ctk.CTkButton(
             bg_btn_col,
-            text="📁 Pilih Gambar...",
+            text="Pilih Gambar...",
             command=self._pick_custom_background,
             height=34,
             corner_radius=8,
             fg_color=BG_SURFACE,
-            hover_color=BORDER,
+            hover_color=BG_SURFACE_HOVER,
+            border_width=1,
+            border_color=BORDER,
             font=("Segoe UI", 11, "bold"),
         )
         self.bg_browse_btn.pack(fill="x", pady=(0, 6))
 
         self.bg_refresh_btn = ctk.CTkButton(
             bg_btn_col,
-            text="🔄 Muat Ulang Folder",
+            text="Muat Ulang Folder",
             command=self._reload_backgrounds,
             height=34,
             corner_radius=8,
             fg_color=BG_SURFACE,
-            hover_color=BORDER,
+            hover_color=BG_SURFACE_HOVER,
+            border_width=1,
+            border_color=BORDER,
             font=("Segoe UI", 11, "bold"),
         )
         self.bg_refresh_btn.pack(fill="x")
@@ -586,14 +628,14 @@ class TogetherRoomPage(ctk.CTkFrame):
             ctrl_card,
             text="KONTROL SESI",
             font=("Segoe UI", 10, "bold"),
-            text_color=ORANGE,
-        ).pack(anchor="w", padx=14, pady=(12, 6))
+            text_color=CYAN,
+        ).pack(anchor="w", padx=14, pady=(12, 8))
 
         timer_row = ctk.CTkFrame(ctrl_card, fg_color="transparent")
         timer_row.pack(fill="x", padx=14, pady=(0, 10))
         ctk.CTkLabel(
             timer_row,
-            text="Timer per take (detik):",
+            text="Timer per take (detik)",
             font=("Segoe UI", 12),
             text_color=FG_TEXT,
         ).pack(side="left")
@@ -604,8 +646,10 @@ class TogetherRoomPage(ctk.CTkFrame):
             textvariable=self.timer_var,
             width=64,
             height=34,
+            corner_radius=8,
             justify="center",
-            fg_color=BG_DARK,
+            fg_color=BG_INPUT,
+            border_width=1,
             border_color=BORDER,
             font=("Segoe UI", 12, "bold"),
             validate="key",
@@ -613,53 +657,97 @@ class TogetherRoomPage(ctk.CTkFrame):
         )
         self.timer_entry.pack(side="right")
 
+        # Chip preset timer cepat (3s / 5s / 8s)
+        preset_row = ctk.CTkFrame(ctrl_card, fg_color="transparent")
+        preset_row.pack(fill="x", padx=14, pady=(0, 10))
+        self._timer_preset_btns = {}
+
+        def _sync_tog_presets(*_args):
+            cur = str(self.timer_var.get()).strip()
+            for v_str, pbtn in self._timer_preset_btns.items():
+                active = cur == v_str
+                try:
+                    pbtn.configure(
+                        fg_color=BLUE if active else BG_SURFACE,
+                        hover_color=BLUE_HOVER if active else BG_SURFACE_HOVER,
+                        border_color=CYAN if active else BORDER,
+                        text_color=FG_TEXT if active else FG_SOFT,
+                    )
+                except tk.TclError:
+                    pass
+
+        for idx_p, val_s in enumerate(("3", "5", "8")):
+            pbtn = ctk.CTkButton(
+                preset_row,
+                text=f"{val_s} dtk",
+                height=26,
+                corner_radius=8,
+                border_width=1,
+                font=("Segoe UI", 10, "bold"),
+                command=lambda v=val_s: (self.timer_var.set(v), _sync_tog_presets()),
+            )
+            pbtn.pack(side="left", fill="x", expand=True, padx=(0, 6) if idx_p < 2 else 0)
+            self._timer_preset_btns[val_s] = pbtn
+        _sync_tog_presets()
+        self.timer_entry.bind("<KeyRelease>", _sync_tog_presets, add="+")
+
         self.challenge_chk = ctk.CTkCheckBox(
             ctrl_card,
-            text="🎭  Aktifkan pose challenge acak",
+            text="Aktifkan Challenge Pose acak",
             variable=self.challenge_var,
+            fg_color=BLUE,
+            hover_color=BLUE_HOVER,
+            border_color=BORDER,
+            checkmark_color=FG_TEXT,
             font=("Segoe UI", 12),
-            text_color=FG_TEXT,
+            text_color=FG_SOFT,
         )
-        self.challenge_chk.pack(anchor="w", padx=14, pady=(0, 10))
+        self.challenge_chk.pack(anchor="w", padx=14, pady=(0, 12))
 
         self.start_btn = ctk.CTkButton(
             ctrl_card,
-            text=f"📸  Mulai Foto Bersama ({self.photo_count} Take)",
+            text=f"Mulai Foto Bersama ({self.photo_count} Take)",
             command=self.start_together_capture,
             height=46,
-            corner_radius=10,
-            fg_color=ACCENT,
-            hover_color=ACCENT_HOVER,
-            font=("Segoe UI", 14, "bold"),
+            corner_radius=12,
+            fg_color=BLUE,
+            hover_color=BLUE_HOVER,
+            text_color=FG_TEXT,
+            font=("Segoe UI", 13, "bold"),
         )
         self.start_btn.pack(fill="x", padx=14, pady=(0, 8))
 
-        self.cancel_btn = ctk.CTkButton(
-            ctrl_card,
-            text="✕  Batalkan Jepretan",
-            command=self.cancel_capture,
-            height=36,
-            corner_radius=10,
-            fg_color=BG_SURFACE,
-            hover_color=BORDER,
-            state="disabled",
-            font=("Segoe UI", 12, "bold"),
-        )
-        self.cancel_btn.pack(fill="x", padx=14, pady=(0, 8))
-
         self.edit_photo_btn = ctk.CTkButton(
             ctrl_card,
-            text="✏️  Edit Hasil Foto",
+            text="Edit Hasil Foto",
             command=self._handle_edit_photo_click,
             height=38,
             corner_radius=10,
             fg_color=BG_SURFACE,
-            hover_color="#818cf8",
+            hover_color=BG_SURFACE_HOVER,
+            border_width=1,
+            border_color=BORDER,
             text_color=FG_MUTED,
             state="disabled",
             font=("Segoe UI", 12, "bold"),
         )
         self.edit_photo_btn.pack(fill="x", padx=14, pady=(0, 8))
+
+        self.cancel_btn = ctk.CTkButton(
+            ctrl_card,
+            text="Batalkan Jepretan",
+            command=self.cancel_capture,
+            height=36,
+            corner_radius=10,
+            fg_color=BG_SURFACE,
+            hover_color=ACCENT,
+            border_width=1,
+            border_color=BORDER,
+            text_color=FG_MUTED,
+            state="disabled",
+            font=("Segoe UI", 12, "bold"),
+        )
+        self.cancel_btn.pack(fill="x", padx=14, pady=(0, 10))
 
         self.status_lbl = ctk.CTkLabel(
             ctrl_card,
@@ -688,15 +776,17 @@ class TogetherRoomPage(ctk.CTkFrame):
                 if enabled:
                     btn.configure(
                         state="normal",
-                        fg_color="#6366f1",
-                        hover_color="#818cf8",
-                        text_color="#ffffff",
+                        fg_color=BLUE,
+                        hover_color=BLUE_HOVER,
+                        border_color=CYAN,
+                        text_color=FG_TEXT,
                     )
                 else:
                     btn.configure(
                         state="disabled",
                         fg_color=BG_SURFACE,
-                        hover_color=BORDER,
+                        hover_color=BG_SURFACE_HOVER,
+                        border_color=BORDER,
                         text_color=FG_MUTED,
                     )
         except tk.TclError:
@@ -805,6 +895,7 @@ class TogetherRoomPage(ctk.CTkFrame):
                 )
                 return
             self.bg_picker_frame.pack(fill="x", padx=14, pady=(0, 12))
+            self.bg_card.configure(border_color=BLUE_LIGHT)
             self._apply_selected_background()
             if not self._capturing:
                 self.status_lbl.configure(
@@ -813,6 +904,7 @@ class TogetherRoomPage(ctk.CTkFrame):
                 )
         else:
             self.bg_picker_frame.pack_forget()
+            self.bg_card.configure(border_color=BORDER)
             self._apply_selected_background()
             if not self._capturing:
                 self.status_lbl.configure(
@@ -1109,7 +1201,7 @@ class TogetherRoomPage(ctk.CTkFrame):
 
     def _next_filter(self):
         self.current_filter = (self.current_filter + 1) % FILTER_COUNT
-        self.filter_btn.configure(text=f"🎨 {get_filter_name(self.current_filter)}")
+        self.filter_btn.configure(text=f"Filter: {get_filter_name(self.current_filter)}")
 
     # ── Guest Connection Events ────────────────────────────────────
 
@@ -1169,7 +1261,7 @@ class TogetherRoomPage(ctk.CTkFrame):
             if idx <= self._completed_takes:
                 widget.configure(fg_color=GREEN, text_color=BG_DARK)
             elif idx == self._active_take:
-                widget.configure(fg_color=ACCENT, text_color=FG_TEXT)
+                widget.configure(fg_color=BLUE, text_color=FG_TEXT)
             else:
                 widget.configure(fg_color=BG_SURFACE, text_color=FG_MUTED)
         self.stage_hint.configure(text=f"{self._completed_takes} / {self.photo_count} Take")
@@ -1280,6 +1372,20 @@ class TogetherRoomPage(ctk.CTkFrame):
                 )
 
                 # Label status kamera (menyesuaikan mode Split-2 atau 1 Tempat)
+                # Siku viewfinder kamera halus di 4 sudut bingkai live feed
+                vf_arm = 16
+                vf_col = CYAN if self.room.bg_removal_enabled else BLUE_LIGHT
+                rx1 = left_x + draw_w
+                by1 = top_y + draw_h
+                for (vx, vy, dx, dy) in (
+                    (left_x, top_y, 1, 1),
+                    (rx1, top_y, -1, 1),
+                    (left_x, by1, 1, -1),
+                    (rx1, by1, -1, -1),
+                ):
+                    self.stage_canvas.create_line(vx, vy, vx + dx * vf_arm, vy, fill=vf_col, width=2)
+                    self.stage_canvas.create_line(vx, vy, vx, vy + dy * vf_arm, fill=vf_col, width=2)
+
                 if self.room.bg_removal_enabled:
                     self.stage_canvas.create_rectangle(
                         left_x + 12, top_y + 12, left_x + 156, top_y + 38,
@@ -1334,7 +1440,7 @@ class TogetherRoomPage(ctk.CTkFrame):
                 if self._countdown_text:
                     self.stage_canvas.create_oval(
                         cx - 72, cy - 72, cx + 72, cy + 72,
-                        fill=BG_DARK, outline=ACCENT, width=4,
+                        fill=BG_DARK, outline=CYAN, width=4,
                     )
                     self.stage_canvas.create_text(
                         cx, cy,
@@ -1345,12 +1451,12 @@ class TogetherRoomPage(ctk.CTkFrame):
                     if self._countdown_take_text:
                         self.stage_canvas.create_rectangle(
                             cx - 78, top_y + 14, cx + 78, top_y + 42,
-                            fill=BG_DARK, outline=GREEN, width=1,
+                            fill=BG_DARK, outline=CYAN, width=1,
                         )
                         self.stage_canvas.create_text(
                             cx, top_y + 28,
                             text=self._countdown_take_text,
-                            fill=GREEN,
+                            fill=CYAN,
                             font=("Segoe UI", 11, "bold"),
                         )
 
