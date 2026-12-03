@@ -7,20 +7,23 @@ from PIL import Image, ImageTk, ImageSequence
 
 from idle_timer import IdleTimer
 from sticker_editor import StickerEditorCanvas, StickerEditorSidebar
-from ui.theme import bind_smooth_scroll
-
-
-BG = "#05143c"
-SURFACE = "#091d54"
-CARD = "#0d2566"
-SURFACE_HOVER = "#1c43a8"
-BORDER = "#2958bd"
-TEXT = "#f8fbff"
-MUTED = "#8eb0e8"
-ACCENT = "#f54b7e"
-GREEN = "#29d9a4"
-ORANGE = "#fbbf24"
-BLUE = "#60b0ff"
+from ui.theme import (
+    ACCENT,
+    BG_CARD as CARD,
+    BG_DARK as BG,
+    BG_MID as SURFACE,
+    BG_SURFACE_HOVER as SURFACE_HOVER,
+    BLUE,
+    BLUE_HOVER,
+    BLUE_LIGHT,
+    BORDER,
+    CYAN,
+    FG_MUTED as MUTED,
+    FG_TEXT as TEXT,
+    GREEN,
+    ORANGE,
+    bind_smooth_scroll,
+)
 
 
 class PreviewWindow:
@@ -115,6 +118,8 @@ class PreviewWindow:
 
         outer = tk.Frame(self.root, bg=BG)
         outer.pack(fill="both", expand=True)
+        # Garis aksen biru tipis di tepi atas layar hasil
+        tk.Frame(outer, bg=BLUE, height=3).pack(fill="x", side="top")
         footer = tk.Frame(outer, bg=BG)
         footer.pack(fill="x", side="bottom")
         content = tk.Frame(outer, bg=BG)
@@ -127,17 +132,17 @@ class PreviewWindow:
         self.root.bind("<Shift-Tab>", self._focus_previous, add="+")
 
         header = tk.Frame(content, bg=BG)
-        header.pack(fill="x", padx=24, pady=(16, 4))
+        header.pack(fill="x", padx=24, pady=(14, 4))
 
         title_box = tk.Frame(header, bg=BG)
         title_box.pack(side="left", fill="x", expand=True)
         self._header_eyebrow = tk.Label(
-            title_box, text="YOUR MOMENT", font=("Segoe UI", 10, "bold"),
-            bg=BG, fg=GREEN,
+            title_box, text="HASIL SESI PHOTOBOOTH", font=("Segoe UI", 9, "bold"),
+            bg=BG, fg=CYAN,
         )
         self._header_eyebrow.pack(anchor="w")
         self._header_title = tk.Label(
-            title_box, text="📸  Hasil foto kamu", font=("Segoe UI", 22, "bold"),
+            title_box, text="Hasil Foto Kamu", font=("Segoe UI", 21, "bold"),
             bg=BG, fg=TEXT,
         )
         self._header_title.pack(anchor="w")
@@ -147,6 +152,19 @@ class PreviewWindow:
             font=("Segoe UI", 10), bg=BG, fg=GREEN,
         )
         self._header_sub.pack(anchor="w", pady=(2, 0))
+
+        # Pill status elegan di sisi kanan header
+        status_pill = tk.Frame(header, bg=CARD, highlightthickness=1, highlightbackground=BORDER)
+        status_pill.pack(side="right", anchor="n", pady=(6, 0))
+        tk.Label(
+            status_pill,
+            text="●  SIAP DIUNDUH & DICETAK",
+            font=("Segoe UI", 9, "bold"),
+            bg=CARD,
+            fg=CYAN,
+            padx=12,
+            pady=6,
+        ).pack()
 
         try:
             self._load_previews()
@@ -167,10 +185,11 @@ class PreviewWindow:
         photo_panel.pack(side=panel_side, anchor="n", **panel_pad)
         self._photo_panel = photo_panel
         self._photo_panel_title = tk.Label(
-            photo_panel, text="FINAL PHOTO", font=("Segoe UI", 10, "bold"),
-            bg=CARD, fg=GREEN,
+            photo_panel, text="●  FINAL PHOTO", font=("Segoe UI", 10, "bold"),
+            bg=CARD, fg=CYAN,
         )
-        self._photo_panel_title.pack(anchor="w", padx=12, pady=(9, 5))
+        self._photo_panel_title.pack(anchor="w", padx=12, pady=(9, 6))
+        tk.Frame(photo_panel, bg=BORDER, height=1).pack(fill="x", padx=10, pady=(0, 8))
         self._photo_label = tk.Label(photo_panel, bg=CARD, image=self.photo_tk)
         self._photo_label.pack(padx=10, pady=(0, 10))
 
@@ -178,8 +197,9 @@ class PreviewWindow:
         if self.gif_frames:
             gif_panel = tk.Frame(preview_frame, bg=CARD, highlightthickness=1, highlightbackground=BORDER)
             gif_panel.pack(side=panel_side, anchor="n", **panel_pad)
-            tk.Label(gif_panel, text="ANIMATED FRAME", font=("Segoe UI", 10, "bold"),
-                     bg=CARD, fg=ORANGE).pack(anchor="w", padx=12, pady=(9, 5))
+            tk.Label(gif_panel, text="●  ANIMATED FRAME", font=("Segoe UI", 10, "bold"),
+                     bg=CARD, fg=BLUE_LIGHT).pack(anchor="w", padx=12, pady=(9, 6))
+            tk.Frame(gif_panel, bg=BORDER, height=1).pack(fill="x", padx=10, pady=(0, 8))
             self.gif_label = tk.Label(gif_panel, bg=CARD, image=self.gif_frames[0])
             self.gif_label.pack(padx=10, pady=(0, 10))
             self._gif_panel = gif_panel
@@ -193,18 +213,18 @@ class PreviewWindow:
         btn_frame.pack(fill="x", padx=24, pady=(8, 14))
         btn_style = {
             "font": ("Segoe UI", 10, "bold"), "relief": "flat", "cursor": "hand2",
-            "padx": 10, "pady": 8, "bd": 0, "highlightthickness": 2,
-            "highlightbackground": BG, "highlightcolor": ACCENT,
+            "padx": 12, "pady": 9, "bd": 0, "highlightthickness": 1,
+            "highlightbackground": BORDER, "highlightcolor": BLUE_LIGHT,
         }
 
         actions = [
-            ("📥  Download", GREEN, BG, "#57e0bd", BG, self._on_upload_photo),
+            ("Download & QR", BLUE, TEXT, BLUE_HOVER, TEXT, self._on_upload_photo),
         ]
         if self.print_callback:
-            actions.append(("🖨  Print Foto", SURFACE, BLUE, BLUE, BG, self._on_print))
+            actions.append(("Print Foto", SURFACE, BLUE_LIGHT, SURFACE_HOVER, TEXT, self._on_print))
         actions.extend([
-            ("🔄  Ulang Semua", SURFACE, ORANGE, ORANGE, BG, self._on_retake),
-            ("✓  Selesai", SURFACE, MUTED, MUTED, BG, self._on_save),
+            ("Ulang Semua", SURFACE, ORANGE, SURFACE_HOVER, TEXT, self._on_retake),
+            ("Selesai", SURFACE, MUTED, SURFACE_HOVER, TEXT, self._on_save),
         ])
 
         for column, (label, bg, fg, active_bg, active_fg, callback) in enumerate(actions):
@@ -465,7 +485,7 @@ class PreviewWindow:
 
         # Kembalikan tampilan photo_panel ke posisi & label semula
         self._photo_panel.pack_configure(side=self._panel_side, anchor="n", **self._panel_pad)
-        self._photo_panel_title.configure(text="FINAL PHOTO")
+        self._photo_panel_title.configure(text="●  FINAL PHOTO")
         self._photo_label.pack(padx=10, pady=(0, 10))
 
         # Kembalikan panel GIF & Retake bila tersedia
@@ -480,8 +500,8 @@ class PreviewWindow:
             )
 
         # Kembalikan header halaman preview
-        self._header_eyebrow.configure(text="YOUR MOMENT")
-        self._header_title.configure(text="📸  Hasil foto kamu")
+        self._header_eyebrow.configure(text="HASIL SESI PHOTOBOOTH")
+        self._header_title.configure(text="Hasil Foto Kamu")
         if saved:
             self._header_sub.configure(
                 text=f"✓  Hasil edit foto tersimpan di folder {self._folder_name}",

@@ -21,7 +21,7 @@ class TemplateSlotEditorPage(ctk.CTkFrame):
     ):
         super().__init__(
             parent,
-            fg_color="#05143c"
+            fg_color="#070e1c"
         )
 
         self.editor_data = editor_data
@@ -76,7 +76,7 @@ class TemplateSlotEditorPage(ctk.CTkFrame):
             self,
             height=82,
             corner_radius=0,
-            fg_color="#091d54"
+            fg_color="#0c172b"
         )
         header.pack(fill="x")
         header.pack_propagate(False)
@@ -87,8 +87,8 @@ class TemplateSlotEditorPage(ctk.CTkFrame):
             width=120,
             height=40,
             corner_radius=10,
-            fg_color="#133180",
-            hover_color="#2958bd",
+            fg_color="#182b4d",
+            hover_color="#1e3356",
             command=self.go_back
         )
         back_button.pack(
@@ -174,11 +174,11 @@ class TemplateSlotEditorPage(ctk.CTkFrame):
         self.control_panel = ctk.CTkScrollableFrame(
             parent,
             width=310,
-            fg_color="#091d54",
+            fg_color="#0c172b",
             corner_radius=18,
             border_width=1,
-            border_color="#2958bd",
-            scrollbar_button_color="#2958bd",
+            border_color="#1e3356",
+            scrollbar_button_color="#1e3356",
             scrollbar_button_hover_color="#29d9a4"
         )
 
@@ -219,10 +219,10 @@ class TemplateSlotEditorPage(ctk.CTkFrame):
 
         info_card = ctk.CTkFrame(
             self.control_panel,
-            fg_color="#0d2566",
+            fg_color="#111f38",
             corner_radius=14,
             border_width=1,
-            border_color="#2958bd"
+            border_color="#1e3356"
         )
         info_card.pack(
             fill="x",
@@ -298,8 +298,8 @@ class TemplateSlotEditorPage(ctk.CTkFrame):
             placeholder_text="Lebar",
             justify="center",
             height=40,
-            fg_color="#0d2566",
-            border_color="#2958bd"
+            fg_color="#111f38",
+            border_color="#1e3356"
         )
         self.slot_width_entry.grid(
             row=0,
@@ -324,8 +324,8 @@ class TemplateSlotEditorPage(ctk.CTkFrame):
             placeholder_text="Tinggi",
             justify="center",
             height=40,
-            fg_color="#0d2566",
-            border_color="#2958bd"
+            fg_color="#111f38",
+            border_color="#1e3356"
         )
         self.slot_height_entry.grid(
             row=0,
@@ -399,8 +399,8 @@ class TemplateSlotEditorPage(ctk.CTkFrame):
             placeholder_text="Lebar",
             justify="center",
             height=38,
-            fg_color="#0d2566",
-            border_color="#2958bd"
+            fg_color="#111f38",
+            border_color="#1e3356"
         )
         self.selected_width_entry.grid(
             row=0,
@@ -414,8 +414,8 @@ class TemplateSlotEditorPage(ctk.CTkFrame):
             placeholder_text="Tinggi",
             justify="center",
             height=38,
-            fg_color="#0d2566",
-            border_color="#2958bd"
+            fg_color="#111f38",
+            border_color="#1e3356"
         )
         self.selected_height_entry.grid(
             row=0,
@@ -428,8 +428,8 @@ class TemplateSlotEditorPage(ctk.CTkFrame):
             self.control_panel,
             text="Terapkan Ukuran",
             height=38,
-            fg_color="#133180",
-            hover_color="#2958bd",
+            fg_color="#182b4d",
+            hover_color="#1e3356",
             command=self.update_selected_slot_size
         )
         update_size_button.pack(
@@ -474,10 +474,10 @@ class TemplateSlotEditorPage(ctk.CTkFrame):
     def build_canvas_panel(self, parent):
         canvas_panel = ctk.CTkFrame(
             parent,
-            fg_color="#091d54",
+            fg_color="#0c172b",
             corner_radius=18,
             border_width=1,
-            border_color="#2958bd"
+            border_color="#1e3356"
         )
         canvas_panel.grid(
             row=0,

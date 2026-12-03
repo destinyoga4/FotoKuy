@@ -417,18 +417,36 @@ class UploadManager:
         """Tampilkan QR code landing page tanpa countdown otomatis."""
         del timeout, timeout_callback
 
+        from ui.theme import (
+            ACCENT,
+            ACCENT_HOVER,
+            BG_CARD,
+            BG_DARK,
+            BG_SURFACE,
+            BG_SURFACE_HOVER,
+            BLUE,
+            BLUE_HOVER,
+            BLUE_LIGHT,
+            BORDER,
+            CYAN,
+            FG_MUTED,
+            FG_SOFT,
+            FG_TEXT,
+            GREEN,
+        )
+
         with Image.open(qr_path) as source:
-            qr_img_raw = source.resize((270, 270), Image.LANCZOS)
+            qr_img_raw = source.resize((256, 256), Image.LANCZOS)
 
         is_embedded = parent is not None
         if is_embedded:
-            root = tk.Frame(parent, bg="#05143c")
+            root = tk.Frame(parent, bg=BG_DARK)
             root.place(x=0, y=0, relwidth=1, relheight=1)
             root.lift()
         else:
             root = tk.Toplevel()
             root.title(f"Scan untuk Download {download_label}")
-            root.configure(bg="#05143c")
+            root.configure(bg=BG_DARK)
             root.resizable(False, False)
             root.grab_set()
 
@@ -461,73 +479,92 @@ class UploadManager:
             if reupload_callback:
                 reupload_callback()
 
-        top_bar = tk.Frame(root, bg="#05143c")
-        top_bar.pack(fill="x", padx=18, pady=(14, 0))
+        top_bar = tk.Frame(root, bg=BG_DARK)
+        top_bar.pack(fill="x", padx=20, pady=(14, 0))
         tk.Button(
             top_bar,
             text="✕",
-            font=("Segoe UI", 12, "bold"),
-            bg="#133180",
-            fg="#f8fbff",
-            activebackground="#f54b7e",
+            font=("Segoe UI", 11, "bold"),
+            bg=BG_SURFACE,
+            fg=FG_TEXT,
+            activebackground=ACCENT,
             activeforeground="white",
             relief="flat",
             cursor="hand2",
             width=3,
+            pady=2,
             command=close_window,
         ).pack(side="right")
 
-        tk.Label(
+        card = tk.Frame(
             root,
-            text="📸 SCAN UNTUK DOWNLOAD",
+            bg=BG_CARD,
+            highlightthickness=1,
+            highlightbackground=BORDER,
+            padx=28,
+            pady=22,
+        )
+        card.pack(expand=True, padx=24, pady=(8, 22))
+
+        tk.Label(
+            card,
+            text="LANDING PAGE HASIL",
+            font=("Segoe UI", 9, "bold"),
+            bg=BG_CARD,
+            fg=CYAN,
+        ).pack(pady=(0, 2))
+
+        tk.Label(
+            card,
+            text="Scan QR untuk Mengunduh",
             font=("Segoe UI", 18, "bold"),
-            bg="#05143c",
-            fg="#f8fbff",
-        ).pack(pady=(6, 2))
+            bg=BG_CARD,
+            fg=FG_TEXT,
+        ).pack(pady=(0, 4))
 
         display_owner = (owner_name or "").strip() or "guest"
         tk.Label(
-            root,
-            text=f"👤 {display_owner}  •  {download_label}",
-            font=("Segoe UI", 12, "bold"),
-            bg="#05143c",
-            fg="#29d9a4",
-        ).pack(pady=4)
+            card,
+            text=f"{display_owner}  •  {download_label}",
+            font=("Segoe UI", 11, "bold"),
+            bg=BG_CARD,
+            fg=BLUE_LIGHT,
+        ).pack(pady=(0, 4))
 
         tk.Label(
-            root,
-            text="Scan QR dengan kamera HP untuk mengunduh, mengedit teks, atau membagikan foto.",
+            card,
+            text="Scan dengan kamera HP untuk unduh foto, GIF, atau tambah stiker.",
             font=("Segoe UI", 10),
-            bg="#05143c",
-            fg="#c9dcff",
-        ).pack(padx=20)
+            bg=BG_CARD,
+            fg=FG_SOFT,
+        ).pack(padx=8, pady=(0, 14))
 
         qr_tk = ImageTk.PhotoImage(qr_img_raw, master=root)
-        qr_frame = tk.Label(root, image=qr_tk, bg="white", relief="flat", bd=10)
+        qr_frame = tk.Label(card, image=qr_tk, bg="white", relief="flat", bd=12)
         qr_frame.image = qr_tk
-        qr_frame.pack(padx=28, pady=14)
+        qr_frame.pack(pady=(0, 12))
 
-        url_display = url if len(url) < 58 else url[:55] + "…"
+        url_display = url if len(url) < 56 else url[:53] + "…"
         url_lbl = tk.Label(
-            root,
+            card,
             text=url_display,
             font=("Consolas", 10, "underline"),
-            bg="#05143c",
-            fg="#60b0ff",
+            bg=BG_CARD,
+            fg=CYAN,
             cursor="hand2",
-            wraplength=420,
+            wraplength=400,
         )
-        url_lbl.pack(pady=(0, 6))
+        url_lbl.pack(pady=(0, 4))
         url_lbl.bind("<Button-1>", lambda _e: webbrowser.open(url))
 
         copy_status = tk.Label(
-            root,
+            card,
             text="",
             font=("Segoe UI", 9, "bold"),
-            bg="#05143c",
-            fg="#29d9a4",
+            bg=BG_CARD,
+            fg=GREEN,
         )
-        copy_status.pack(pady=(0, 6))
+        copy_status.pack(pady=(0, 8))
 
         def copy_url():
             try:
@@ -538,53 +575,54 @@ class UploadManager:
             except Exception:
                 copy_status.configure(text="Gagal menyalin link")
 
-        btn_frame = tk.Frame(root, bg="#05143c")
-        btn_frame.pack(pady=12)
+        btn_frame = tk.Frame(card, bg=BG_CARD)
+        btn_frame.pack(pady=(4, 2))
 
         tk.Button(
             btn_frame,
-            text="📋  Salin Link",
-            font=("Segoe UI", 11, "bold"),
-            bg="#133180",
-            fg="#f8fbff",
-            activebackground="#1c43a8",
-            activeforeground="white",
+            text="Salin Link",
+            font=("Segoe UI", 10, "bold"),
+            bg=BLUE,
+            fg=FG_TEXT,
+            activebackground=BLUE_HOVER,
+            activeforeground=FG_TEXT,
             relief="flat",
             cursor="hand2",
-            padx=16,
+            padx=18,
             pady=8,
             command=copy_url,
-        ).grid(row=0, column=0, padx=8)
+        ).grid(row=0, column=0, padx=6)
 
         if reupload_callback:
             tk.Button(
                 btn_frame,
-                text="🔄  Upload Ulang",
-                font=("Segoe UI", 11, "bold"),
-                bg="#0d2566",
-                fg="#29d9a4",
-                activebackground="#29d9a4",
-                activeforeground="#05143c",
+                text="Upload Ulang",
+                font=("Segoe UI", 10, "bold"),
+                bg=BG_SURFACE,
+                fg=FG_SOFT,
+                activebackground=BG_SURFACE_HOVER,
+                activeforeground=FG_TEXT,
                 relief="flat",
                 cursor="hand2",
                 padx=16,
                 pady=8,
                 command=on_reupload,
-            ).grid(row=0, column=1, padx=8)
+            ).grid(row=0, column=1, padx=6)
 
         tk.Button(
             btn_frame,
             text="Tutup",
-            font=("Segoe UI", 11, "bold"),
-            bg="#f54b7e",
-            fg="white",
-            activebackground="#ff6c98",
+            font=("Segoe UI", 10, "bold"),
+            bg=BG_SURFACE,
+            fg=FG_MUTED,
+            activebackground=ACCENT_HOVER,
+            activeforeground=FG_TEXT,
             relief="flat",
             cursor="hand2",
             padx=18,
             pady=8,
             command=close_window,
-        ).grid(row=0, column=2, padx=8)
+        ).grid(row=0, column=2, padx=6)
 
         if not is_embedded:
             root.protocol("WM_DELETE_WINDOW", close_window)

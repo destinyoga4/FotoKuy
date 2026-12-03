@@ -24,45 +24,45 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageTk
 
 
-# ── Palet Warna Terpadu FotoSkuy (Ocean / Royal Blue) ─────────────
-BG_DARK = "#04133b"           # Deep ocean navy utama
-BG_MID = "#081e59"            # Panel header / sidebar / footer
-BG_CARD = "#0c266b"           # Kartu utama (template, kontrol studio)
-BG_SURFACE = "#12348a"        # Permukaan tombol / input / sub-kartu
-BG_SURFACE_HOVER = "#1b49b8"  # Hover permukaan biru laut
-BG_INPUT = "#091e56"          # Kolom input (search, nama, timer)
+# ── Palet Warna Terpadu FotoSkuy (Deep Studio Sapphire Blue) ──────
+BG_DARK = "#070e1c"           # Deep midnight navy — tenang & nyaman di mata
+BG_MID = "#0c172b"            # Header / sidebar / panel studio
+BG_CARD = "#111f38"           # Kartu utama (template, kontrol, QR)
+BG_SURFACE = "#182b4d"        # Permukaan tombol sekunder / chip
+BG_SURFACE_HOVER = "#213a66"  # Hover permukaan biru lembut
+BG_INPUT = "#091326"          # Kolom input (search, nama, timer)
 
-BORDER = "#2a5ec7"            # Garis tepi biru bercahaya halus
-BORDER_GLOW = "#489dff"       # Garis tepi aktif / hover
-BORDER_DASHED = "#38c0ff"     # Garis tepi cyan untuk "Buat Template"
+BORDER = "#1e3356"            # Garis tepi tipis & elegan (1px)
+BORDER_GLOW = "#3b82f6"       # Garis tepi aktif / hover biru terang
+BORDER_DASHED = "#38bdf8"     # Garis tepi putus-putus sky-blue untuk Buat Template
 
-FG_TEXT = "#f8fbff"           # Teks utama putih cerah
-FG_SOFT = "#cde0ff"           # Teks sekunder biru es (kontras tinggi)
-FG_MUTED = "#90b4ec"          # Teks label kecil / keterangan
-FG_DARK = "#05143c"           # Teks gelap di atas tombol terang / Home
+FG_TEXT = "#f8fafc"           # Teks utama putih bersih
+FG_SOFT = "#cbd5e1"           # Teks sekunder kontras nyaman
+FG_MUTED = "#7f96b8"          # Teks label kecil / keterangan
+FG_DARK = "#071021"           # Teks gelap di atas aksen terang
 
-BLUE = "#2484ff"              # Biru elektrik utama
-BLUE_HOVER = "#4ba0ff"
-BLUE_LIGHT = "#62b5ff"
-CYAN = "#38c6ff"
+BLUE = "#2563eb"              # Biru studio dominan (aksi utama)
+BLUE_HOVER = "#3b82f6"        # Hover biru terang
+BLUE_LIGHT = "#60a5fa"        # Biru lembut untuk highlight teks
+CYAN = "#38bdf8"              # Sky-blue aksen brand & badge
 
-ACCENT = "#f54b7e"            # Pink coral (Play Together, Cancel, Camera dropdown)
-ACCENT_HOVER = "#ff6d99"
+ACCENT = "#e11d48"            # Merah rose halus — khusus tombol Batal / destruktif
+ACCENT_HOVER = "#f43f5e"
 
-GREEN = "#29d9a4"             # Mint cerah (Mulai Sesi, Download, Status Siap)
-GREEN_HOVER = "#4de8ba"
+GREEN = "#10b981"             # Emerald tenang (status siap / terhubung / tersimpan)
+GREEN_HOVER = "#34d399"
 
-ORANGE = "#fbbf24"            # Kuning aksen (garis bawah, sparkle, retake)
+ORANGE = "#f59e0b"            # Amber hangat (countdown / menunggu / retake)
 YELLOW = "#fbbf24"
 
-INDIGO = "#4f6ef7"
-INDIGO_HOVER = "#6b85ff"
+INDIGO = "#4f46e5"
+INDIGO_HOVER = "#6366f1"
 
-# Warna khusus area tengah terang di Home
-HOME_TEXT_DARK = "#08195a"
-HOME_SUB_DARK = "#14307c"
-HOME_PILL_BG = "#cde3ff"
-HOME_PILL_BORDER = "#89b7ff"
+# Token kompatibilitas untuk teks Home
+HOME_TEXT_DARK = "#f8fafc"
+HOME_SUB_DARK = "#94a3b8"
+HOME_PILL_BG = "#10203d"
+HOME_PILL_BORDER = "#243d68"
 
 
 # ── LRU Cache untuk gambar latar belakang agar pindah halaman instan ──
@@ -476,95 +476,115 @@ def _draw_cute_camera(base: Image.Image, cx: int, cy: int, width: int, angle: fl
     base.alpha_composite(rotated, (int(cx - rotated.width / 2), int(cy - rotated.height / 2)))
 
 
-# ── Generator Latar Gelombang Laut (Cepat + Di-Cache) ─────────────
+# ── Generator Latar Studio Biru Elegan (Cepat + Di-Cache) ─────────
+
+def _draw_minimal_filmstrip(base: Image.Image, cx: int, cy: int, strip_w: int, angle: float, alpha_scale: float = 1.0):
+    """Gambar siluet photobooth strip transparan halus sebagai aksen latar studio."""
+    strip_h = int(strip_w * 2.55)
+    pad = 24
+    card = Image.new("RGBA", (strip_w + pad * 2, strip_h + pad * 2), (0, 0, 0, 0))
+    d = ImageDraw.Draw(card)
+    x0, y0 = pad, pad
+    x1, y1 = x0 + strip_w, y0 + strip_h
+    r = max(6, strip_w // 10)
+    fill_a = int(16 * alpha_scale)
+    stroke_a = int(42 * alpha_scale)
+    slot_a = int(24 * alpha_scale)
+
+    d.rounded_rectangle((x0, y0, x1, y1), radius=r, fill=(96, 165, 250, fill_a), outline=(147, 197, 253, stroke_a), width=2)
+    inner_pad = max(8, int(strip_w * 0.12))
+    gap = max(6, int(strip_w * 0.08))
+    slot_w = strip_w - inner_pad * 2
+    slot_h = int((strip_h - inner_pad * 2 - gap * 2 - int(strip_w * 0.28)) / 3)
+    for i in range(3):
+        sy0 = y0 + inner_pad + i * (slot_h + gap)
+        d.rounded_rectangle(
+            (x0 + inner_pad, sy0, x0 + inner_pad + slot_w, sy0 + slot_h),
+            radius=max(3, r // 2),
+            fill=(15, 34, 68, slot_a),
+            outline=(96, 165, 250, int(28 * alpha_scale)),
+            width=1,
+        )
+
+    rotated = card.rotate(angle, resample=Image.BICUBIC, expand=True)
+    base.alpha_composite(rotated, (int(cx - rotated.width / 2), int(cy - rotated.height / 2)))
+
 
 def render_home_background(width: int, height: int) -> Image.Image:
-    """Render latar Home tema laut cerah (setengah resolusi untuk gelombang + vektor tajam)."""
+    """Render latar Home tema Studio Photobooth biru gelap yang simpel & elegan."""
     w = max(320, int(width))
     h = max(240, int(height))
-    key = ("home", w, h)
+    key = ("home_studio_v2", w, h)
     cached = _cache_get(key)
     if cached is not None:
         return cached
 
-    # Render gelombang halus di setengah resolusi -> 4x lebih cepat
     gw, gh = max(240, w // 2), max(160, h // 2)
     yy, xx = np.mgrid[0:gh, 0:gw].astype(np.float32)
     nx = xx / max(gw - 1, 1)
     ny = yy / max(gh - 1, 1)
 
-    dx = (nx - 0.50) * 0.90
-    dy = (ny - 0.45) * 1.26
-    dist = np.sqrt(dx * dx + dy * dy)
-    t = np.clip(dist / 0.88, 0.0, 1.0) ** 1.42
-
-    center_col = np.array([234, 245, 255], dtype=np.float32)
-    mid_col = np.array([154, 204, 255], dtype=np.float32)
-    edge_col = np.array([30, 86, 218], dtype=np.float32)
+    # Gradasi vertikal tenang: midnight sapphire -> deep navy
+    top_col = np.array([10, 22, 46], dtype=np.float32)
+    bot_col = np.array([6, 12, 26], dtype=np.float32)
+    v = np.clip(ny, 0.0, 1.0)[..., None]
 
     arr = np.zeros((gh, gw, 4), dtype=np.float32)
     arr[..., 3] = 255.0
-    t1 = np.clip(t * 2.0, 0.0, 1.0)[..., None]
-    t2 = np.clip((t - 0.5) * 2.0, 0.0, 1.0)[..., None]
-    arr[..., :3] = (center_col * (1.0 - t1) + mid_col * t1) * (1.0 - t2) + edge_col * t2
+    arr[..., :3] = top_col * (1.0 - v) + bot_col * v
 
-    # Gelombang laut atas kiri & kanan
-    wave_tl = (0.27 - 0.24 * nx + 0.055 * np.sin(nx * 8.8 + 0.6)) - ny
-    _blend_layer(arr, np.clip(wave_tl * 26.0, 0.0, 1.0), (54, 122, 244), 0.55)
-    wave_tl2 = (0.15 - 0.22 * nx + 0.042 * np.sin(nx * 7.8 + 1.4)) - ny
-    _blend_layer(arr, np.clip(wave_tl2 * 28.0, 0.0, 1.0), (18, 56, 180), 0.84)
+    # Softbox studio atas-tengah (cahaya biru langit lembut seperti lampu photobooth)
+    softbox_top = np.exp(-(((nx - 0.50) * 1.65) ** 2 + ((ny - 0.14) * 2.1) ** 2) * 1.45)
+    _blend_layer(arr, softbox_top, (37, 99, 235), 0.24)
 
-    wave_tr = (0.22 * nx - 0.08 + 0.052 * np.sin(nx * 7.5 + 2.2)) - ny
-    _blend_layer(arr, np.clip(wave_tr * 26.0, 0.0, 1.0), (42, 106, 236), 0.52)
-    wave_tr2 = (0.18 * nx - 0.11 + 0.038 * np.cos(nx * 9.0)) - ny
-    _blend_layer(arr, np.clip(wave_tr2 * 28.0, 0.0, 1.0), (15, 46, 160), 0.82)
+    softbox_core = np.exp(-(((nx - 0.50) * 2.5) ** 2 + ((ny - 0.10) * 3.0) ** 2) * 1.8)
+    _blend_layer(arr, softbox_core, (56, 189, 248), 0.12)
 
-    # Gelombang laut bawah 3 lapis penuh lebar
-    wave_b1 = ny - (0.81 + 0.05 * np.sin(nx * 6.5 - 0.5) + 0.028 * np.cos(nx * 10.5))
-    _blend_layer(arr, np.clip(wave_b1 * 28.0, 0.0, 1.0), (44, 114, 242), 0.62)
-    wave_b2 = ny - (0.875 + 0.042 * np.sin(nx * 5.8 + 1.1) - 0.02 * np.cos(nx * 9.5))
-    _blend_layer(arr, np.clip(wave_b2 * 30.0, 0.0, 1.0), (16, 48, 162), 0.88)
-    wave_b3 = ny - (0.935 + 0.028 * np.sin(nx * 7.0 + 2.4))
-    _blend_layer(arr, np.clip(wave_b3 * 34.0, 0.0, 1.0), (7, 24, 96), 0.94)
+    # Rim light biru halus di bawah kiri & kanan agar kartu mode terasa mengambang elegan
+    glow_bl = np.exp(-(((nx - 0.14) * 2.1) ** 2 + ((ny - 0.88) * 2.2) ** 2) * 1.6)
+    _blend_layer(arr, glow_bl, (29, 78, 216), 0.16)
 
-    # Ombak samping lembut
-    blob_r = 1.0 - np.hypot((nx - 1.06) * 3.1, (ny - 0.60) * 2.4)
-    _blend_layer(arr, np.clip(blob_r * 4.5, 0.0, 1.0), (20, 58, 184), 0.50)
-    blob_l = 1.0 - np.hypot((nx + 0.06) * 3.2, (ny - 0.72) * 2.4)
-    _blend_layer(arr, np.clip(blob_l * 4.5, 0.0, 1.0), (26, 72, 204), 0.40)
+    glow_br = np.exp(-(((nx - 0.86) * 2.1) ** 2 + ((ny - 0.86) * 2.2) ** 2) * 1.6)
+    _blend_layer(arr, glow_br, (14, 165, 233), 0.13)
 
     pil_img = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), mode="RGBA").resize((w, h), Image.BILINEAR)
-    draw = ImageDraw.Draw(pil_img)
 
+    # Aksen halus viewfinder kamera di 4 sudut layar (alpha-composited agar benar-benar lembut)
+    vf_layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(vf_layer)
+    m = max(22, int(min(w, h) * 0.036))
+    arm = max(18, int(min(w, h) * 0.032))
+    vf_col = (96, 165, 250, 72)
+    for (cx, cy, dx, dy) in (
+        (m, m, 1, 1),
+        (w - m, m, -1, 1),
+        (m, h - m, 1, -1),
+        (w - m, h - m, -1, -1),
+    ):
+        draw.line([(cx, cy), (cx + dx * arm, cy)], fill=vf_col, width=2)
+        draw.line([(cx, cy), (cx, cy + dy * arm)], fill=vf_col, width=2)
+    pil_img = Image.alpha_composite(pil_img, vf_layer)
+
+    # Siluet photobooth strip sangat lembut di tepi layar lebar (tanpa mengganggu konten utama)
     scale = min(w / 1200.0, h / 720.0)
-    if w >= 860:
-        ps = max(56, int(92 * scale))
-        _draw_polaroid(pil_img, int(w * 0.075), int(h * 0.43), ps, 14)
-        _draw_polaroid(pil_img, int(w * 0.112), int(h * 0.53), int(ps * 0.95), -14)
-        _draw_burst_lines(draw, int(w * 0.145), int(h * 0.365), -35, 3, max(12, 18 * scale), (251, 191, 36, 255), width=max(3, int(4 * scale)))
-
-        _draw_polaroid(pil_img, int(w * 0.892), int(h * 0.68), int(ps * 0.84), 10)
-        _draw_polaroid(pil_img, int(w * 0.932), int(h * 0.64), int(ps * 0.92), -14)
-        _draw_burst_lines(draw, int(w * 0.962), int(h * 0.53), -55, 3, max(11, 16 * scale), (251, 191, 36, 255), width=max(3, int(4 * scale)))
-
-        _draw_cute_camera(pil_img, int(w * 0.90), int(h * 0.22), max(74, int(116 * scale)), -12, outline_only=True)
-        _draw_sparkle(draw, w * 0.785, h * 0.17, max(10, 16 * scale), (74, 156, 255, 240))
-        _draw_sparkle(draw, w * 0.855, h * 0.40, max(9, 14 * scale), (38, 110, 242, 230))
-        _draw_sparkle(draw, w * 0.14, h * 0.70, max(9, 15 * scale), (138, 216, 255, 240))
+    if w >= 980:
+        sw = max(62, int(86 * scale))
+        _draw_minimal_filmstrip(pil_img, int(w * 0.085), int(h * 0.56), sw, 11, alpha_scale=0.9)
+        _draw_minimal_filmstrip(pil_img, int(w * 0.915), int(h * 0.52), int(sw * 0.94), -10, alpha_scale=0.85)
 
     return _cache_put(key, pil_img.convert("RGB"))
 
 
 def render_wave_strip(width: int, height: int, style: str = "header_sub") -> Image.Image:
-    """Render banner header/footer bergelombang tema laut (cepat + LRU cache)."""
+    """Render banner header/footer studio biru gelap minimalis dengan garis hairline rapi."""
     w = max(320, int(width))
-    h = max(24, int(height))
-    key = ("strip", style, w, h)
+    h = max(18, int(height))
+    key = ("strip_v3", style, w, h)
     cached = _cache_get(key)
     if cached is not None:
         return cached
 
-    gw, gh = max(240, w // 2), max(24, h // 2)
+    gw, gh = max(240, w // 2), max(12, h // 2)
     yy, xx = np.mgrid[0:gh, 0:gw].astype(np.float32)
     nx = xx / max(gw - 1, 1)
     ny = yy / max(gh - 1, 1)
@@ -573,56 +593,201 @@ def render_wave_strip(width: int, height: int, style: str = "header_sub") -> Ima
     arr[..., 3] = 255.0
 
     if style == "footer_studio":
-        top_c = np.array([4, 19, 59], dtype=np.float32)
-        bot_c = np.array([9, 34, 108], dtype=np.float32)
+        top_c = np.array([10, 20, 38], dtype=np.float32)
+        bot_c = np.array([8, 16, 32], dtype=np.float32)
         v = ny[..., None]
         arr[..., :3] = top_c * (1.0 - v) + bot_c * v
-        w1 = ny - (0.34 + 0.24 * np.sin(nx * 6.5 - 0.5))
-        _blend_layer(arr, np.clip(w1 * 12.0, 0.0, 1.0), (20, 74, 204), 0.58)
-        w2 = ny - (0.62 + 0.18 * np.cos(nx * 8.0 + 1.0))
-        _blend_layer(arr, np.clip(w2 * 14.0, 0.0, 1.0), (46, 134, 255), 0.45)
         pil_img = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), mode="RGBA").resize((w, h), Image.BILINEAR)
+        draw = ImageDraw.Draw(pil_img)
+        draw.line([(0, 0), (w, 0)], fill=(30, 51, 86, 255), width=1)
         return _cache_put(key, pil_img.convert("RGB"))
 
-    # Header biru laut mengalir mulus ke BG_DARK (#04133b) di bagian bawah
-    top_c = np.array([10, 42, 128], dtype=np.float32)
-    bot_c = np.array([4, 19, 59], dtype=np.float32)
+    # Header studio biru gelap dengan atmosfer lembut & aksen cincin lensa halus
+    top_c = np.array([14, 28, 54], dtype=np.float32)
+    bot_c = np.array([10, 20, 40], dtype=np.float32)
     v = np.clip(ny, 0.0, 1.0)[..., None]
     arr[..., :3] = top_c * (1.0 - v) + bot_c * v
 
-    # Gelombang laut lapis 1 & 2 (lebih berkarakter & hidup)
-    w1 = (0.62 + 0.24 * np.sin(nx * 5.8 - 0.7) + 0.15 * nx) - ny
-    _blend_layer(arr, np.clip(w1 * 12.0, 0.0, 1.0), (18, 68, 196), 0.58)
+    tr_glow = np.exp(-(((nx - 0.88) * 1.9) ** 2 + ((ny - 0.25) * 1.7) ** 2) * 1.7)
+    _blend_layer(arr, tr_glow, (37, 99, 235), 0.22)
 
-    w2 = (0.36 + 0.22 * np.sin(nx * 7.2 + 0.8) + 0.18 * nx) - ny
-    _blend_layer(arr, np.clip(w2 * 12.0, 0.0, 1.0), (42, 128, 255), 0.48)
-
-    # Kilau biru aqua halus di sudut kanan atas
-    tr_glow = np.exp(-(((nx - 0.88) * 2.2) ** 2 + ((ny - 0.22) * 1.8) ** 2) * 1.8)
-    _blend_layer(arr, tr_glow, (72, 166, 255), 0.48)
-
-    # Haluskan tepi bawah agar 100% menyatu ke BG_DARK (#04133b) tanpa garis potong
-    fade = np.clip((ny - 0.80) / 0.20, 0.0, 1.0)
-    _blend_layer(arr, fade, (4, 19, 59), 1.0)
+    mid_glow = np.exp(-(((nx - 0.50) * 2.2) ** 2 + ((ny - 0.10) * 2.5) ** 2) * 1.9)
+    _blend_layer(arr, mid_glow, (56, 189, 248), 0.11)
 
     pil_img = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), mode="RGBA").resize((w, h), Image.BILINEAR)
-    draw = ImageDraw.Draw(pil_img)
+    accent_layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(accent_layer)
 
-    if style == "header_template" and w >= 720:
-        _draw_cute_camera(pil_img, int(w * 0.785), int(h * 0.50), max(64, int(h * 0.62)), -11)
-        _draw_burst_lines(draw, int(w * 0.845), int(h * 0.26), -40, 3, max(10, h * 0.10), (251, 191, 36, 255), width=3)
-        _draw_polaroid(pil_img, int(w * 0.922), int(h * 0.48), max(46, int(h * 0.42)), -14)
-        _draw_polaroid(pil_img, int(w * 0.976), int(h * 0.70), max(38, int(h * 0.34)), 12)
-        _draw_sparkle(draw, w * 0.68, h * 0.48, 10, (238, 248, 255, 240))
-        _draw_sparkle(draw, w * 0.895, h * 0.80, 7, (195, 232, 255, 220))
-    elif style == "header_studio" and w >= 700:
-        _draw_sparkle(draw, w * 0.485, h * 0.52, 11, (96, 206, 255, 240))
-        _draw_sparkle(draw, w * 0.51, h * 0.28, 5, (186, 234, 255, 215))
-    else:
-        _draw_sparkle(draw, w * 0.91, h * 0.46, 10, (130, 212, 255, 230))
-        _draw_sparkle(draw, w * 0.94, h * 0.26, 5, (230, 246, 255, 210))
+    # Aksen cincin lensa geometris transparan sangat halus di sisi kanan (alpha-composited)
+    if w >= 720 and h >= 56:
+        rcx = int(w * 0.80)
+        rcy = int(h * 0.50)
+        for rad, alp in ((int(h * 0.58), 32), (int(h * 0.92), 20), (int(h * 1.28), 12)):
+            draw.ellipse((rcx - rad, rcy - rad, rcx + rad, rcy + rad), outline=(96, 165, 250, alp), width=1)
 
+    # Garis hairline biru bawah dengan aksen sorot lembut di tengah
+    draw.line([(0, h - 1), (w, h - 1)], fill=(30, 51, 86, 255), width=1)
+    glow_x0 = int(w * 0.22)
+    glow_x1 = int(w * 0.78)
+    draw.line([(glow_x0, h - 1), (glow_x1, h - 1)], fill=(56, 189, 248, 92), width=1)
+
+    pil_img = Image.alpha_composite(pil_img, accent_layer)
     return _cache_put(key, pil_img.convert("RGB"))
+
+
+def render_showcase_backdrop(width: int, height: int) -> Image.Image:
+    """Latar panggung studio biru berpendar halus untuk Preview Template."""
+    w, h = max(200, int(width)), max(200, int(height))
+    key = ("showcase_bg_v2", w, h)
+    cached = _cache_get(key)
+    if cached is not None:
+        return cached
+
+    gw, gh = max(90, w // 4), max(90, h // 4)
+    yy, xx = np.mgrid[0:gh, 0:gw].astype(np.float32)
+    nx = xx / max(gw - 1, 1)
+    ny = yy / max(gh - 1, 1)
+
+    base_top = np.array([13, 25, 48], dtype=np.float32)
+    base_bot = np.array([8, 16, 33], dtype=np.float32)
+    v = ny[..., None]
+    arr = np.zeros((gh, gw, 4), dtype=np.float32)
+    arr[..., 3] = 255.0
+    arr[..., :3] = base_top * (1.0 - v) + base_bot * v
+
+    # Spotlight lembut di belakang bingkai template agar template terlihat menonjol
+    spot = np.exp(-(((nx - 0.50) * 1.75) ** 2 + ((ny - 0.48) * 1.65) ** 2) * 1.8)
+    _blend_layer(arr, spot, (37, 99, 235), 0.28)
+    core = np.exp(-(((nx - 0.50) * 2.7) ** 2 + ((ny - 0.46) * 2.5) ** 2) * 2.0)
+    _blend_layer(arr, core, (56, 189, 248), 0.14)
+
+    pil_img = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), mode="RGBA").resize((w, h), Image.BILINEAR)
+    overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(overlay)
+
+    # Cincin halus di belakang panggung + siku viewfinder kamera di 4 sudut (alpha-composited)
+    cx, cy = w // 2, h // 2
+    r_main = int(min(w, h) * 0.41)
+    r_inner = int(min(w, h) * 0.28)
+    draw.ellipse((cx - r_main, cy - r_main, cx + r_main, cy + r_main), outline=(96, 165, 250, 34), width=1)
+    draw.ellipse((cx - r_inner, cy - r_inner, cx + r_inner, cy + r_inner), outline=(56, 189, 248, 22), width=1)
+
+    m = 18
+    arm = 18
+    vf = (96, 165, 250, 115)
+    for (x, y, dx, dy) in ((m, m, 1, 1), (w - m, m, -1, 1), (m, h - m, 1, -1), (w - m, h - m, -1, -1)):
+        draw.line([(x, y), (x + dx * arm, y)], fill=vf, width=2)
+        draw.line([(x, y), (x, y + dy * arm)], fill=vf, width=2)
+
+    pil_img = Image.alpha_composite(pil_img, overlay)
+    return _cache_put(key, pil_img.convert("RGB"))
+
+
+def render_slot_badge(width: int = 56, height: int = 20) -> Image.Image:
+    """Latar pill kaca biru gelap transparan untuk badge jumlah foto pada kartu template."""
+    w, h = max(44, int(width)), max(18, int(height))
+    key = ("slot_badge_v1", w, h)
+    cached = _cache_get(key)
+    if cached is not None:
+        return cached
+    s = 2
+    W, H = w * s, h * s
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle(
+        (2, 2, W - 3, H - 3),
+        radius=H // 2 - 2,
+        fill=(11, 24, 48, 225),
+        outline=(56, 189, 248, 160),
+        width=2,
+    )
+    return _cache_put(key, img.resize((w, h), Image.LANCZOS))
+
+
+def render_search_icon(size: int = 16) -> Image.Image:
+    """Ikon kaca pembesar garis tipis minimalis (anti-aliased, tanpa ketergantungan font)."""
+    key = ("search_icon_v1", size)
+    cached = _cache_get(key)
+    if cached is not None:
+        return cached
+    s = max(12, int(size)) * 2
+    img = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    col = (96, 165, 250, 235)
+    lw = max(3, s // 10)
+    r = int(s * 0.28)
+    cx = cy = int(s * 0.42)
+    d.ellipse((cx - r, cy - r, cx + r, cy + r), outline=col, width=lw)
+    x0 = cx + int(r * 0.72)
+    y0 = cy + int(r * 0.72)
+    x1 = int(s * 0.84)
+    y1 = int(s * 0.84)
+    d.line([(x0, y0), (x1, y1)], fill=col, width=lw)
+    return _cache_put(key, img.resize((size, size), Image.LANCZOS))
+
+
+def draw_step_pills(
+    canvas: tk.Canvas,
+    cx: int,
+    cy: int,
+    active_step: int = 1,
+    steps: tuple[str, ...] = ("Template", "Preview", "Studio"),
+):
+    """Gambar indikator langkah photobooth minimalis (1 Template · 2 Preview · 3 Studio) di Canvas header."""
+    font_num = ("Segoe UI", 9, "bold")
+    font_lbl = ("Segoe UI", 10, "bold")
+    gap = 10
+    sep_w = 18
+    items = []
+    total_w = 0
+
+    for idx, label in enumerate(steps, start=1):
+        tmp = canvas.create_text(0, -200, text=label, font=font_lbl, anchor="w")
+        tb = canvas.bbox(tmp)
+        canvas.delete(tmp)
+        lw = (tb[2] - tb[0]) if tb else 56
+        item_w = 22 + 6 + lw
+        items.append((idx, label, item_w))
+        total_w += item_w
+        if idx < len(steps):
+            total_w += gap * 2 + sep_w
+
+    cur_x = cx - total_w // 2
+    for idx, label, item_w in items:
+        is_active = idx == active_step
+        is_done = idx < active_step
+
+        # Lingkaran nomor / centang
+        r = 10
+        ncx = cur_x + r
+        if is_active:
+            dot_fill, dot_outline, dot_fg = BLUE, CYAN, FG_TEXT
+            lbl_fg = FG_TEXT
+        elif is_done:
+            dot_fill, dot_outline, dot_fg = "#132c52", BLUE_LIGHT, CYAN
+            lbl_fg = FG_SOFT
+        else:
+            dot_fill, dot_outline, dot_fg = BG_CARD, BORDER, FG_MUTED
+            lbl_fg = FG_MUTED
+
+        canvas.create_oval(ncx - r, cy - r, ncx + r, cy + r, fill=dot_fill, outline=dot_outline, width=1)
+        if is_done:
+            # Tanda centang vektor presisi (bebas masalah font glyph di semua OS)
+            canvas.create_line(
+                ncx - 4, cy, ncx - 1, cy + 3, ncx + 4, cy - 3,
+                fill=dot_fg, width=2, capstyle="round", joinstyle="round",
+            )
+        else:
+            canvas.create_text(ncx, cy, text=str(idx), font=font_num, fill=dot_fg)
+        canvas.create_text(cur_x + 28, cy, text=label, font=font_lbl, fill=lbl_fg, anchor="w")
+
+        cur_x += item_w
+        if idx < len(steps):
+            line_x0 = cur_x + gap
+            line_x1 = line_x0 + sep_w
+            line_col = BLUE_LIGHT if is_done else BORDER
+            canvas.create_line(line_x0, cy, line_x1, cy, fill=line_col, width=1)
+            cur_x = line_x1 + gap
 
 
 # ── Komponen Kartu & Ikon Anti-Aliased ────────────────────────────
@@ -632,9 +797,9 @@ def render_pill_button_image(
     height: int,
     hovered: bool = False,
 ) -> Image.Image:
-    """Render tombol pill '← Kembali' transparan penuh dengan border biru bercahaya."""
+    """Render tombol pill '← Kembali' bergaya studio modern (bersih, tipis, elegan)."""
     w, h = max(60, int(width)), max(28, int(height))
-    key = ("pill_btn", w, h, hovered)
+    key = ("pill_btn_v2", w, h, hovered)
     cached = _cache_get(key)
     if cached is not None:
         return cached
@@ -643,16 +808,129 @@ def render_pill_button_image(
     W, H = w * s, h * s
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    r = H // 2 - 4
+    r = max(16, int(H * 0.28))
 
-    fill = (28, 76, 192, 235) if hovered else (16, 48, 134, 220)
-    glow = (96, 186, 255, 115) if hovered else (68, 152, 255, 85)
-    stroke = (128, 206, 255, 255) if hovered else (74, 158, 255, 240)
+    fill = (29, 53, 96, 242) if hovered else (20, 36, 66, 235)
+    stroke = (59, 130, 246, 255) if hovered else (38, 64, 108, 240)
 
-    d.rounded_rectangle((2, 2, W - 3, H - 3), radius=r + 2, outline=glow, width=6)
-    d.rounded_rectangle((6, 6, W - 7, H - 7), radius=r, fill=fill, outline=stroke, width=4)
-
+    d.rounded_rectangle((2, 2, W - 3, H - 3), radius=r, fill=fill, outline=stroke, width=2)
     return _cache_put(key, img.resize((w, h), Image.LANCZOS))
+
+
+def _draw_vector_camera_icon(draw: ImageDraw.ImageDraw, cx: int, cy: int, size: int, stroke=(248, 250, 252, 255), accent=(96, 165, 250, 255)):
+    """Ikon garis minimalis 1 orang untuk mode SOLO (hanya 2 bentuk geometris bersih)."""
+    lw = max(4, size // 12)
+    hr = max(8, int(size * 0.20))
+    hy = cy - int(size * 0.16)
+    draw.ellipse((cx - hr, hy - hr, cx + hr, hy + hr), outline=stroke, width=lw)
+
+    sw = int(size * 0.64)
+    sh = int(size * 0.38)
+    ay = cy + int(size * 0.10)
+    draw.arc((cx - sw // 2, ay, cx + sw // 2, ay + sh * 2), 192, 348, fill=accent, width=lw)
+
+
+def _draw_vector_together_icon(draw: ImageDraw.ImageDraw, cx: int, cy: int, size: int, stroke=(248, 250, 252, 255), accent=(56, 189, 248, 255)):
+    """Ikon garis minimalis 2 orang untuk mode PLAY TOGETHER (bersih tanpa kotak berlebih)."""
+    lw = max(4, size // 13)
+    hr = max(7, int(size * 0.165))
+    hy = cy - int(size * 0.16)
+    dx = int(size * 0.21)
+
+    # Orang kiri (putih)
+    lx = cx - dx
+    draw.ellipse((lx - hr, hy - hr, lx + hr, hy + hr), outline=stroke, width=lw)
+    sw = int(size * 0.48)
+    sh = int(size * 0.32)
+    ay = cy + int(size * 0.09)
+    draw.arc((lx - sw // 2, ay, lx + sw // 2, ay + sh * 2), 194, 346, fill=stroke, width=lw)
+
+    # Orang kanan (sky-blue)
+    rx = cx + dx
+    draw.ellipse((rx - hr, hy - hr, rx + hr, hy + hr), outline=accent, width=lw)
+    draw.arc((rx - sw // 2, ay, rx + sw // 2, ay + sh * 2), 194, 346, fill=accent, width=lw)
+
+
+def render_mode_card_image(
+    width: int,
+    height: int,
+    variant: str = "solo",
+    hovered: bool = False,
+) -> Image.Image:
+    """Render kartu pilihan mode Home (SOLO / PLAY TOGETHER) bergaya Studio Biru elegan."""
+    w, h = max(180, int(width)), max(140, int(height))
+    key = ("mode_card_v3", w, h, variant, hovered)
+    cached = _cache_get(key)
+    if cached is not None:
+        return cached
+
+    is_solo = variant == "solo"
+    gw, gh = max(90, w // 2), max(70, h // 2)
+    yy, xx = np.mgrid[0:gh, 0:gw].astype(np.float32)
+    nx = xx / max(gw - 1, 1)
+    ny = yy / max(gh - 1, 1)
+
+    if is_solo:
+        top_rgb = (24, 48, 88) if hovered else (16, 32, 60)
+        bot_rgb = (16, 32, 62) if hovered else (12, 23, 44)
+        glow_rgb = (59, 130, 246)
+        border_col = (59, 130, 246, 255) if hovered else (35, 60, 102, 235)
+        badge_fill = (37, 99, 235, 64) if hovered else (37, 99, 235, 38)
+        badge_ring = (96, 165, 250, 210) if hovered else (59, 130, 246, 135)
+    else:
+        top_rgb = (22, 52, 96) if hovered else (15, 34, 64)
+        bot_rgb = (14, 34, 66) if hovered else (11, 24, 46)
+        glow_rgb = (56, 189, 248)
+        border_col = (56, 189, 248, 255) if hovered else (34, 64, 108, 235)
+        badge_fill = (14, 165, 233, 64) if hovered else (14, 165, 233, 36)
+        badge_ring = (125, 211, 252, 210) if hovered else (56, 189, 248, 135)
+
+    v = ny[..., None]
+    arr = np.zeros((gh, gw, 4), dtype=np.float32)
+    arr[..., 3] = 255.0
+    arr[..., :3] = np.array(top_rgb, dtype=np.float32) * (1.0 - v) + np.array(bot_rgb, dtype=np.float32) * v
+
+    # Ambient studio light lembut dari sudut kiri atas
+    spot = np.exp(-(((nx - 0.18) * 1.9) ** 2 + ((ny - 0.15) * 2.1) ** 2) * 1.9)
+    _blend_layer(arr, spot, glow_rgb, 0.22 if hovered else 0.12)
+
+    img = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), mode="RGBA").resize((w, h), Image.BILINEAR)
+
+    s = 2
+    W, H = w * s, h * s
+    rad = max(24, int(min(W, H) * 0.10))
+    mask = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(mask).rounded_rectangle((2, 2, W - 3, H - 3), radius=rad, fill=255)
+    img.putalpha(mask.resize((w, h), Image.LANCZOS))
+
+    overlay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(overlay)
+    # Border 1px tajam (2px pada 2x supersampling) + highlight tipis atas
+    d.rounded_rectangle((2, 2, W - 3, H - 3), radius=rad, outline=border_col, width=3 if hovered else 2)
+    d.line([(rad, 4), (W - rad, 4)], fill=(147, 197, 253, 95 if hovered else 42), width=2)
+
+    # Lencana lingkaran transparan halus dengan ikon garis minimalis di kiri atas kartu
+    badge_size = max(72, int(H * 0.24))
+    bx = max(44, int(W * 0.09))
+    by = max(38, int(H * 0.13))
+    d.ellipse(
+        (bx, by, bx + badge_size, by + badge_size),
+        fill=badge_fill,
+        outline=badge_ring,
+        width=2,
+    )
+    icx, icy = bx + badge_size // 2, by + badge_size // 2
+    if is_solo:
+        _draw_vector_camera_icon(d, icx, icy, int(badge_size * 0.62))
+    else:
+        _draw_vector_together_icon(d, icx, icy, int(badge_size * 0.68))
+
+    # Garis pemisah tipis halus di atas area aksi bawah
+    foot_y = int(H * 0.74)
+    d.line([(bx, foot_y), (W - bx, foot_y)], fill=(59, 130, 246, 56 if hovered else 30), width=2)
+
+    img = Image.alpha_composite(img, overlay.resize((w, h), Image.LANCZOS))
+    return _cache_put(key, img)
 
 
 def render_glossy_button_image(
@@ -661,11 +939,11 @@ def render_glossy_button_image(
     top_rgb: tuple[int, int, int],
     bot_rgb: tuple[int, int, int],
     border_rgb: tuple[int, int, int],
-    radius: int = 24,
+    radius: int = 20,
 ) -> Image.Image:
-    """Render kartu tombol glossy bergradien halus untuk HomePage."""
+    """Render kartu tombol bergradien halus (dipertahankan untuk kompatibilitas)."""
     w, h = max(40, int(width)), max(40, int(height))
-    key = ("glossy", w, h, top_rgb, bot_rgb, border_rgb, radius)
+    key = ("glossy_v2", w, h, top_rgb, bot_rgb, border_rgb, radius)
     cached = _cache_get(key)
     if cached is not None:
         return cached
@@ -676,167 +954,146 @@ def render_glossy_button_image(
     nx = xx / max(gw - 1, 1)
 
     t = np.clip(ny * 0.85 + nx * 0.15, 0.0, 1.0)[..., None]
-    top = np.array(top_rgb, dtype=np.float32)
-    bot = np.array(bot_rgb, dtype=np.float32)
-
     arr = np.zeros((gh, gw, 4), dtype=np.float32)
-    arr[..., :3] = top * (1.0 - t) + bot * t
+    arr[..., :3] = np.array(top_rgb, dtype=np.float32) * (1.0 - t) + np.array(bot_rgb, dtype=np.float32) * t
     arr[..., 3] = 255.0
 
-    gloss_tl = np.exp(-(((nx - 0.16) * 2.1) ** 2 + ((ny - 0.12) * 2.6) ** 2) * 2.5)
-    _blend_layer(arr, gloss_tl, (255, 255, 255), 0.25)
-    arc_bl = 1.0 - np.hypot((nx - 0.08) * 3.0, (ny - 0.98) * 2.8)
-    _blend_layer(arr, np.clip(arc_bl * 8.0, 0.0, 1.0), (255, 255, 255), 0.15)
-
     img = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), mode="RGBA").resize((w, h), Image.BILINEAR)
-
     mask = Image.new("L", (w * 2, h * 2), 0)
-    md = ImageDraw.Draw(mask)
-    md.rounded_rectangle((2, 2, w * 2 - 3, h * 2 - 3), radius=radius * 2, fill=255)
-    mask = mask.resize((w, h), Image.LANCZOS)
-    img.putalpha(mask)
+    ImageDraw.Draw(mask).rounded_rectangle((2, 2, w * 2 - 3, h * 2 - 3), radius=radius * 2, fill=255)
+    img.putalpha(mask.resize((w, h), Image.LANCZOS))
 
     border_layer = Image.new("RGBA", (w * 2, h * 2), (0, 0, 0, 0))
-    bd = ImageDraw.Draw(border_layer)
-    bd.rounded_rectangle((3, 3, w * 2 - 4, h * 2 - 4), radius=radius * 2, outline=border_rgb + (220,), width=4)
-    border_layer = border_layer.resize((w, h), Image.LANCZOS)
-    img = Image.alpha_composite(img, border_layer)
+    ImageDraw.Draw(border_layer).rounded_rectangle(
+        (2, 2, w * 2 - 3, h * 2 - 3), radius=radius * 2, outline=border_rgb + (210,), width=3
+    )
+    img = Image.alpha_composite(img, border_layer.resize((w, h), Image.LANCZOS))
     return _cache_put(key, img)
 
 
-def render_create_template_icon(size: int = 72) -> Image.Image:
+def render_create_template_icon(size: int = 64) -> Image.Image:
     s = size * 2
     img = Image.new("RGBA", (s, s), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
 
-    pad = int(s * 0.16)
-    x0, y0, x1, y1 = pad, pad, s - int(pad * 1.45), s - int(pad * 1.45)
-    d.rounded_rectangle((x0, y0, x1, y1), radius=int(s * 0.10), outline=(245, 250, 255, 255), width=max(5, s // 22))
-    iw, ih = x1 - x0, y1 - y0
-    d.polygon(
-        [(x0 + 8, y1 - 8), (x0 + iw * 0.36, y0 + ih * 0.48), (x0 + iw * 0.64, y1 - 8)],
-        outline=(245, 250, 255, 255),
-        width=max(4, s // 26),
+    # Lingkaran lembut biru studio dengan tanda '+' bersih di tengah
+    pad = int(s * 0.12)
+    d.ellipse(
+        (pad, pad, s - pad, s - pad),
+        fill=(22, 46, 88, 225),
+        outline=(56, 189, 248, 220),
+        width=max(3, s // 28),
     )
-    sr = max(6, int(iw * 0.11))
-    sx, sy = x0 + int(iw * 0.68), y0 + int(ih * 0.30)
-    d.ellipse((sx - sr, sy - sr, sx + sr, sy + sr), fill=(245, 250, 255, 255))
-
-    pr = int(s * 0.21)
-    pcx, pcy = int(s * 0.72), int(s * 0.72)
-    d.ellipse((pcx - pr - 4, pcy - pr - 4, pcx + pr + 4, pcy + pr + 4), fill=(11, 38, 110, 255))
-    d.ellipse((pcx - pr, pcy - pr, pcx + pr, pcy + pr), fill=(62, 192, 255, 255))
-    arm = int(pr * 0.48)
-    lw = max(5, s // 22)
-    d.line([(pcx - arm, pcy), (pcx + arm, pcy)], fill=(6, 22, 70, 255), width=lw)
-    d.line([(pcx, pcy - arm), (pcx, pcy + arm)], fill=(6, 22, 70, 255), width=lw)
-
+    cx = cy = s // 2
+    arm = int(s * 0.18)
+    lw = max(4, s // 20)
+    d.line([(cx - arm, cy), (cx + arm, cy)], fill=(248, 250, 252, 255), width=lw)
+    d.line([(cx, cy - arm), (cx, cy + arm)], fill=(248, 250, 252, 255), width=lw)
     return img.resize((size, size), Image.LANCZOS)
 
 
-def render_brand_camera_icon(size: int = 34) -> Image.Image:
-    key = ("brand_cam", size)
+def render_brand_camera_icon(size: int = 32) -> Image.Image:
+    """Logo lensa minimalis ultra-bersih FotoSkuy (bingkai viewfinder tipis + titik lensa biru)."""
+    key = ("brand_cam_v3", size)
     cached = _cache_get(key)
     if cached is not None:
         return cached
-    icon_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "fotoskuy_icon.png")
-    if os.path.isfile(icon_path):
-        try:
-            with Image.open(icon_path) as src:
-                resized = src.convert("RGBA").resize((size, size), Image.LANCZOS)
-            return _cache_put(key, resized)
-        except Exception:
-            pass
-    s = size * 2
+    s = max(24, int(size)) * 2
     img = Image.new("RGBA", (s, s), (0, 0, 0, 0))
-    _draw_cute_camera(img, s // 2, int(s * 0.54), int(s * 0.74), 0, outline_only=False)
+    d = ImageDraw.Draw(img)
+
+    # Bingkai lensa terbuka yang sangat simpel (tanpa blok warna padat berat)
+    pad = max(6, int(s * 0.11))
+    lw = max(4, s // 15)
+    d.rounded_rectangle(
+        (pad, pad, s - pad, s - pad),
+        radius=int(s * 0.24),
+        fill=(15, 32, 62, 165),
+        outline=(96, 165, 250, 240),
+        width=lw,
+    )
+    # Satu titik lensa biru langit lembut di tengah
+    cx = cy = s // 2
+    r_dot = max(5, int(s * 0.145))
+    d.ellipse((cx - r_dot, cy - r_dot, cx + r_dot, cy + r_dot), fill=(56, 189, 248, 255))
+
     return _cache_put(key, img.resize((size, size), Image.LANCZOS))
 
 
-def render_underline_accent(width: int = 180, height: int = 16) -> Image.Image:
-    key = ("underline", width, height)
+def render_underline_accent(width: int = 160, height: int = 10) -> Image.Image:
+    """Garis aksen biru minimalis tipis (menggantikan lengkungan kuning kartun)."""
+    key = ("underline_v2", width, height)
     cached = _cache_get(key)
     if cached is not None:
         return cached
-    w, h = width * 2, height * 2
+    w, h = max(40, int(width)) * 2, max(6, int(height)) * 2
     img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    pts = []
-    for i in range(25):
-        t = i / 24.0
-        x = 10 + (w - 20) * t
-        y = h * 0.72 - (h * 0.42) * math.sin(t * math.pi)
-        pts.append((x, y))
-    for i in range(len(pts) - 1):
-        t = i / (len(pts) - 1)
-        thick = max(4, int(4 + 6 * math.sin(t * math.pi)))
-        d.line([pts[i], pts[i + 1]], fill=(251, 191, 36, 255), width=thick)
+    cy = h // 2
+    d.rounded_rectangle((4, cy - 3, w - 4, cy + 3), radius=3, fill=(56, 189, 248, 210))
     return _cache_put(key, img.resize((width, height), Image.LANCZOS))
 
 
-def render_arrow_circle_icon(size: int = 30, hovered: bool = False) -> Image.Image:
-    key = ("arrow_circle", size, hovered)
+def render_arrow_circle_icon(size: int = 28, hovered: bool = False) -> Image.Image:
+    key = ("arrow_circle_v2", size, hovered)
     cached = _cache_get(key)
     if cached is not None:
         return cached
     s = size * 2
     img = Image.new("RGBA", (s, s), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    fill = (78, 172, 255, 255) if hovered else (38, 132, 255, 255)
-    ring = (176, 224, 255, 235) if hovered else (112, 188, 255, 190)
-    d.ellipse((3, 3, s - 4, s - 4), fill=fill, outline=ring, width=3)
+    fill = (37, 99, 235, 255) if hovered else (24, 43, 77, 255)
+    ring = (96, 165, 250, 255) if hovered else (46, 76, 128, 210)
+    d.ellipse((3, 3, s - 4, s - 4), fill=fill, outline=ring, width=2)
     cy = s // 2
-    lw = max(4, s // 11)
-    d.line([(s * 0.30, cy), (s * 0.68, cy)], fill=(255, 255, 255, 255), width=lw)
-    d.line([(s * 0.52, s * 0.32), (s * 0.70, cy)], fill=(255, 255, 255, 255), width=lw)
-    d.line([(s * 0.52, s * 0.68), (s * 0.70, cy)], fill=(255, 255, 255, 255), width=lw)
+    lw = max(3, s // 13)
+    arrow_col = (248, 250, 252, 255) if hovered else (147, 197, 253, 240)
+    d.line([(s * 0.32, cy), (s * 0.66, cy)], fill=arrow_col, width=lw)
+    d.line([(s * 0.52, s * 0.34), (s * 0.68, cy)], fill=arrow_col, width=lw)
+    d.line([(s * 0.52, s * 0.66), (s * 0.68, cy)], fill=arrow_col, width=lw)
     return _cache_put(key, img.resize((size, size), Image.LANCZOS))
 
 
 def render_dashed_create_card(width: int, height: int, hovered: bool = False) -> Image.Image:
-    """Render kartu 'BUAT TEMPLATE' bergaris putus-putus cyan bercahaya dengan ombak bawah."""
+    """Render kartu 'Buat Template' bergaya studio dengan pendar biru halus."""
     w, h = max(160, int(width)), max(160, int(height))
-    key = ("dashed_card", w, h, hovered)
+    key = ("dashed_card_v3", w, h, hovered)
     cached = _cache_get(key)
     if cached is not None:
         return cached
 
-    # Gradient + gelombang di ukuran normal, lalu border tajam 2x
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
     nx = xx / max(w - 1, 1)
     ny = yy / max(h - 1, 1)
 
     arr = np.zeros((h, w, 4), dtype=np.float32)
     arr[..., 3] = 255.0
-    top_rgb = (18, 60, 160) if hovered else (12, 42, 120)
-    bot_rgb = (11, 38, 110) if hovered else (8, 28, 86)
+    top_rgb = (21, 42, 78) if hovered else (14, 28, 52)
+    bot_rgb = (13, 27, 52) if hovered else (10, 20, 38)
     v = ny[..., None]
     arr[..., :3] = np.array(top_rgb, dtype=np.float32) * (1.0 - v) + np.array(bot_rgb, dtype=np.float32) * v
 
-    wave = ny - (0.76 + 0.055 * np.sin(nx * 6.8 + 0.5))
-    _blend_layer(arr, np.clip(wave * 18.0, 0.0, 1.0), (30, 92, 224), 0.52)
+    # Pendar spotlight lembut di belakang ikon '+' agar kartu terasa hidup
+    glow = np.exp(-(((nx - 0.50) * 2.1) ** 2 + ((ny - 0.38) * 2.1) ** 2) * 2.0)
+    _blend_layer(arr, glow, (56, 189, 248), 0.24 if hovered else 0.13)
 
     img = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), mode="RGBA")
 
-    # Mask & dashed border 2x supersampled
     s = 2
     W, H = w * s, h * s
     mask = Image.new("L", (W, H), 0)
-    md = ImageDraw.Draw(mask)
-    rad = 34
-    md.rounded_rectangle((4, 4, W - 5, H - 5), radius=rad, fill=255)
+    rad = 30
+    ImageDraw.Draw(mask).rounded_rectangle((2, 2, W - 3, H - 3), radius=rad, fill=255)
     img.putalpha(mask.resize((w, h), Image.LANCZOS))
 
     overlay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(overlay)
-    border_col = (110, 218, 255, 255) if hovered else (56, 192, 255, 240)
-    glow_col = (72, 196, 255, 130) if hovered else (51, 177, 255, 95)
-    d.rounded_rectangle((6, 6, W - 7, H - 7), radius=rad, outline=glow_col, width=7)
+    border_col = (56, 189, 248, 250) if hovered else (59, 130, 246, 165)
 
-    pad = 16
-    dash = 24
-    gap = 15
-    lw = 5
+    pad = 8
+    dash = 20
+    gap = 14
+    lw = 3
     x = pad + rad // 2
     while x < W - pad - rad // 2:
         x2 = min(x + dash, W - pad - rad // 2)
@@ -856,76 +1113,83 @@ def render_dashed_create_card(width: int, height: int, hovered: bool = False) ->
     d.arc((pad, H - pad - cr * 2, pad + cr * 2, H - pad), 90, 180, fill=border_col, width=lw)
     d.arc((W - pad - cr * 2, H - pad - cr * 2, W - pad, H - pad), 0, 90, fill=border_col, width=lw)
 
-    icon = render_create_template_icon(size=int(min(w, h) * 0.28))
+    icon = render_create_template_icon(size=int(min(w, h) * 0.25))
     icon_2x = icon.resize((icon.width * 2, icon.height * 2), Image.LANCZOS)
     ix = (W - icon_2x.width) // 2
-    iy = int(H * 0.17)
+    iy = int(H * 0.23)
     overlay.alpha_composite(icon_2x, (ix, iy))
-
-    _draw_burst_lines(d, ix - 22, iy + icon_2x.height // 2, 180, 3, 18, (64, 198, 255, 225), width=6)
-    _draw_burst_lines(d, ix + icon_2x.width + 22, iy + icon_2x.height // 2, 0, 3, 18, (64, 198, 255, 225), width=6)
 
     img = Image.alpha_composite(img, overlay.resize((w, h), Image.LANCZOS))
     return _cache_put(key, img)
 
 
 def render_template_card_bg(width: int, height: int, hovered: bool = False) -> Image.Image:
-    """Render latar kartu template biru laut berborder cahaya + panah lingkaran biru."""
+    """Render kartu template studio biru hidup dengan panggung berpendar & aksen viewfinder saat hover."""
     w, h = max(160, int(width)), max(160, int(height))
-    key = ("tmpl_card_bg", w, h, hovered)
+    key = ("tmpl_card_bg_v3", w, h, hovered)
     cached = _cache_get(key)
     if cached is not None:
         return cached
 
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    nx = xx / max(w - 1, 1)
     ny = yy / max(h - 1, 1)
 
     arr = np.zeros((h, w, 4), dtype=np.float32)
     arr[..., 3] = 255.0
-    top_rgb = (22, 62, 164) if hovered else (14, 42, 118)
-    bot_rgb = (13, 38, 108) if hovered else (9, 28, 82)
+    top_rgb = (24, 46, 84) if hovered else (17, 32, 59)
+    bot_rgb = (15, 29, 54) if hovered else (12, 23, 44)
     v = ny[..., None]
     arr[..., :3] = np.array(top_rgb, dtype=np.float32) * (1.0 - v) + np.array(bot_rgb, dtype=np.float32) * v
 
-    # Kilau bawah lembut di area judul kartu
-    bot_band = np.clip((ny - 0.78) * 5.0, 0.0, 1.0)
-    _blend_layer(arr, bot_band, (28, 76, 194) if hovered else (18, 52, 144), 0.35)
+    # Pendar cahaya biru lembut di area atas kartu agar terasa berdimensi & hidup
+    top_spot = np.exp(-(((nx - 0.50) * 1.9) ** 2 + ((ny - 0.34) * 2.1) ** 2) * 1.8)
+    _blend_layer(arr, top_spot, (59, 130, 246), 0.24 if hovered else 0.11)
 
     img = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), mode="RGBA")
 
     s = 2
     W, H = w * s, h * s
     mask = Image.new("L", (W, H), 0)
-    md = ImageDraw.Draw(mask)
-    rad = 34
-    md.rounded_rectangle((4, 4, W - 5, H - 5), radius=rad, fill=255)
+    rad = 30
+    ImageDraw.Draw(mask).rounded_rectangle((2, 2, W - 3, H - 3), radius=rad, fill=255)
     img.putalpha(mask.resize((w, h), Image.LANCZOS))
 
     overlay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(overlay)
-    border_col = (94, 184, 255, 255) if hovered else (54, 112, 224, 225)
-    glow_col = (72, 168, 255, 110) if hovered else (40, 96, 204, 65)
-    d.rounded_rectangle((3, 3, W - 4, H - 4), radius=rad, outline=glow_col, width=7)
-    d.rounded_rectangle((6, 6, W - 7, H - 7), radius=rad - 2, outline=border_col, width=4)
+    border_col = (59, 130, 246, 255) if hovered else (34, 58, 98, 225)
+    d.rounded_rectangle((2, 2, W - 3, H - 3), radius=rad, outline=border_col, width=3 if hovered else 2)
+    # Kilau kaca tipis di tepi atas kartu
+    d.line([(rad, 4), (W - rad, 4)], fill=(147, 197, 253, 95 if hovered else 42), width=2)
 
-    # Kotak lembut area thumbnail di bagian atas kartu
-    pad_x = 28
-    pad_top = 24
+    # Panggung gelap biru dengan sorot lembut di tengah untuk thumbnail template
+    pad_x = 24
+    pad_top = 22
     stage_bot = int(H * 0.77)
+    stage_fill = (10, 20, 40, 225) if hovered else (8, 16, 32, 225)
+    stage_outline = (56, 189, 248, 135) if hovered else (30, 51, 86, 135)
     d.rounded_rectangle(
         (pad_x, pad_top, W - pad_x, stage_bot),
-        radius=22,
-        fill=(7, 22, 68, 175),
-        outline=(44, 96, 206, 95),
+        radius=18,
+        fill=stage_fill,
+        outline=stage_outline,
         width=2,
     )
 
+    # Siku viewfinder kamera halus di sudut dalam panggung (terang lembut saat hover!)
+    vm = 14
+    varm = 16
+    vcol = (56, 189, 248, 210) if hovered else (96, 165, 250, 55)
+    sx0, sy0, sx1, sy1 = pad_x + vm, pad_top + vm, W - pad_x - vm, stage_bot - vm
+    for (vx, vy, dx, dy) in ((sx0, sy0, 1, 1), (sx1, sy0, -1, 1), (sx0, sy1, 1, -1), (sx1, sy1, -1, -1)):
+        d.line([(vx, vy), (vx + dx * varm, vy)], fill=vcol, width=2)
+        d.line([(vx, vy), (vx, vy + dy * varm)], fill=vcol, width=2)
+
     img = Image.alpha_composite(img, overlay.resize((w, h), Image.LANCZOS))
 
-    # Tempel ikon panah lingkaran biru '→' di pojok kanan bawah kartu
-    arrow = render_arrow_circle_icon(30, hovered=hovered)
-    ax = w - 30 - 16
-    ay = int(h * 0.885) - 15
+    arrow = render_arrow_circle_icon(28, hovered=hovered)
+    ax = w - 28 - 14
+    ay = int(h * 0.885) - 14
     img.alpha_composite(arrow, (ax, ay))
 
     return _cache_put(key, img)
