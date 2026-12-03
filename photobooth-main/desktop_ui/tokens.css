@@ -1,27 +1,43 @@
 /* ==========================================================================
    FotoSkuy Design System & Tokens
-   DNA Visual: "Playful Pop-Blue meets Pro Dark Studio"
+   Clean Modern Midnight Studio Aesthetic
    ========================================================================== */
 
 @font-face {
-  font-family: 'Baloo 2';
-  src: url('/fonts/Baloo2-SemiBold.ttf') format('truetype');
+  font-family: 'Plus Jakarta Sans';
+  src: url('/fonts/PlusJakartaSans-400.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Plus Jakarta Sans';
+  src: url('/fonts/PlusJakartaSans-500.ttf') format('truetype');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Plus Jakarta Sans';
+  src: url('/fonts/PlusJakartaSans-600.ttf') format('truetype');
   font-weight: 600;
   font-style: normal;
   font-display: swap;
 }
 
 @font-face {
-  font-family: 'Baloo 2';
-  src: url('/fonts/Baloo2-Bold.ttf') format('truetype');
+  font-family: 'Plus Jakarta Sans';
+  src: url('/fonts/PlusJakartaSans-700.ttf') format('truetype');
   font-weight: 700;
   font-style: normal;
   font-display: swap;
 }
 
 @font-face {
-  font-family: 'Baloo 2';
-  src: url('/fonts/Baloo2-ExtraBold.ttf') format('truetype');
+  font-family: 'Plus Jakarta Sans';
+  src: url('/fonts/PlusJakartaSans-800.ttf') format('truetype');
   font-weight: 800;
   font-style: normal;
   font-display: swap;
@@ -29,76 +45,57 @@
 
 :root {
   /* Typography */
-  --font-display: 'Baloo 2', 'Fredoka', 'Nunito', 'Segoe UI', sans-serif;
-  --font-ui: 'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-display: 'Plus Jakarta Sans', 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
+  --font-ui: 'Plus Jakarta Sans', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
 
-  /* Welcome / Pop-Blue Palette */
-  --welcome-top: #D6E6FF;
-  --welcome-bright: #EDF4FF;
-  --welcome-mid: #3F6BFF;
-  --welcome-edge: #1B2F9E;
-  --wave-indigo-mid: #2A3FBF;
-  --wave-indigo-deep: #1B2A8A;
-  --wave-royal: #1D4ED8;
-  --wave-bright: #3B82F6;
+  /* Core Midnight Studio Surfaces */
+  --bg-deep: #060E1F;
+  --bg-base: #081226;
+  --bg-mid: #0B1933;
+  --bg-elevated: #0F2042;
+  --surface-card: rgba(13, 27, 56, 0.78);
+  --surface-card-strong: rgba(11, 24, 50, 0.92);
+  --surface-card-hover: rgba(19, 39, 78, 0.9);
+  --surface-subtle: rgba(255, 255, 255, 0.035);
+  --surface-input: #081226;
 
-  /* Pro Dark Studio Palette */
-  --studio-bg-deep: #07102B;
-  --studio-bg-mid: #0B1B59;
-  --studio-bg-elevated: #0E2268;
-  --studio-bg-card: #10256E;
+  /* Crisp Hairline Borders */
+  --border-subtle: rgba(148, 184, 255, 0.13);
+  --border-default: rgba(148, 184, 255, 0.2);
+  --border-hover: rgba(56, 189, 248, 0.5);
 
-  /* Glassmorphism Surfaces */
-  --glass-surface: rgba(255, 255, 255, 0.06);
-  --glass-surface-md: rgba(16, 36, 102, 0.64);
-  --glass-surface-strong: rgba(11, 25, 76, 0.84);
-  --glass-border: rgba(125, 211, 252, 0.22);
-  --glass-border-strong: rgba(125, 211, 252, 0.42);
-  --glass-pill-light: rgba(255, 255, 255, 0.44);
-  --glass-pill-border: #8FB4FF;
+  /* Brand & Interactive Accents (Refined Blue Palette from References) */
+  --accent-sky: #38BDF8;
+  --accent-sky-soft: #7DD3FC;
+  --accent-blue: #2563EB;
+  --accent-blue-bright: #3B82F6;
+  --accent-blue-hover: #60A5FA;
 
-  /* Playful & Action Accents */
-  --yellow: #FFC72C;
-  --yellow-warm: #FACC15;
-  --cyan: #38BDF8;
-  --cyan-soft: #7CC4FF;
-  --spark-blue: #2F6BFF;
-
-  /* Primary CTAs */
+  /* Semantic Actions */
   --emerald: #10B981;
   --emerald-hover: #34D399;
   --emerald-deep: #059669;
-  --coral: #F43F5E;
-  --coral-hover: #FB7185;
-  --pink: #EC4899;
-
-  /* Welcome Card Gradients */
-  --solo-start: #5AA2FF;
-  --solo-mid: #3178F6;
-  --solo-end: #1F5CE0;
-  --group-start: #FF8FB5;
-  --group-mid: #FF5D94;
-  --group-end: #FF3D7F;
+  --rose: #F43F5E;
+  --rose-hover: #FB7185;
+  --amber: #F59E0B;
 
   /* Text Hierarchy */
-  --text-light: #F8FAFC;
-  --text-soft: #CBD5E1;
-  --text-muted: #94A3B8;
-  --text-navy: #14206B;
-  --text-navy-sub: #1E3A9E;
+  --text-primary: #F8FAFC;
+  --text-secondary: #CBD5E1;
+  --text-muted: #8FA3C4;
+  --text-dim: #64748B;
 
   /* Radii */
-  --radius-sm: 12px;
-  --radius-md: 16px;
-  --radius-lg: 22px;
-  --radius-cta: 32px;
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 18px;
+  --radius-xl: 22px;
   --radius-pill: 9999px;
 
   /* Shadows & Motion */
-  --shadow-cta: 0 20px 40px rgba(20, 32, 107, 0.25);
-  --shadow-cta-hover: 0 28px 54px rgba(20, 32, 107, 0.36);
-  --shadow-glass: 0 14px 36px rgba(3, 9, 32, 0.42);
-  --glow-camera: 0 0 42px rgba(59, 130, 246, 0.22);
+  --shadow-card: 0 14px 36px rgba(2, 6, 18, 0.45);
+  --shadow-card-hover: 0 22px 48px rgba(2, 6, 18, 0.62);
+  --glow-blue: 0 0 36px rgba(37, 99, 235, 0.16);
   --ease-snappy: cubic-bezier(0.22, 1, 0.36, 1);
-  --transition-fast: 150ms ease-out;
+  --transition-fast: 160ms ease-out;
 }
