@@ -19,7 +19,7 @@ from preview_window import PreviewWindow
 from print_manager import PrintDialog
 from upscale_window import UpscaleWindow
 from upscale_engine import AIUpscaler
-from filter_engine import apply_filter, get_filter_name, FILTER_COUNT, FILTER_NAMES
+from filter_engine import apply_filter, get_filter_name, FILTER_COUNT
 from idle_timer import IdleTimer
 from ui.home import HomePage
 from ui.templateMenu import TemplatePage
@@ -44,7 +44,6 @@ from ui.theme import (
     BORDER,
     BORDER_GLOW,
     CYAN,
-    EMERALD_TEXT,
     FG_DARK,
     FG_MUTED,
     FG_SOFT,
@@ -54,17 +53,8 @@ from ui.theme import (
     INDIGO,
     INDIGO_HOVER,
     ORANGE,
-    PINK_DISABLED_BG,
-    PINK_DISABLED_TEXT,
-    ROYAL_BLUE_BRIGHT,
-    YELLOW,
     bind_smooth_scroll,
-<<<<<<< HEAD
-    get_heading_font,
-    get_ui_font,
-=======
     draw_step_pills,
->>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
     render_brand_camera_icon,
     render_wave_strip,
 )
@@ -302,45 +292,6 @@ class LiveCamSidebar(ctk.CTkFrame):
             self._on_canvas_resize
         )
 
-<<<<<<< HEAD
-        # Bar indikator & quick-select filter tepat di bawah layar kamera
-        self._filter_pills: list[ctk.CTkButton] = []
-        filter_bar = ctk.CTkFrame(self, fg_color="transparent")
-        filter_bar.pack(fill="x", padx=12, pady=(2, 8))
-
-        self._filter_label = ctk.CTkLabel(
-            filter_bar,
-            text=(
-                "Filter aktif  •  "
-                f"{get_filter_name(self.current_filter)}"
-            ),
-            font=(get_ui_font(), 11, "bold"),
-            text_color=CYAN,
-            anchor="w",
-        )
-        self._filter_label.pack(side="left", padx=(2, 10))
-
-        if self.fill_parent:
-            pills_wrap = ctk.CTkFrame(filter_bar, fg_color="transparent")
-            pills_wrap.pack(side="right")
-            ui_font = get_ui_font()
-            for idx, fname in enumerate(FILTER_NAMES):
-                pill = ctk.CTkButton(
-                    pills_wrap,
-                    text=fname.title(),
-                    height=26,
-                    width=max(58, len(fname) * 7 + 16),
-                    corner_radius=13,
-                    font=(ui_font, 10, "bold"),
-                    border_width=1,
-                    command=lambda i=idx: self.set_filter(i),
-                )
-                pill.pack(side="left", padx=(4, 0))
-                self._filter_pills.append(pill)
-            self._sync_filter_pills()
-
-=======
->>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
         if self.show_filter_button:
             self.filter_button = ctk.CTkButton(
                 self,
@@ -350,7 +301,7 @@ class LiveCamSidebar(ctk.CTkFrame):
                 hover_color=BG_SURFACE_HOVER,
                 border_width=1,
                 border_color=BORDER_GLOW,
-                font=(get_ui_font(), 11, "bold"),
+                font=("Segoe UI", 11, "bold"),
                 width=176,
                 height=CONTROL_HEIGHT,
                 corner_radius=18
@@ -405,37 +356,6 @@ class LiveCamSidebar(ctk.CTkFrame):
             self.after_cancel(self._poll_after)
         super().destroy()
 
-<<<<<<< HEAD
-    def set_filter(self, filter_idx: int):
-        self.current_filter = int(filter_idx) % FILTER_COUNT
-        self._filter_label.configure(text=f"Filter aktif  •  {get_filter_name(self.current_filter)}")
-        self._sync_filter_pills()
-
-    def _sync_filter_pills(self):
-        for idx, pill in enumerate(getattr(self, "_filter_pills", [])):
-            active = idx == self.current_filter
-            try:
-                if pill.winfo_exists():
-                    if active:
-                        pill.configure(
-                            fg_color=ROYAL_BLUE_BRIGHT,
-                            hover_color=BLUE_HOVER,
-                            border_color=CYAN,
-                            text_color=FG_TEXT,
-                        )
-                    else:
-                        pill.configure(
-                            fg_color=BG_CARD,
-                            hover_color=BG_SURFACE,
-                            border_color=BORDER,
-                            text_color=FG_SOFT,
-                        )
-            except tk.TclError:
-                pass
-
-    def _next_filter(self):
-        self.set_filter(self.current_filter + 1)
-=======
     def _next_filter(self):
         self.current_filter = (self.current_filter + 1) % FILTER_COUNT
         name = get_filter_name(self.current_filter)
@@ -443,7 +363,6 @@ class LiveCamSidebar(ctk.CTkFrame):
             self._filter_label.configure(text=f"Filter: {name}  ↻")
         else:
             self._filter_label.configure(text=f"Filter aktif  •  {name}")
->>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
 
     def _on_canvas_resize(self, event):
         if event.width <= 1 or event.height <= 1:
@@ -1575,36 +1494,8 @@ class App(ctk.CTk):
         sidebar_scroll.pack(fill="both", expand=True)
         bind_smooth_scroll(sidebar_scroll, orientation="vertical", speed=1.1)
 
-        heading_font = get_heading_font()
-        ui_font = get_ui_font()
-
         head_row = ctk.CTkFrame(sidebar_scroll, fg_color="transparent")
         head_row.pack(fill="x", padx=12, pady=(8, 10))
-<<<<<<< HEAD
-        head_left = ctk.CTkFrame(head_row, fg_color="transparent")
-        head_left.pack(side="left", fill="x", expand=True)
-        ctk.CTkLabel(
-            head_left,
-            text="YOUR STUDIO",
-            font=(ui_font, 10, "bold"),
-            text_color=CYAN,
-        ).pack(anchor="w")
-        ctk.CTkLabel(
-            head_left,
-            text="Preview & controls",
-            font=(heading_font, 18, "bold"),
-            text_color=FG_TEXT,
-        ).pack(anchor="w")
-        ctk.CTkLabel(
-            head_row,
-            text="✦",
-            font=(ui_font, 22, "bold"),
-            text_color=YELLOW,
-        ).pack(side="right", padx=(4, 2))
-
-        # ── Timer 2–10 detik: Quick-Select Pills (3s, 5s, 8s) + Stepper (- / +) ──
-        timer_card = ctk.CTkFrame(
-=======
         ctk.CTkLabel(
             head_row,
             text="KONTROL STUDIO",
@@ -1656,113 +1547,12 @@ class App(ctk.CTk):
 
         # Satu kartu pengaturan terpadu (Timer, Nama, Challenge Pose) agar tampilan lapang & simpel
         settings_card = ctk.CTkFrame(
->>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
             sidebar_scroll,
             fg_color=BG_CARD,
             corner_radius=14,
             border_width=1,
             border_color=BORDER,
         )
-<<<<<<< HEAD
-        timer_card.pack(padx=10, pady=(0, 10), fill="x")
-        ctk.CTkLabel(
-            timer_card,
-            text="⏱  Timer sebelum foto",
-            font=(heading_font, 12, "bold"),
-            text_color=FG_TEXT,
-        ).pack(anchor="w", padx=14, pady=(10, 2))
-        ctk.CTkLabel(
-            timer_card,
-            text="Pilih cepat atau atur 2–10 detik",
-            font=(ui_font, 10),
-            text_color=FG_MUTED,
-        ).pack(anchor="w", padx=14, pady=(0, 8))
-
-        preset_row = ctk.CTkFrame(timer_card, fg_color="transparent")
-        preset_row.pack(padx=12, pady=(0, 8), fill="x")
-        self._timer_preset_buttons: dict[int, ctk.CTkButton] = {}
-        for sec in (3, 5, 8):
-            pbtn = ctk.CTkButton(
-                preset_row,
-                text=f"{sec}s",
-                height=30,
-                corner_radius=15,
-                font=(ui_font, 11, "bold"),
-                border_width=1,
-                command=lambda s=sec: self._set_timer_seconds(s),
-            )
-            pbtn.pack(side="left", expand=True, fill="x", padx=3)
-            self._timer_preset_buttons[sec] = pbtn
-
-        timer_control = ctk.CTkFrame(timer_card, fg_color="transparent")
-        timer_control.pack(padx=12, pady=(0, 12), fill="x")
-        self.timer_minus_btn = ctk.CTkButton(
-            timer_control,
-            text="−",
-            width=40,
-            height=36,
-            corner_radius=12,
-            fg_color=BG_SURFACE,
-            hover_color=BG_SURFACE_HOVER,
-            border_width=1,
-            border_color=BORDER,
-            text_color=FG_TEXT,
-            font=(ui_font, 16, "bold"),
-            command=lambda: self._step_timer(-1),
-        )
-        self.timer_minus_btn.pack(side="left", padx=(0, 6))
-
-        validate_timer = (self.register(self._validate_timer_keystroke), "%P")
-        self.timer_entry = ctk.CTkEntry(
-            timer_control, textvariable=self.timer_var, height=36, justify="center",
-            placeholder_text="2-10", font=(heading_font, 14, "bold"),
-            text_color=FG_TEXT, fg_color=BG_INPUT, border_color=BORDER,
-            corner_radius=12, validate="key", validatecommand=validate_timer,
-        )
-        self.timer_entry.pack(side="left", fill="x", expand=True)
-        self.timer_entry.bind("<Return>", self._normalize_timer_input)
-        self.timer_entry.bind("<FocusOut>", self._normalize_timer_input)
-        self.timer_entry.bind("<KeyRelease>", lambda _e: self._sync_timer_pills())
-
-        self.timer_plus_btn = ctk.CTkButton(
-            timer_control,
-            text="+",
-            width=40,
-            height=36,
-            corner_radius=12,
-            fg_color=BG_SURFACE,
-            hover_color=BG_SURFACE_HOVER,
-            border_width=1,
-            border_color=BORDER,
-            text_color=FG_TEXT,
-            font=(ui_font, 16, "bold"),
-            command=lambda: self._step_timer(1),
-        )
-        self.timer_plus_btn.pack(side="left", padx=(6, 8))
-
-        ctk.CTkLabel(
-            timer_control,
-            text="detik",
-            width=36,
-            font=(ui_font, 11, "bold"),
-            text_color=FG_SOFT,
-        ).pack(side="left")
-        self._sync_timer_pills()
-
-        name_card = ctk.CTkFrame(
-            sidebar_scroll,
-            fg_color=BG_CARD,
-            corner_radius=16,
-            border_width=1,
-            border_color=BORDER,
-        )
-        name_card.pack(padx=10, pady=(0, 10), fill="x")
-        ctk.CTkLabel(
-            name_card,
-            text="👤  Nama (opsional)",
-            font=(heading_font, 12, "bold"),
-            text_color=FG_TEXT,
-=======
         settings_card.pack(padx=10, pady=(0, 12), fill="x")
 
         # Baris 1: Timer manual 2-10 detik + preset cepat
@@ -1856,64 +1646,29 @@ class App(ctk.CTk):
             text="Nama (opsional)",
             font=("Segoe UI", 12, "bold"),
             text_color=FG_TEXT,
->>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
         ).pack(anchor="w", padx=14, pady=(10, 6))
         self.owner_name_entry = ctk.CTkEntry(
             settings_card,
             textvariable=self.owner_name_var,
             height=36,
             placeholder_text="guest",
-            font=(ui_font, 12),
+            font=("Segoe UI", 12),
             text_color=FG_TEXT,
             placeholder_text_color=FG_MUTED,
             fg_color=BG_INPUT,
-<<<<<<< HEAD
-            border_color=BORDER,
-            corner_radius=12,
-        )
-        self.owner_name_entry.pack(padx=12, pady=(0, 12), fill="x")
-
-        challenge_card = ctk.CTkFrame(
-            sidebar_scroll,
-            fg_color=BG_CARD,
-            corner_radius=16,
-=======
->>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
             border_width=1,
             border_color=BORDER,
             corner_radius=10,
         )
-<<<<<<< HEAD
-        challenge_card.pack(padx=10, pady=(0, 14), fill="x")
-
-        ctk.CTkLabel(
-            challenge_card,
-            text="🏆  Challenge Pose",
-            font=(heading_font, 12, "bold"),
-            text_color=FG_TEXT,
-        ).pack(anchor="w", padx=14, pady=(10, 6))
-=======
         self.owner_name_entry.pack(padx=14, pady=(0, 12), fill="x")
 
         ctk.CTkFrame(settings_card, fg_color=BORDER, height=1).pack(fill="x", padx=14, pady=2)
->>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
 
         # Baris 3: Challenge Pose
         ctk.CTkCheckBox(
             settings_card,
             text="Aktifkan Challenge Pose acak",
             variable=self.challenge_pose_var,
-<<<<<<< HEAD
-            fg_color=GREEN,
-            hover_color=GREEN_HOVER,
-            border_color=BORDER_GLOW,
-            checkmark_color=EMERALD_TEXT,
-            text_color=FG_SOFT,
-            font=(ui_font, 11, "bold"),
-        ).pack(anchor="w", padx=14, pady=(0, 12))
-
-        # ── Hierarki CTA: Mulai Sesi paling dominan, lalu aksi sekunder ──
-=======
             fg_color=BLUE,
             hover_color=BLUE_HOVER,
             border_color=BORDER,
@@ -1923,36 +1678,10 @@ class App(ctk.CTk):
         ).pack(anchor="w", padx=14, pady=(12, 14))
 
         # Aksi Utama — Biru Studio Dominan
->>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
         self.start_session_button = ctk.CTkButton(
             sidebar_scroll,
             text="Mulai Sesi Foto",
             command=self._start_configured_session,
-<<<<<<< HEAD
-            fg_color=GREEN,
-            hover_color=GREEN_HOVER,
-            text_color=EMERALD_TEXT,
-            font=(heading_font, 14, "bold"),
-            height=48,
-            corner_radius=24,
-            state="normal",
-        )
-        self.start_session_button.pack(padx=10, pady=(0, 10), fill="x")
-
-        self.cancel_session_button = ctk.CTkButton(
-            sidebar_scroll,
-            text="✕  Batalkan Sesi",
-            command=self._cancel_current_session,
-            fg_color=PINK_DISABLED_BG,
-            hover_color=ACCENT_HOVER,
-            text_color=PINK_DISABLED_TEXT,
-            font=(ui_font, 11, "bold"),
-            height=36,
-            corner_radius=18,
-            state="disabled",
-        )
-        self.cancel_session_button.pack(padx=10, pady=(0, 7), fill="x")
-=======
             fg_color=BLUE,
             hover_color=BLUE_HOVER,
             text_color=FG_TEXT,
@@ -1962,7 +1691,6 @@ class App(ctk.CTk):
             state="normal",
         )
         self.start_session_button.pack(padx=10, pady=(0, 8), fill="x")
->>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
 
         self.edit_photo_button = ctk.CTkButton(
             sidebar_scroll,
@@ -1973,21 +1701,12 @@ class App(ctk.CTk):
             border_width=1,
             border_color=BORDER,
             text_color=FG_MUTED,
-<<<<<<< HEAD
-            font=(ui_font, 11, "bold"),
-            height=36,
-            corner_radius=18,
-            state="disabled",
-        )
-        self.edit_photo_button.pack(padx=10, pady=(0, 12), fill="x")
-=======
             font=("Segoe UI", 12, "bold"),
             height=40,
             corner_radius=10,
             state="disabled",
         )
         self.edit_photo_button.pack(padx=10, pady=(0, 8), fill="x")
->>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
 
         self.cancel_session_button = ctk.CTkButton(
             sidebar_scroll,
@@ -2246,7 +1965,10 @@ class App(ctk.CTk):
 
     def _set_live_filter(self, filter_idx):
         """Simpan filter yang dipakai saat sesi foto agar sesi berikutnya memakainya lagi."""
-        self.live_cam.set_filter(filter_idx)
+        self.live_cam.current_filter = filter_idx % FILTER_COUNT
+        self.live_cam._filter_label.configure(
+            text=f"Filter aktif  •  {get_filter_name(self.live_cam.current_filter)}"
+        )
 
     def _pause_idle_camera(self):
         if self._closing or self._session_active:
@@ -2355,41 +2077,6 @@ class App(ctk.CTk):
     def _validate_timer_keystroke(self, proposed_value):
         return proposed_value == "" or (proposed_value.isdigit() and len(proposed_value) <= 2)
 
-    def _set_timer_seconds(self, seconds: int):
-        clamped = max(2, min(10, int(seconds)))
-        self.timer_var.set(str(clamped))
-        self._sync_timer_pills()
-
-    def _step_timer(self, delta: int):
-        current = self._normalize_timer_input()
-        self._set_timer_seconds(current + delta)
-
-    def _sync_timer_pills(self):
-        try:
-            cur = int(self.timer_var.get().strip())
-        except (TypeError, ValueError):
-            cur = -1
-        for sec, btn in getattr(self, "_timer_preset_buttons", {}).items():
-            active = sec == cur
-            try:
-                if btn.winfo_exists():
-                    if active:
-                        btn.configure(
-                            fg_color=ROYAL_BLUE_BRIGHT,
-                            hover_color=BLUE_HOVER,
-                            border_color=CYAN,
-                            text_color=FG_TEXT,
-                        )
-                    else:
-                        btn.configure(
-                            fg_color=BG_INPUT,
-                            hover_color=BG_SURFACE,
-                            border_color=BORDER,
-                            text_color=FG_SOFT,
-                        )
-            except tk.TclError:
-                pass
-
     def _normalize_timer_input(self, event=None):
         try:
             seconds = int(self.timer_var.get().strip())
@@ -2397,7 +2084,6 @@ class App(ctk.CTk):
             seconds = 6
         seconds = max(2, min(10, seconds))
         self.timer_var.set(str(seconds))
-        self._sync_timer_pills()
         if event is not None and getattr(event, "keysym", "") == "Return":
             self.focus_set()
         return seconds
@@ -3064,9 +2750,7 @@ class App(ctk.CTk):
         for attr, target_state in (
             ("camera_combo", "readonly" if enabled else "disabled"),
             ("timer_entry", state),
-            ("timer_minus_btn", state),
-            ("timer_plus_btn", state),
-            ("owner_name_entry", state),
+            ("owner_name_entry", state),  
             ("start_session_button", "normal" if enabled else "disabled"),
             ("cancel_session_button", "disabled" if enabled else "normal"),
             ("back_button", "normal" if enabled else "disabled"),
@@ -3078,23 +2762,6 @@ class App(ctk.CTk):
                         widget.configure(state=target_state)
                 except tk.TclError:
                     pass
-        # Visual hierarchy: Batalkan Sesi hanya menyala coral-pink ketika sesi aktif
-        cancel_btn = getattr(self, "cancel_session_button", None)
-        if cancel_btn is not None:
-            try:
-                if cancel_btn.winfo_exists():
-                    if enabled:
-                        cancel_btn.configure(fg_color=PINK_DISABLED_BG, text_color=PINK_DISABLED_TEXT)
-                    else:
-                        cancel_btn.configure(fg_color=ACCENT, text_color=FG_TEXT)
-            except tk.TclError:
-                pass
-        for btn in getattr(self, "_timer_preset_buttons", {}).values():
-            try:
-                if btn.winfo_exists():
-                    btn.configure(state=state)
-            except tk.TclError:
-                pass
         if hasattr(self, "scroll_frame"):
             try:
                 if self.scroll_frame.winfo_exists():
@@ -3161,7 +2828,6 @@ if __name__ == "__main__":
             logging.StreamHandler(),
         ],
     )
-
     together_tpl_id = None
     owner_name_arg = ""
     if "--together-template" in sys.argv:

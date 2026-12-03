@@ -15,20 +15,6 @@ else:
     ImageWin = None
 
 
-<<<<<<< HEAD
-BG = "#07102B"
-SURFACE = "#0B1B59"
-CARD = "#0E2266"
-SURFACE_HOVER = "#1D40AD"
-BORDER = "#24479C"
-TEXT = "#F8FAFC"
-MUTED = "#94A3B8"
-ACCENT = "#F43F5E"
-ACCENT_HOVER = "#EC4899"
-GREEN = "#10B981"
-ORANGE = "#FACC15"
-BLUE = "#60A5FA"
-=======
 from ui.theme import (
     ACCENT,
     ACCENT_HOVER,
@@ -43,7 +29,6 @@ from ui.theme import (
     GREEN,
     ORANGE,
 )
->>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
 
 # Konstanta Win32 GDI & Print Spooler
 PRINTER_ENUM_LOCAL = 0x00000002

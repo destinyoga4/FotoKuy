@@ -7,22 +7,6 @@ from PIL import Image, ImageTk, ImageSequence
 
 from idle_timer import IdleTimer
 from sticker_editor import StickerEditorCanvas, StickerEditorSidebar
-<<<<<<< HEAD
-from ui.theme import bind_smooth_scroll
-
-
-BG = "#07102B"
-SURFACE = "#0B1B59"
-CARD = "#0E2266"
-SURFACE_HOVER = "#1D40AD"
-BORDER = "#24479C"
-TEXT = "#F8FAFC"
-MUTED = "#94A3B8"
-ACCENT = "#F43F5E"
-GREEN = "#10B981"
-ORANGE = "#FACC15"
-BLUE = "#60A5FA"
-=======
 from ui.theme import (
     ACCENT,
     BG_CARD as CARD,
@@ -40,7 +24,6 @@ from ui.theme import (
     ORANGE,
     bind_smooth_scroll,
 )
->>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
 
 
 class PreviewWindow:
