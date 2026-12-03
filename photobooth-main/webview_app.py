@@ -201,6 +201,9 @@ class PhotoboothBackend:
     def __init__(self):
         self._lock = threading.RLock()
         self._frame_cond = threading.Condition()
+        self._shutdown_event = threading.Event()
+        self._stream_gen: int = 1
+        self._last_engine_stream_ts: float = 0.0
         self._latest_jpeg: bytes = _make_standby_jpeg("Siap memulai live preview")
         self._frame_seq: int = 1
 
@@ -241,6 +244,7 @@ class PhotoboothBackend:
         self._upload_cache: dict | None = None
         self._upload_lock = threading.Lock()
         self._upscaler = AIUpscaler()
+        self._together_proc: subprocess.Popen | None = None
 
         # Pre-probe cameras asynchronously at startup so UI opens instantaneously
         self._start_camera_probe_async()
@@ -256,15 +260,32 @@ class PhotoboothBackend:
             self._frame_cond.notify_all()
 
     def _on_engine_frame(self, frame_bgr: np.ndarray):
-        jpeg = _encode_bgr_jpeg(frame_bgr, quality=82, max_width=1280)
+        # Batasi laju encoding stream ke ~30 FPS agar loop capture/countdown tetap responsif
+        now = time.monotonic()
+        if now - self._last_engine_stream_ts < 0.030:
+            return
+        self._last_engine_stream_ts = now
+        jpeg = _encode_bgr_jpeg(frame_bgr, quality=76, max_width=960)
         if jpeg:
             self._publish_jpeg(jpeg)
 
-    def get_frame_wait(self, last_seq: int, timeout: float = 1.0) -> tuple[int, bytes]:
+    def get_frame_wait(self, last_seq: int, expected_gen: int, timeout: float = 0.8) -> tuple[int, bytes, bool]:
         with self._frame_cond:
+            if self._shutdown_event.is_set() or self._stream_gen != expected_gen:
+                return self._frame_seq, b"", False
             if self._frame_seq == last_seq:
                 self._frame_cond.wait(timeout=timeout)
-            return self._frame_seq, self._latest_jpeg
+            alive = (not self._shutdown_event.is_set()) and (self._stream_gen == expected_gen)
+            return self._frame_seq, self._latest_jpeg, alive
+
+    def current_stream_gen(self) -> int:
+        with self._frame_cond:
+            return self._stream_gen
+
+    def _bump_stream_gen(self):
+        with self._frame_cond:
+            self._stream_gen += 1
+            self._frame_cond.notify_all()
 
     # ── Camera discovery ───────────────────────────────────────
 
@@ -297,12 +318,19 @@ class PhotoboothBackend:
             except Exception:
                 logging.exception("Gagal memindai kamera")
                 cams = [{"index": 0, "label": "Camera 0"}]
+            should_restart = False
+            new_idx = None
             with self._lock:
                 self._cameras_cache = cams
                 valid_ids = [c["index"] for c in cams]
                 if self._camera_index not in valid_ids:
                     self._camera_index = valid_ids[0]
+                    new_idx = valid_ids[0]
+                    if self._phase == "idle" and self._camera_status in ("connecting", "unavailable"):
+                        should_restart = True
                 self._camera_probe_running = False
+            if should_restart and new_idx is not None:
+                self.start_live_camera(new_idx)
 
         threading.Thread(target=_worker, daemon=True).start()
 
@@ -330,7 +358,22 @@ class PhotoboothBackend:
 
     # ── Live camera preview loop ───────────────────────────────
 
+    def _detach_live_thread_locked(self) -> threading.Thread | None:
+        """Signal live thread to stop without blocking while holding self._lock."""
+        self._live_running = False
+        self._live_stop_event.set()
+        thread = self._live_thread
+        self._live_thread = None
+        self._camera_status = "idle"
+        return thread
+
+    @staticmethod
+    def _join_thread_outside_lock(thread: threading.Thread | None, timeout: float = 1.5):
+        if thread and thread.is_alive() and thread is not threading.current_thread():
+            thread.join(timeout=timeout)
+
     def start_live_camera(self, camera_index: int | None = None) -> dict:
+        old_thread = None
         with self._lock:
             if self._phase in ("capturing", "retaking"):
                 return self.get_state()
@@ -341,13 +384,21 @@ class PhotoboothBackend:
                     camera_index = self._camera_index
                 if camera_index != self._camera_index and self._live_running:
                     self._camera_index = camera_index
-                    self._stop_live_camera_locked()
+                    old_thread = self._detach_live_thread_locked()
                 else:
                     self._camera_index = camera_index
 
-            if self._live_running and self._live_thread and self._live_thread.is_alive():
+            if old_thread is None and self._live_running and self._live_thread and self._live_thread.is_alive():
                 return self.get_state()
 
+        # Tunggu thread kamera lama selesai DI LUAR lock agar API tidak freeze
+        self._join_thread_outside_lock(old_thread, timeout=1.5)
+
+        with self._lock:
+            if self._phase in ("capturing", "retaking"):
+                return self.get_state()
+            if self._live_running and self._live_thread and self._live_thread.is_alive():
+                return self.get_state()
             self._live_stop_event.clear()
             self._live_running = True
             self._camera_status = "connecting"
@@ -362,19 +413,12 @@ class PhotoboothBackend:
             self._live_thread.start()
             return self.get_state()
 
-    def _stop_live_camera_locked(self):
-        self._live_running = False
-        self._live_stop_event.set()
-        thread = self._live_thread
-        self._live_thread = None
-        if thread and thread.is_alive() and thread is not threading.current_thread():
-            thread.join(timeout=1.6)
-        self._camera_status = "idle"
-
     def stop_live_camera(self) -> dict:
         with self._lock:
-            self._stop_live_camera_locked()
+            old_thread = self._detach_live_thread_locked()
+        self._join_thread_outside_lock(old_thread, timeout=1.5)
         self._publish_jpeg(_make_standby_jpeg("Kamera dijeda"))
+        self._bump_stream_gen()
         return self.get_state()
 
     def _live_loop(self, cam_idx: int):
@@ -402,6 +446,7 @@ class PhotoboothBackend:
 
             failed_reads = 0
             while not self._live_stop_event.is_set():
+                t_start = time.monotonic()
                 ok, frame = cap.read()
                 if not ok or frame is None or frame.size == 0:
                     failed_reads += 1
@@ -416,6 +461,18 @@ class PhotoboothBackend:
 
                 failed_reads = 0
                 frame = cv2.flip(frame, 1)
+
+                # Downscale live preview ke maks 854px sebelum filter/sticker agar
+                # bilateralFilter (Beauty), CLAHE (Vivid), & Haar cascade tetap 30 FPS ringan
+                fh, fw = frame.shape[:2]
+                if fw > 854:
+                    sc = 854.0 / float(fw)
+                    frame = cv2.resize(
+                        frame,
+                        (854, max(1, int(round(fh * sc)))),
+                        interpolation=cv2.INTER_AREA,
+                    )
+
                 with self._lock:
                     fidx = self._filter_idx
                     meme_on = self._meme_manager.meme_mode
@@ -423,10 +480,13 @@ class PhotoboothBackend:
                     frame = self._meme_manager.apply_meme(frame)
                 frame = apply_filter(frame, fidx)
 
-                jpeg = _encode_bgr_jpeg(frame, quality=80, max_width=1280)
+                jpeg = _encode_bgr_jpeg(frame, quality=78, max_width=854)
                 if jpeg:
                     self._publish_jpeg(jpeg)
-                time.sleep(0.024)  # ~30-35 FPS smooth & low CPU
+
+                elapsed = time.monotonic() - t_start
+                sleep_s = max(0.005, 0.033 - elapsed)
+                self._live_stop_event.wait(sleep_s)
         except Exception as exc:
             logging.exception("Live camera loop error")
             with self._lock:
@@ -440,7 +500,8 @@ class PhotoboothBackend:
                 except Exception:
                     pass
             with self._lock:
-                self._live_running = False
+                if self._live_thread is threading.current_thread():
+                    self._live_running = False
 
     # ── Filters & live hotkeys ─────────────────────────────────
 
@@ -667,8 +728,10 @@ class PhotoboothBackend:
             meme_on = self._meme_manager.meme_mode
 
             # Lepaskan live preview camera sebelum DirectShow dibuka oleh PhotoBoothEngine
-            self._stop_live_camera_locked()
+            old_thread = self._detach_live_thread_locked()
             self._publish_jpeg(_make_standby_jpeg("Memulai sesi foto..."))
+
+        self._join_thread_outside_lock(old_thread, timeout=1.5)
 
         threading.Thread(
             target=self._run_capture_worker,
@@ -795,6 +858,10 @@ class PhotoboothBackend:
             else:
                 upscaled = raw_copies
 
+            if self._session_cancel.is_set():
+                self._reset_to_idle("Sesi dibatalkan", restart_cam=True)
+                return
+
             engine.output_scale = scale
             engine.photos = upscaled
             engine.photo_boxes = [
@@ -842,8 +909,10 @@ class PhotoboothBackend:
             self._status_text = f"Mengambil ulang Foto {idx + 1}..."
             self._session_cancel.clear()
             scale = self._selected_scale
-            self._stop_live_camera_locked()
+            old_thread = self._detach_live_thread_locked()
             self._publish_jpeg(_make_standby_jpeg(f"Siapkan pose untuk Foto {idx + 1}..."))
+
+        self._join_thread_outside_lock(old_thread, timeout=1.5)
 
         threading.Thread(
             target=self._run_retake_worker,
@@ -1020,7 +1089,7 @@ class PhotoboothBackend:
             raise PrintError("Belum ada hasil foto untuk dicetak.")
         return print_image(target, printer_name=printer_name, copies=copies)
 
-    # ── Play Together Bridge (Zero edits to `together` modules) ─
+    # ── Play Together Bridge ───────────────────────────────────
 
     def launch_play_together(self, template_id: str, owner_name: str = "") -> dict:
         tpl = self.get_template_by_id(template_id)
@@ -1028,30 +1097,46 @@ class PhotoboothBackend:
             raise ValueError("Template untuk Play Together tidak ditemukan.")
         # Bebaskan webcam agar TogetherRoomPage dapat membuka kamera tanpa konflik
         self.stop_live_camera()
-        cmd = [
-            sys.executable,
-            os.path.join(BASE_DIR, "app.py"),
-            "--together-template",
-            tpl["id"],
-        ]
-        if owner_name.strip():
-            cmd.extend(["--owner-name", owner_name.strip()])
-        subprocess.Popen(cmd, cwd=BASE_DIR)
-        return {"ok": True, "template": tpl["name"]}
+        with self._lock:
+            existing = self._together_proc
+            if existing is not None and existing.poll() is None:
+                return {
+                    "ok": True,
+                    "template": tpl["name"],
+                    "already_open": True,
+                }
+            cmd = [
+                sys.executable,
+                os.path.join(BASE_DIR, "app.py"),
+                "--together-template",
+                tpl["id"],
+            ]
+            if owner_name.strip():
+                cmd.extend(["--owner-name", owner_name.strip()])
+            self._together_proc = subprocess.Popen(cmd, cwd=BASE_DIR)
+        return {"ok": True, "template": tpl["name"], "already_open": False}
 
     # ── Snapshot State ─────────────────────────────────────────
 
-    def finish_preview(self) -> dict:
+    def finish_preview(self, clear_result: bool = False) -> dict:
         with self._lock:
             self._phase = "idle"
             self._status_text = "Siap"
             self._error_text = ""
             self._session_cancel.clear()
+            if clear_result:
+                self._engine = None
+                self._composite_path = None
+                self._gif_path = None
+                self._raw_photos_bgr = []
+                self._raw_photo_urls = []
+                self._upload_cache = None
         return self.get_state()
 
     def get_state(self) -> dict:
         with self._lock:
             v = self._asset_version
+            captured_count = len(self._engine.photos) if self._engine is not None else 0
             return {
                 "phase": self._phase,
                 "status_text": self._status_text,
@@ -1068,6 +1153,7 @@ class PhotoboothBackend:
                 "owner_name": self._owner_name,
                 "selected_scale": self._selected_scale,
                 "template": self._selected_template,
+                "captured_count": captured_count,
                 "raw_photos": list(self._raw_photo_urls),
                 "composite_url": _riwayat_url(self._composite_path, v),
                 "gif_url": _riwayat_url(self._gif_path, v),
@@ -1076,9 +1162,12 @@ class PhotoboothBackend:
             }
 
     def shutdown(self):
+        self._shutdown_event.set()
         self._session_cancel.set()
         with self._lock:
-            self._stop_live_camera_locked()
+            old_thread = self._detach_live_thread_locked()
+        self._bump_stream_gen()
+        self._join_thread_outside_lock(old_thread, timeout=1.5)
 
 
 # ══════════════════════════════════════════════════════════════════
@@ -1144,6 +1233,7 @@ def _make_handler(backend: PhotoboothBackend):
 
         def _stream_mjpeg(self):
             boundary = b"fotoskuyframe"
+            gen = backend.current_stream_gen()
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=fotoskuyframe")
             self.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
@@ -1154,10 +1244,12 @@ def _make_handler(backend: PhotoboothBackend):
             last_seq = -1
             try:
                 while True:
-                    seq, jpeg = backend.get_frame_wait(last_seq, timeout=1.0)
-                    last_seq = seq
-                    if not jpeg:
+                    seq, jpeg, alive = backend.get_frame_wait(last_seq, gen, timeout=0.8)
+                    if not alive:
+                        return
+                    if seq == last_seq or not jpeg:
                         continue
+                    last_seq = seq
                     part = (
                         b"--" + boundary + b"\r\n"
                         b"Content-Type: image/jpeg\r\n"
@@ -1240,7 +1332,7 @@ def _make_handler(backend: PhotoboothBackend):
                 elif path == "/api/session/cancel":
                     self._send_json(backend.cancel_session())
                 elif path == "/api/session/finish":
-                    self._send_json(backend.finish_preview())
+                    self._send_json(backend.finish_preview(clear_result=bool(body.get("clear_result", False))))
                 elif path == "/api/session/key":
                     self._send_json(backend.handle_session_key(body.get("key", "")))
                 elif path == "/api/upscale/confirm":

@@ -611,11 +611,11 @@ class UploadManager:
 
         tk.Button(
             btn_frame,
-            text="Tutup",
+            text="‹  Kembali",
             font=("Segoe UI", 10, "bold"),
             bg=BG_SURFACE,
-            fg=FG_MUTED,
-            activebackground=ACCENT_HOVER,
+            fg=FG_TEXT,
+            activebackground=BG_SURFACE_HOVER,
             activeforeground=FG_TEXT,
             relief="flat",
             cursor="hand2",

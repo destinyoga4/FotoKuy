@@ -91,6 +91,15 @@
     const img = $('studio-stream');
     if (!img) return;
     state.streamActive = true;
+    img.onerror = () => {
+      if (state.streamActive && state.screen === 'studio') {
+        setTimeout(() => {
+          if (state.streamActive && state.screen === 'studio') {
+            img.src = `/stream/camera?t=${Date.now()}`;
+          }
+        }, 450);
+      }
+    };
     img.src = `/stream/camera?t=${Date.now()}`;
   }
 
@@ -98,6 +107,7 @@
     const img = $('studio-stream');
     if (!img) return;
     state.streamActive = false;
+    img.onerror = null;
     img.removeAttribute('src');
   }
 
@@ -291,15 +301,25 @@
     if (!tpl) return;
 
     if (state.mode === 'together') {
+      const btn = $('btn-use-template');
+      if (btn.disabled) return;
+      btn.disabled = true;
       const ownerName = ($('preview-host-name')?.value || '').trim();
       try {
-        await apiPost('/api/together/launch', {
+        const res = await apiPost('/api/together/launch', {
           template_id: tpl.id,
           owner_name: ownerName,
         });
-        showToast(`Membuka Room Play Together untuk "${tpl.name}"...`, 'success');
+        showToast(
+          res.already_open
+            ? 'Jendela Play Together sudah terbuka.'
+            : `Membuka Room Play Together untuk "${tpl.name}"...`,
+          'success'
+        );
       } catch (err) {
         showToast(`Gagal membuka Play Together: ${err.message}`, 'error');
+      } finally {
+        setTimeout(() => { btn.disabled = false; }, 1200);
       }
       return;
     }
@@ -310,11 +330,13 @@
   }
 
   // ── Cameras, Timer & Quick Filters ───────────────────────────────────
+  let _camProbeRetries = 0;
   async function loadCameras(refresh = false) {
     try {
       const data = await apiGet(`/api/cameras${refresh ? '?refresh=1' : ''}`);
       state.cameras = data.cameras || [{ index: 0, label: 'Camera 0' }];
-      state.selectedCamera = Number(data.selected ?? 0);
+      const prevCam = state.selectedCamera;
+      state.selectedCamera = Number(data.selected ?? state.cameras[0].index ?? 0);
       const sel = $('studio-camera-select');
       sel.innerHTML = '';
       for (const cam of state.cameras) {
@@ -323,6 +345,22 @@
         opt.textContent = cam.label;
         if (cam.index === state.selectedCamera) opt.selected = true;
         sel.appendChild(opt);
+      }
+      if (data.probing && _camProbeRetries < 8) {
+        _camProbeRetries += 1;
+        setTimeout(() => loadCameras(false), 650);
+      } else {
+        _camProbeRetries = 0;
+        if (
+          state.screen === 'studio' &&
+          state.sessionPhase === 'idle' &&
+          prevCam !== null &&
+          prevCam !== state.selectedCamera
+        ) {
+          apiPost('/api/camera/select', { camera_index: state.selectedCamera })
+            .then((s) => applySessionState(s))
+            .catch(() => {});
+        }
       }
     } catch {
       // keep default Camera 0
@@ -415,7 +453,15 @@
     $('btn-timer-minus').disabled = busy;
     $('btn-timer-plus').disabled = busy;
     $('studio-owner-input').disabled = busy;
+    $('studio-challenge-check').disabled = busy;
     document.querySelectorAll('.timer-pill').forEach((b) => (b.disabled = busy));
+
+    // Highlight circular shot pills based on captured progress
+    const pills = $('studio-shot-pills')?.querySelectorAll('.shot-pill') || [];
+    const doneCount = Number(s.captured_count || 0);
+    pills.forEach((pill, i) => {
+      pill.classList.toggle('active', busy && i < doneCount);
+    });
 
     const cancelBtn = $('btn-studio-cancel');
     cancelBtn.disabled = !busy;
@@ -755,7 +801,7 @@
       ctx.drawImage(it.img, -drawW / 2, -drawH / 2, drawW, drawH);
 
       if (!forExport && idx === editor.selectedIdx) {
-        ctx.strokeStyle = '#FFC72C';
+        ctx.strokeStyle = '#38BDF8';
         ctx.lineWidth = Math.max(3, c.width * 0.004);
         ctx.setLineDash([10, 8]);
         ctx.strokeRect(-drawW / 2 - 6, -drawH / 2 - 6, drawW + 12, drawH + 12);
@@ -1107,11 +1153,13 @@
 
       if (e.key === 'Escape') {
         if (anyModalOpen()) {
-          if ($('modal-upscale').classList.contains('open') && state.sessionPhase === 'upscale') {
-            cancelCaptureSession();
-          } else {
-            document.querySelectorAll('.modal-backdrop.open').forEach((m) => m.classList.remove('open'));
+          if ($('modal-upscale').classList.contains('open')) {
+            if (state.sessionPhase === 'upscale') {
+              cancelCaptureSession();
+            }
+            return;
           }
+          document.querySelectorAll('.modal-backdrop.open').forEach((m) => m.classList.remove('open'));
           return;
         }
         if (state.screen === 'studio') {
@@ -1240,18 +1288,27 @@
     $('btn-result-download').addEventListener('click', () => openQrModal(false));
     $('btn-result-print').addEventListener('click', openPrintModal);
     $('btn-result-retake-all').addEventListener('click', async () => {
-      await apiPost('/api/session/finish').catch(() => {});
+      document.querySelectorAll('.modal-backdrop.open').forEach((m) => m.classList.remove('open'));
+      await apiPost('/api/session/finish', { clear_result: true }).catch(() => {});
       state.sessionPhase = 'idle';
       showScreen('studio');
     });
     $('btn-result-done').addEventListener('click', async () => {
-      await apiPost('/api/session/finish').catch(() => {});
+      document.querySelectorAll('.modal-backdrop.open').forEach((m) => m.classList.remove('open'));
+      await apiPost('/api/session/finish', { clear_result: true }).catch(() => {});
       state.sessionPhase = 'idle';
       showScreen('home');
     });
 
     // QR Modal
     $('btn-qr-close').addEventListener('click', () => closeModal('modal-qr'));
+    $('btn-qr-back').addEventListener('click', () => closeModal('modal-qr'));
+    $('btn-qr-done').addEventListener('click', async () => {
+      closeModal('modal-qr');
+      await apiPost('/api/session/finish', { clear_result: true }).catch(() => {});
+      state.sessionPhase = 'idle';
+      showScreen('home');
+    });
     $('btn-qr-retry').addEventListener('click', () => openQrModal(true));
     $('btn-qr-reupload').addEventListener('click', () => openQrModal(true));
     $('btn-qr-copy').addEventListener('click', async () => {
@@ -1410,6 +1467,13 @@
       updateModeBadges();
       showScreen('templates');
       openTemplateStudio();
+    } else if (hash === 'qr-preview') {
+      openModal('modal-qr');
+      $('qr-loading').style.display = 'none';
+      $('qr-content').style.display = 'flex';
+      $('qr-owner-pill').textContent = 'Sesi: guest';
+      $('qr-url-box').textContent = 'https://fotoskuy.vercel.app/?s=demo12345';
+      $('qr-img').src = '/assets/fotoskuy_icon.png';
     }
   }
 

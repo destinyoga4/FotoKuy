@@ -273,13 +273,22 @@ class WebSocketConnection:
         fragments = bytearray()
         message_opcode = None
 
+        idle_ticks = 0
         while not self.closed:
             first_two = _recv_exact(self.sock, 2, idle_ok=True)
             if first_two is None:
                 self.closed = True
                 return None
             if first_two == b"":
+                idle_ticks += 1
+                # Kirim ping tiap ~20 detik idle agar koneksi mati/tunnel putus cepat terdeteksi
+                if idle_ticks >= 4:
+                    idle_ticks = 0
+                    if not self.send_frame(0x9, b"ping"):
+                        self.closed = True
+                        return None
                 continue
+            idle_ticks = 0
 
             b1, b2 = first_two[0], first_two[1]
             fin = bool(b1 & 0x80)
@@ -660,7 +669,7 @@ class TogetherRoom:
 
     def _host_sender_loop(self):
         """Fallback: kirim frame preview biner JPEG ringan jika WebRTC belum/tidak aktif."""
-        min_interval = 1 / 60
+        min_interval = 0.085
         last_sent = 0.0
         while not self._closed_event.is_set():
             self._host_send_event.wait(timeout=0.5)
