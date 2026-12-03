@@ -62,11 +62,13 @@ from ui.tokens import (
     PINK_HOVER,
     ROYAL_BLUE,
     ROYAL_BLUE_BRIGHT,
+    WELCOME_THEME,
     YELLOW,
     YELLOW_SOFT,
     get_display_font,
     get_heading_font,
     get_ui_font,
+    load_welcome_font,
 )
 
 
@@ -481,83 +483,942 @@ def _draw_cute_camera(base: Image.Image, cx: int, cy: int, width: int, angle: fl
     base.alpha_composite(rotated, (int(cx - rotated.width / 2), int(cy - rotated.height / 2)))
 
 
-# ── Generator Latar Gelombang Laut (Cepat + Di-Cache) ─────────────
+def _hex_to_rgb(hex_color: str) -> tuple[int, int, int]:
+    h = hex_color.lstrip("#")
+    return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16))
+
+
+def _sample_cubic_bezier(p0, p1, p2, p3, steps: int = 40) -> list[tuple[float, float]]:
+    pts = []
+    for i in range(steps + 1):
+        t = i / steps
+        mt = 1.0 - t
+        x = (mt**3) * p0[0] + 3 * (mt**2) * t * p1[0] + 3 * mt * (t**2) * p2[0] + (t**3) * p3[0]
+        y = (mt**3) * p0[1] + 3 * (mt**2) * t * p1[1] + 3 * mt * (t**2) * p2[1] + (t**3) * p3[1]
+        pts.append((x, y))
+    return pts
+
+
+def _draw_soft_wave_polygon(base: Image.Image, polygon: list[tuple[float, float]], rgba: tuple[int, int, int, int], feather_px: float = 2.0):
+    """Gambar bentuk gelombang organik berbatas jelas dengan tepi lembut."""
+    layer = Image.new("RGBA", base.size, (0, 0, 0, 0))
+    d = ImageDraw.Draw(layer)
+    d.polygon(polygon, fill=rgba)
+    if feather_px > 0.2:
+        layer = layer.filter(ImageFilter.GaussianBlur(radius=feather_px))
+    return Image.alpha_composite(base, layer)
+
+
+def _draw_curved_sparkle(draw: ImageDraw.ImageDraw, cx: float, cy: float, size: float, fill):
+    """Gambar bintang 4-sudut lembut dengan kurva cekung halus."""
+    r = size * 0.5
+    ir = r * 0.28
+    pts = []
+    # 4 kuadran kurva halus
+    corners = [
+        ((cx, cy - r), (cx + ir * 0.55, cy - ir * 0.55), (cx + r, cy)),
+        ((cx + r, cy), (cx + ir * 0.55, cy + ir * 0.55), (cx, cy + r)),
+        ((cx, cy + r), (cx - ir * 0.55, cy + ir * 0.55), (cx - r, cy)),
+        ((cx - r, cy), (cx - ir * 0.55, cy - ir * 0.55), (cx, cy - r)),
+    ]
+    for p0, pc, p2 in corners:
+        for i in range(9):
+            t = i / 8.0
+            mt = 1.0 - t
+            x = (mt**2) * p0[0] + 2 * mt * t * pc[0] + (t**2) * p2[0]
+            y = (mt**2) * p0[1] + 2 * mt * t * pc[1] + (t**2) * p2[1]
+            pts.append((x, y))
+    draw.polygon(pts, fill=fill)
+
+
+def _draw_clean_burst(
+    draw: ImageDraw.ImageDraw,
+    origin_x: float,
+    origin_y: float,
+    angles_deg: tuple[float, ...],
+    inner_r: float,
+    outer_r: float,
+    color,
+    thickness: int,
+):
+    """Gambar guratan burst kuning yang terpisah bersih & memancar keluar."""
+    rad_cap = max(1.5, thickness / 2.0)
+    for ang_deg in angles_deg:
+        ang = math.radians(ang_deg)
+        x0 = origin_x + math.cos(ang) * inner_r
+        y0 = origin_y + math.sin(ang) * inner_r
+        x1 = origin_x + math.cos(ang) * outer_r
+        y1 = origin_y + math.sin(ang) * outer_r
+        draw.line([(x0, y0), (x1, y1)], fill=color, width=thickness)
+        draw.ellipse((x0 - rad_cap, y0 - rad_cap, x0 + rad_cap, y0 + rad_cap), fill=color)
+        draw.ellipse((x1 - rad_cap, y1 - rad_cap, x1 + rad_cap, y1 + rad_cap), fill=color)
+
+
+def _draw_dashed_curve(
+    draw: ImageDraw.ImageDraw,
+    pts: list[tuple[float, float]],
+    dash_len: float,
+    gap_len: float,
+    width: int,
+    colors: tuple[tuple[int, int, int, int], ...],
+):
+    """Gambar garis melengkung putus-putus (white / blue alternating)."""
+    # Hitung panjang kumulatif
+    cum = [0.0]
+    for i in range(1, len(pts)):
+        dx = pts[i][0] - pts[i - 1][0]
+        dy = pts[i][1] - pts[i - 1][1]
+        cum.append(cum[-1] + math.hypot(dx, dy))
+    total = cum[-1]
+    if total <= 1.0:
+        return
+
+    def sample_at(dist: float) -> tuple[float, float]:
+        if dist <= 0:
+            return pts[0]
+        if dist >= total:
+            return pts[-1]
+        for idx in range(1, len(cum)):
+            if cum[idx] >= dist:
+                seg = max(1e-5, cum[idx] - cum[idx - 1])
+                t = (dist - cum[idx - 1]) / seg
+                return (
+                    pts[idx - 1][0] + (pts[idx][0] - pts[idx - 1][0]) * t,
+                    pts[idx - 1][1] + (pts[idx][1] - pts[idx - 1][1]) * t,
+                )
+        return pts[-1]
+
+    d = 0.0
+    step_idx = 0
+    rad = max(1.0, width / 2.0)
+    while d < total:
+        d_end = min(total, d + dash_len)
+        col = colors[step_idx % len(colors)]
+        sub_pts = [sample_at(d + (d_end - d) * (k / 4.0)) for k in range(5)]
+        draw.line(sub_pts, fill=col, width=width)
+        p_start, p_end = sub_pts[0], sub_pts[-1]
+        draw.ellipse((p_start[0] - rad, p_start[1] - rad, p_start[0] + rad, p_start[1] + rad), fill=col)
+        draw.ellipse((p_end[0] - rad, p_end[1] - rad, p_end[0] + rad, p_end[1] + rad), fill=col)
+        d += dash_len + gap_len
+        step_idx += 1
+
+
+def _draw_welcome_camera(base: Image.Image, cx: int, cy: int, width: int, angle: float, outline_only: bool = False):
+    """Render ikon kamera khas FotoSkuy (solid bergradien dengan outline #14206B, atau outline 40% opacity)."""
+    T = WELCOME_THEME
+    h = int(width * 0.72)
+    pad = int(width * 0.28)
+    cw, ch = width + pad * 2, h + pad * 2
+    s = 2
+    W, H = cw * s, ch * s
+    ox, oy = pad * s, int(pad * 1.1) * s
+    bw, bh = width * s, h * s
+
+    canvas = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(canvas)
+
+    if not outline_only:
+        # Bayangan lembut
+        sh = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        sd = ImageDraw.Draw(sh)
+        sd.rounded_rectangle((ox + 6, oy + 14, ox + bw + 6, oy + bh + 14), radius=bw // 5, fill=(20, 32, 107, 100))
+        sh = sh.filter(ImageFilter.GaussianBlur(radius=8))
+        canvas = Image.alpha_composite(canvas, sh)
+
+        # Gradien bodi kamera (#5AA2FF -> #1F5CE0)
+        body_grad = render_glossy_button_image(
+            bw, bh, _hex_to_rgb(T["solo_grad_top"]), _hex_to_rgb(T["solo_grad_bot"]), (140, 205, 255), radius=bw // 5
+        )
+        d = ImageDraw.Draw(canvas)
+        ink = _hex_to_rgb(T["logo_color"]) + (255,)
+        lw = max(6, int(bw * 0.042))
+
+        # Tonjolan viewfinder atas
+        d.rounded_rectangle(
+            (ox + int(bw * 0.26), oy - int(bh * 0.16), ox + int(bw * 0.64), oy + int(bh * 0.18)),
+            radius=bw // 10,
+            fill=(76, 158, 255, 255),
+            outline=ink,
+            width=lw,
+        )
+        canvas.alpha_composite(body_grad, (ox, oy))
+        d = ImageDraw.Draw(canvas)
+        d.rounded_rectangle((ox, oy, ox + bw, oy + bh), radius=bw // 5, outline=ink, width=lw)
+
+        # Lensa dengan ring putih + highlight kaca
+        lr = int(bh * 0.35)
+        lcx, lcy = ox + int(bw * 0.50), oy + int(bh * 0.52)
+        d.ellipse((lcx - lr, lcy - lr, lcx + lr, lcy + lr), fill=(248, 252, 255, 255), outline=ink, width=max(4, lw - 2))
+        ir = int(lr * 0.72)
+        d.ellipse((lcx - ir, lcy - ir, lcx + ir, lcy + ir), fill=ink)
+        # Highlight melengkung & titik kaca di lensa
+        hr = max(4, int(ir * 0.25))
+        d.ellipse(
+            (lcx - int(ir * 0.46), lcy - int(ir * 0.46), lcx - int(ir * 0.46) + hr * 2, lcy - int(ir * 0.46) + hr * 2),
+            fill=(196, 232, 255, 240),
+        )
+        # Lampu flash kanan atas
+        fr = max(4, bw // 20)
+        d.ellipse(
+            (ox + int(bw * 0.77), oy + int(bh * 0.15), ox + int(bw * 0.77) + fr * 2, oy + int(bh * 0.15) + fr * 2),
+            fill=(255, 244, 194, 255),
+            outline=ink,
+            width=max(2, lw // 2),
+        )
+    else:
+        # Kamera outline besar kanan atas (~180px, ~40% opacity, soft glow)
+        op = int(255 * T["outline_camera_opacity"])
+        glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        gd = ImageDraw.Draw(glow)
+        gd.rounded_rectangle((ox, oy, ox + bw, oy + bh), radius=bw // 5, fill=(180, 218, 255, 70))
+        glow = glow.filter(ImageFilter.GaussianBlur(radius=14))
+        canvas = Image.alpha_composite(canvas, glow)
+        d = ImageDraw.Draw(canvas)
+
+        stroke = (31, 92, 224, int(255 * 0.62))
+        fill_soft = (130, 188, 255, op)
+        lw = max(6, int(bw * 0.036))
+
+        d.rounded_rectangle(
+            (ox + int(bw * 0.24), oy - int(bh * 0.15), ox + int(bw * 0.62), oy + int(bh * 0.14)),
+            radius=bw // 10,
+            fill=fill_soft,
+            outline=stroke,
+            width=lw,
+        )
+        d.rounded_rectangle(
+            (ox, oy, ox + bw, oy + bh),
+            radius=bw // 5,
+            fill=fill_soft,
+            outline=stroke,
+            width=lw,
+        )
+        lr = int(bh * 0.32)
+        lcx, lcy = ox + int(bw * 0.50), oy + int(bh * 0.52)
+        d.ellipse((lcx - lr, lcy - lr, lcx + lr, lcy + lr), fill=(216, 236, 255, int(op * 0.9)), outline=stroke, width=lw)
+        ir = int(lr * 0.58)
+        d.ellipse((lcx - ir, lcy - ir, lcx + ir, lcy + ir), fill=(47, 107, 255, int(op * 1.1)), outline=stroke, width=max(4, lw - 2))
+        fr = max(4, bw // 22)
+        d.ellipse((ox + int(bw * 0.13), oy + int(bh * 0.14), ox + int(bw * 0.13) + fr * 2, oy + int(bh * 0.14) + fr * 2), fill=(235, 246, 255, 190))
+
+    small = canvas.resize((cw, ch), Image.LANCZOS)
+    rotated = small.rotate(angle, resample=Image.BICUBIC, expand=True)
+    base.alpha_composite(rotated, (int(cx - rotated.width / 2), int(cy - rotated.height / 2)))
+
+
+def _draw_text_tracked(
+    draw: ImageDraw.ImageDraw,
+    x: float,
+    y: float,
+    text: str,
+    font,
+    fill,
+    letter_spacing: float = 0.0,
+):
+    """Gambar teks dengan letter-spacing presisi."""
+    if letter_spacing <= 0.1:
+        draw.text((x, y), text, font=font, fill=fill)
+        return
+    cur_x = x
+    for ch in text:
+        draw.text((cur_x, y), ch, font=font, fill=fill)
+        bb = draw.textbbox((0, 0), ch, font=font)
+        cur_x += (bb[2] - bb[0]) + letter_spacing
+
+
+def _measure_text_tracked(draw: ImageDraw.ImageDraw, text: str, font, letter_spacing: float = 0.0) -> tuple[float, float]:
+    if not text:
+        return (0.0, 0.0)
+    if letter_spacing <= 0.1:
+        bb = draw.textbbox((0, 0), text, font=font)
+        return (float(bb[2] - bb[0]), float(bb[3] - bb[1]))
+    total_w = 0.0
+    max_h = 0.0
+    for i, ch in enumerate(text):
+        bb = draw.textbbox((0, 0), ch, font=font)
+        total_w += (bb[2] - bb[0]) + (letter_spacing if i < len(text) - 1 else 0.0)
+        max_h = max(max_h, float(bb[3] - bb[1]))
+    return (total_w, max_h)
+
+
+def _fit_text_block(
+    draw: ImageDraw.ImageDraw,
+    text: str,
+    max_width: float,
+    target_px: float,
+    min_px: float,
+    weight: int = 800,
+    max_lines: int = 2,
+    letter_spacing: float = 0.0,
+) -> tuple[list[str], object, float]:
+    """HARD RULE: Pastikan teks selalu muat dalam `max_width` via auto-shrink & auto-wrap."""
+    # 1) Coba 1 baris dengan auto-shrink hingga batas nyaman (72% dari target_px)
+    single_min = max(min_px, target_px * 0.72)
+    sz = target_px
+    while sz >= single_min:
+        f = load_welcome_font(int(round(sz)), weight=weight)
+        tw, th = _measure_text_tracked(draw, text, f, letter_spacing)
+        if tw <= max_width:
+            return ([text], f, th)
+        sz -= 1.5
+
+    # 2) Bila masih lebih lebar dan max_lines >= 2, bungkus per kata secara rapi & auto-shrink bila perlu
+    if max_lines >= 2 and " " in text:
+        sz = min(target_px * 0.90, target_px)
+        while sz >= min_px:
+            f = load_welcome_font(int(round(sz)), weight=weight)
+            words = text.split()
+            lines = []
+            cur = ""
+            ok = True
+            for word in words:
+                cand = f"{cur} {word}".strip()
+                cw, _ = _measure_text_tracked(draw, cand, f, letter_spacing)
+                if cw <= max_width:
+                    cur = cand
+                else:
+                    if cur:
+                        lines.append(cur)
+                    cur = word
+                    w_single, _ = _measure_text_tracked(draw, word, f, letter_spacing)
+                    if w_single > max_width:
+                        ok = False
+                        break
+            if cur:
+                lines.append(cur)
+            if ok and len(lines) <= max_lines:
+                _, lh = _measure_text_tracked(draw, "Ag", f, letter_spacing)
+                return (lines, f, lh)
+            sz -= 1.5
+
+    # 3) Fallback keras: kecilkan terus hingga 1 baris dijamin muat 100%
+    sz = max(min_px, single_min)
+    while sz >= 9:
+        f = load_welcome_font(int(round(sz)), weight=weight)
+        tw, th = _measure_text_tracked(draw, text, f, letter_spacing)
+        if tw <= max_width:
+            return ([text], f, th)
+        sz -= 1.0
+    f = load_welcome_font(9, weight=weight)
+    _, th = _measure_text_tracked(draw, text, f, letter_spacing)
+    return ([text], f, th)
+
+
+# ── Generator Latar Gelombang Organik & Hero Welcome Screen ───────
 
 def render_home_background(width: int, height: int) -> Image.Image:
-    """Render latar Home tema laut cerah (setengah resolusi untuk gelombang + vektor tajam)."""
+    """Render latar Welcome Screen: gradien #D6E6FF -> #3F6BFF -> #1B2F9E + gelombang organik jelas + dekorasi."""
+    T = WELCOME_THEME
     w = max(320, int(width))
     h = max(240, int(height))
-    key = ("home", w, h)
+    key = ("welcome_bg_v2", w, h)
     cached = _cache_get(key)
     if cached is not None:
         return cached
 
-    # Render gelombang halus di setengah resolusi -> 4x lebih cepat
-    gw, gh = max(240, w // 2), max(160, h // 2)
+    # 1. Gradien pusat terang #D6E6FF -> mid #3F6BFF -> tepi/bawah #1B2F9E
+    gw, gh = max(320, w // 2), max(180, h // 2)
     yy, xx = np.mgrid[0:gh, 0:gw].astype(np.float32)
     nx = xx / max(gw - 1, 1)
     ny = yy / max(gh - 1, 1)
 
-    dx = (nx - 0.50) * 0.90
-    dy = (ny - 0.45) * 1.26
-    dist = np.sqrt(dx * dx + dy * dy)
-    t = np.clip(dist / 0.88, 0.0, 1.0) ** 1.42
+    # Kombinasi gradien vertikal + radial dari top-center agar persis seperti REFERENCE
+    dx = (nx - 0.50) * 1.10
+    dy = (ny - 0.30) * 1.18
+    rad_dist = np.sqrt(dx * dx + dy * dy)
+    t = np.clip(rad_dist * 0.78 + ny * 0.36, 0.0, 1.0) ** 1.15
 
-    center_col = np.array([234, 245, 255], dtype=np.float32)
-    mid_col = np.array([154, 204, 255], dtype=np.float32)
-    edge_col = np.array([30, 86, 218], dtype=np.float32)
+    c_top = np.array(_hex_to_rgb(T["bg_top_center"]), dtype=np.float32)
+    c_mid = np.array(_hex_to_rgb(T["bg_mid"]), dtype=np.float32)
+    c_edge = np.array(_hex_to_rgb(T["bg_edge"]), dtype=np.float32)
 
     arr = np.zeros((gh, gw, 4), dtype=np.float32)
     arr[..., 3] = 255.0
-    t1 = np.clip(t * 2.0, 0.0, 1.0)[..., None]
-    t2 = np.clip((t - 0.5) * 2.0, 0.0, 1.0)[..., None]
-    arr[..., :3] = (center_col * (1.0 - t1) + mid_col * t1) * (1.0 - t2) + edge_col * t2
+    t1 = np.clip(t * 1.9, 0.0, 1.0)[..., None]
+    t2 = np.clip((t - 0.48) * 1.92, 0.0, 1.0)[..., None]
+    arr[..., :3] = (c_top * (1.0 - t1) + c_mid * t1) * (1.0 - t2) + c_edge * t2
 
-    # Gelombang laut atas kiri & kanan
-    wave_tl = (0.27 - 0.24 * nx + 0.055 * np.sin(nx * 8.8 + 0.6)) - ny
-    _blend_layer(arr, np.clip(wave_tl * 26.0, 0.0, 1.0), (54, 122, 244), 0.55)
-    wave_tl2 = (0.15 - 0.22 * nx + 0.042 * np.sin(nx * 7.8 + 1.4)) - ny
-    _blend_layer(arr, np.clip(wave_tl2 * 28.0, 0.0, 1.0), (18, 56, 180), 0.84)
+    # Kilau lembut terang di belakang area logo & headline
+    hero_glow = np.exp(-(((nx - 0.50) * 1.75) ** 2 + ((ny - 0.28) * 2.15) ** 2) * 1.9)
+    _blend_layer(arr, hero_glow, (238, 246, 255), 0.72)
 
-    wave_tr = (0.22 * nx - 0.08 + 0.052 * np.sin(nx * 7.5 + 2.2)) - ny
-    _blend_layer(arr, np.clip(wave_tr * 26.0, 0.0, 1.0), (42, 106, 236), 0.52)
-    wave_tr2 = (0.18 * nx - 0.11 + 0.038 * np.cos(nx * 9.0)) - ny
-    _blend_layer(arr, np.clip(wave_tr2 * 28.0, 0.0, 1.0), (15, 46, 160), 0.82)
+    pil_half = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), mode="RGBA")
 
-    # Gelombang laut bawah 3 lapis penuh lebar
-    wave_b1 = ny - (0.81 + 0.05 * np.sin(nx * 6.5 - 0.5) + 0.028 * np.cos(nx * 10.5))
-    _blend_layer(arr, np.clip(wave_b1 * 28.0, 0.0, 1.0), (44, 114, 242), 0.62)
-    wave_b2 = ny - (0.875 + 0.042 * np.sin(nx * 5.8 + 1.1) - 0.02 * np.cos(nx * 9.5))
-    _blend_layer(arr, np.clip(wave_b2 * 30.0, 0.0, 1.0), (16, 48, 162), 0.88)
-    wave_b3 = ny - (0.935 + 0.028 * np.sin(nx * 7.0 + 2.4))
-    _blend_layer(arr, np.clip(wave_b3 * 34.0, 0.0, 1.0), (7, 24, 96), 0.94)
+    # 2. Lapisan gelombang organik berbatas jelas (digambar di setengah resolusi -> 7x lebih cepat, kontur tetap tajam & lembut)
+    c_wlight = _hex_to_rgb(T["wave_light"])
+    c_wmid = _hex_to_rgb(T["wave_mid"])
+    c_wdeep = _hex_to_rgb(T["wave_deep"])
+    c_edge_rgb = _hex_to_rgb(T["bg_edge"])
+    feather = max(0.8, min(gw, gh) * 0.0020)
 
-    # Ombak samping lembut
-    blob_r = 1.0 - np.hypot((nx - 1.06) * 3.1, (ny - 0.60) * 2.4)
-    _blend_layer(arr, np.clip(blob_r * 4.5, 0.0, 1.0), (20, 58, 184), 0.50)
-    blob_l = 1.0 - np.hypot((nx + 0.06) * 3.2, (ny - 0.72) * 2.4)
-    _blend_layer(arr, np.clip(blob_l * 4.5, 0.0, 1.0), (26, 72, 204), 0.40)
+    tl_outer = (
+        [(0, 0), (gw * 0.25, 0)]
+        + _sample_cubic_bezier((gw * 0.25, 0), (gw * 0.21, gh * 0.14), (gw * 0.11, gh * 0.13), (gw * 0.06, gh * 0.26))
+        + _sample_cubic_bezier((gw * 0.06, gh * 0.26), (gw * 0.03, gh * 0.34), (gw * 0.04, gh * 0.44), (0, gh * 0.52))
+        + [(0, 0)]
+    )
+    pil_half = _draw_soft_wave_polygon(pil_half, tl_outer, c_wlight + (165,), feather_px=feather)
 
-    pil_img = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), mode="RGBA").resize((w, h), Image.BILINEAR)
+    tl_inner = (
+        [(0, 0), (gw * 0.18, 0)]
+        + _sample_cubic_bezier((gw * 0.18, 0), (gw * 0.14, gh * 0.11), (gw * 0.05, gh * 0.09), (0, gh * 0.27))
+        + [(0, 0)]
+    )
+    pil_half = _draw_soft_wave_polygon(pil_half, tl_inner, c_wmid + (225,), feather_px=feather)
+
+    tr_outer = (
+        [(gw * 0.67, 0), (gw, 0), (gw, gh * 0.30)]
+        + _sample_cubic_bezier((gw, gh * 0.30), (gw * 0.96, gh * 0.12), (gw * 0.85, gh * 0.13), (gw * 0.76, gh * 0.08))
+        + _sample_cubic_bezier((gw * 0.76, gh * 0.08), (gw * 0.71, gh * 0.05), (gw * 0.69, gh * 0.02), (gw * 0.67, 0))
+    )
+    pil_half = _draw_soft_wave_polygon(pil_half, tr_outer, c_wmid + (195,), feather_px=feather)
+
+    tr_inner = (
+        [(gw * 0.79, 0), (gw, 0), (gw, gh * 0.18)]
+        + _sample_cubic_bezier((gw, gh * 0.18), (gw * 0.96, gh * 0.07), (gw * 0.88, gh * 0.08), (gw * 0.79, 0))
+    )
+    pil_half = _draw_soft_wave_polygon(pil_half, tr_inner, c_wdeep + (225,), feather_px=feather)
+
+    r_hill = (
+        [(gw, gh * 0.36)]
+        + _sample_cubic_bezier((gw, gh * 0.36), (gw * 0.90, gh * 0.42), (gw * 0.88, gh * 0.64), (gw * 0.95, gh * 0.82))
+        + [(gw, gh * 0.85), (gw, gh * 0.36)]
+    )
+    pil_half = _draw_soft_wave_polygon(pil_half, r_hill, c_wmid + (165,), feather_px=feather * 1.3)
+
+    bot_1 = (
+        [(0, gh * 0.78)]
+        + _sample_cubic_bezier((0, gh * 0.78), (gw * 0.16, gh * 0.72), (gw * 0.25, gh * 0.89), (gw * 0.48, gh * 0.87))
+        + _sample_cubic_bezier((gw * 0.48, gh * 0.87), (gw * 0.70, gh * 0.85), (gw * 0.84, gh * 0.78), (gw, gh * 0.80))
+        + [(gw, gh), (0, gh)]
+    )
+    pil_half = _draw_soft_wave_polygon(pil_half, bot_1, c_wmid + (210,), feather_px=feather)
+
+    bot_2 = (
+        [(0, gh * 0.85)]
+        + _sample_cubic_bezier((0, gh * 0.85), (gw * 0.14, gh * 0.80), (gw * 0.30, gh * 0.96), (gw * 0.56, gh * 0.91))
+        + _sample_cubic_bezier((gw * 0.56, gh * 0.91), (gw * 0.78, gh * 0.87), (gw * 0.90, gh * 0.84), (gw, gh * 0.89))
+        + [(gw, gh), (0, gh)]
+    )
+    pil_half = _draw_soft_wave_polygon(pil_half, bot_2, c_edge_rgb + (235,), feather_px=feather)
+
+    bot_3 = (
+        [(0, gh * 0.93)]
+        + _sample_cubic_bezier((0, gh * 0.93), (gw * 0.18, gh * 0.89), (gw * 0.36, gh * 0.98), (gw * 0.62, gh * 0.94))
+        + _sample_cubic_bezier((gw * 0.62, gh * 0.94), (gw * 0.82, gh * 0.91), (gw * 0.93, gh * 0.93), (gw, gh * 0.96))
+        + [(gw, gh), (0, gh)]
+    )
+    pil_half = _draw_soft_wave_polygon(pil_half, bot_3, c_wdeep + (248,), feather_px=feather)
+
+    pil_img = pil_half.resize((w, h), Image.BILINEAR)
+
+    # 3. Dekorasi resolusi penuh tajam
+    scale = min(w / float(T["ref_width"]), h / float(T["ref_height"]))
     draw = ImageDraw.Draw(pil_img)
+    yellow_rgba = _hex_to_rgb(T["yellow"]) + (255,)
+    sp_primary = _hex_to_rgb(T["sparkle_primary"]) + (245,)
+    sp_light = _hex_to_rgb(T["sparkle_light"]) + (245,)
 
-    scale = min(w / 1200.0, h / 720.0)
-    if w >= 860:
-        ps = max(56, int(92 * scale))
-        _draw_polaroid(pil_img, int(w * 0.075), int(h * 0.43), ps, 14)
-        _draw_polaroid(pil_img, int(w * 0.112), int(h * 0.53), int(ps * 0.95), -14)
-        _draw_burst_lines(draw, int(w * 0.145), int(h * 0.365), -35, 3, max(12, 18 * scale), (251, 191, 36, 255), width=max(3, int(4 * scale)))
+    if w >= 820:
+        # Garis lengkung putus-putus anti-aliased (2x supersampled untuk kelengkungan tajam)
+        dash_w = max(4, int(round(T["dashed_line_width"] * scale * 2.8)))
+        left_box_w, left_box_h = int(w * 0.14), int(h * 0.16)
+        l_ov = Image.new("RGBA", (left_box_w * 2, left_box_h * 2), (0, 0, 0, 0))
+        ld = ImageDraw.Draw(l_ov)
+        lx0, ly0 = int(w * 0.055), int(h * 0.15)
+        curve_left = _sample_cubic_bezier(
+            ((w * 0.080 - lx0) * 2, (h * 0.252 - ly0) * 2),
+            ((w * 0.115 - lx0) * 2, (h * 0.268 - ly0) * 2),
+            ((w * 0.145 - lx0) * 2, (h * 0.228 - ly0) * 2),
+            ((w * 0.156 - lx0) * 2, (h * 0.182 - ly0) * 2),
+            steps=32,
+        )
+        _draw_dashed_curve(
+            ld,
+            curve_left,
+            dash_len=max(14, 26 * scale),
+            gap_len=max(8, 14 * scale),
+            width=dash_w,
+            colors=((255, 255, 255, 245), (47, 107, 255, 240)),
+        )
+        pil_img.alpha_composite(l_ov.resize((left_box_w, left_box_h), Image.LANCZOS), (lx0, ly0))
 
-        _draw_polaroid(pil_img, int(w * 0.892), int(h * 0.68), int(ps * 0.84), 10)
-        _draw_polaroid(pil_img, int(w * 0.932), int(h * 0.64), int(ps * 0.92), -14)
-        _draw_burst_lines(draw, int(w * 0.962), int(h * 0.53), -55, 3, max(11, 16 * scale), (251, 191, 36, 255), width=max(3, int(4 * scale)))
+        right_box_w, right_box_h = int(w * 0.18), int(h * 0.28)
+        r_ov = Image.new("RGBA", (right_box_w * 2, right_box_h * 2), (0, 0, 0, 0))
+        rd = ImageDraw.Draw(r_ov)
+        rx0, ry0 = int(w * 0.81), int(h * 0.33)
+        curve_right = _sample_cubic_bezier(
+            ((w * 0.955 - rx0) * 2, (h * 0.355 - ry0) * 2),
+            ((w * 0.865 - rx0) * 2, (h * 0.378 - ry0) * 2),
+            ((w * 0.848 - rx0) * 2, (h * 0.495 - ry0) * 2),
+            ((w * 0.870 - rx0) * 2, (h * 0.568 - ry0) * 2),
+            steps=36,
+        )
+        _draw_dashed_curve(
+            rd,
+            curve_right,
+            dash_len=max(16, 30 * scale),
+            gap_len=max(12, 22 * scale),
+            width=dash_w,
+            colors=((255, 255, 255, 240), (186, 224, 255, 235)),
+        )
+        pil_img.alpha_composite(r_ov.resize((right_box_w, right_box_h), Image.LANCZOS), (rx0, ry0))
+        draw = ImageDraw.Draw(pil_img)
 
-        _draw_cute_camera(pil_img, int(w * 0.90), int(h * 0.22), max(74, int(116 * scale)), -12, outline_only=True)
-        _draw_sparkle(draw, w * 0.785, h * 0.17, max(10, 16 * scale), (74, 156, 255, 240))
-        _draw_sparkle(draw, w * 0.855, h * 0.40, max(9, 14 * scale), (38, 110, 242, 230))
-        _draw_sparkle(draw, w * 0.14, h * 0.70, max(9, 15 * scale), (138, 216, 255, 240))
+        # Kamera outline besar kanan atas (~180px di 1080p, 40% opacity)
+        out_cam_w = max(92, int(round(T["outline_camera_size"] * scale)))
+        _draw_welcome_camera(pil_img, int(w * 0.902), int(h * 0.215), out_cam_w, -11, outline_only=True)
+
+        # Polaroid kiri bertumpuk (rotasi +8 / -12 deg) + 3 guratan burst kuning bersih
+        p_size = max(72, int(round(138 * scale)))
+        _draw_polaroid(pil_img, int(w * 0.068), int(h * 0.428), p_size, 8)
+        _draw_polaroid(pil_img, int(w * 0.104), int(h * 0.525), int(p_size * 0.96), -12)
+        draw = ImageDraw.Draw(pil_img)
+        _draw_clean_burst(
+            draw,
+            w * 0.118,
+            h * 0.398,
+            angles_deg=(-58, -32, -6),
+            inner_r=max(14, 24 * scale),
+            outer_r=max(28, 52 * scale),
+            color=yellow_rgba,
+            thickness=max(4, int(round(7 * scale))),
+        )
+
+        # Polaroid kanan bawah bertumpuk (rotasi +8 / -12 deg) + 3 guratan burst kuning bersih
+        _draw_polaroid(pil_img, int(w * 0.885), int(h * 0.675), int(p_size * 0.84), 8)
+        _draw_polaroid(pil_img, int(w * 0.925), int(h * 0.635), int(p_size * 0.92), -12)
+        draw = ImageDraw.Draw(pil_img)
+        _draw_clean_burst(
+            draw,
+            w * 0.946,
+            h * 0.562,
+            angles_deg=(-92, -64, -36),
+            inner_r=max(13, 22 * scale),
+            outer_r=max(27, 48 * scale),
+            color=yellow_rgba,
+            thickness=max(4, int(round(6.5 * scale))),
+        )
+
+        # Sparkles 4-sudut (24-40px) di #2F6BFF & #7CC4FF
+        _draw_curved_sparkle(draw, w * 0.785, h * 0.172, max(20, 40 * scale), sp_primary)
+        _draw_curved_sparkle(draw, w * 0.854, h * 0.402, max(18, 34 * scale), sp_primary)
+        _draw_curved_sparkle(draw, w * 0.138, h * 0.698, max(20, 38 * scale), sp_light)
+        _draw_curved_sparkle(draw, w * 0.818, h * 0.728, max(14, 24 * scale), sp_light)
 
     return _cache_put(key, pil_img.convert("RGB"))
+
+
+def render_welcome_hero_scene(width: int, height: int) -> tuple[Image.Image, dict]:
+    """Render komposisi lengkap Welcome background + Baloo 2 hero header + pil pertanyaan kaca.
+
+    Mengembalikan `(pil_rgb_image, layout_metrics)` agar posisi kartu CTA selalu sinkron presisi.
+    """
+    T = WELCOME_THEME
+    w = max(320, int(width))
+    h = max(240, int(height))
+    scale = min(w / float(T["ref_width"]), h / float(T["ref_height"]))
+
+    bg = render_home_background(w, h).convert("RGBA")
+    draw = ImageDraw.Draw(bg)
+
+    cx = w / 2.0
+    logo_col = _hex_to_rgb(T["logo_color"]) + (255,)
+    sub_col = _hex_to_rgb(T["subtitle_color"]) + (255,)
+    yellow_col = _hex_to_rgb(T["yellow"]) + (255,)
+
+    # ── 1. Logo "FotoSkuy" (96px, Baloo 2 ExtraBold 800, #14206B) + Kamera ~110px + Swoosh kuning ──
+    logo_font = load_welcome_font(int(round(T["logo_size"] * scale)), weight=T["logo_weight"])
+    logo_text = "FotoSkuy"
+    lbb = draw.textbbox((0, 0), logo_text, font=logo_font)
+    logo_w, logo_h = lbb[2] - lbb[0], lbb[3] - lbb[1]
+
+    cam_w = max(58, int(round(T["logo_camera_size"] * scale)))
+    cam_gap = max(14, int(round(26 * scale)))
+    group_w = cam_w + cam_gap + logo_w
+    group_x0 = cx - group_w / 2.0
+
+    logo_cy = h * 0.168
+    cam_cx = int(group_x0 + cam_w * 0.50)
+    cam_cy = int(logo_cy + 4 * scale)
+    _draw_welcome_camera(bg, cam_cx, cam_cy, cam_w, 12, outline_only=False)
+    draw = ImageDraw.Draw(bg)
+
+    # 3 guratan flash kuning di sudut kanan atas kamera logo
+    _draw_clean_burst(
+        draw,
+        cam_cx + cam_w * 0.44,
+        cam_cy - cam_w * 0.30,
+        angles_deg=(-82, -52, -22),
+        inner_r=max(9, 16 * scale),
+        outer_r=max(20, 36 * scale),
+        color=yellow_col,
+        thickness=max(4, int(round(7 * scale))),
+    )
+
+    logo_x = group_x0 + cam_w + cam_gap - lbb[0]
+    logo_y = logo_cy - logo_h / 2.0 - lbb[1]
+    # Soft white halo halus di balik teks logo agar tajam di atas gradien
+    draw.text((logo_x, logo_y + max(1, int(3 * scale))), logo_text, font=logo_font, fill=(255, 255, 255, 110))
+    draw.text((logo_x, logo_y), logo_text, font=logo_font, fill=logo_col)
+
+    # Garis lengkung kuning mulus meruncing (2x supersampled tapered polygon, tanpa titik patah)
+    arc_x0 = group_x0 + cam_w + cam_gap + logo_w * 0.05
+    arc_x1 = group_x0 + cam_w + cam_gap + logo_w * 0.78
+    arc_w_px = max(80, int(round(arc_x1 - arc_x0)) + 24)
+    arc_h_px = max(24, int(round(44 * scale)))
+    arc_ov = Image.new("RGBA", (arc_w_px * 2, arc_h_px * 2), (0, 0, 0, 0))
+    ad = ImageDraw.Draw(arc_ov)
+    upper_pts, lower_pts = [], []
+    span_w = (arc_x1 - arc_x0) * 2
+    base_y = arc_h_px * 2 * 0.78
+    lift_2x = max(14.0, 28.0 * scale)
+    for i in range(41):
+        t = i / 40.0
+        px = 24 + span_w * t
+        cy_a = base_y - lift_2x * math.sin(t * math.pi)
+        half_thick = max(2.0, (2.0 + 14.0 * (math.sin(t * math.pi) ** 0.85)) * scale)
+        upper_pts.append((px, cy_a - half_thick))
+        lower_pts.append((px, cy_a + half_thick * 0.85))
+    ad.polygon(upper_pts + list(reversed(lower_pts)), fill=yellow_col)
+    bg.alpha_composite(
+        arc_ov.resize((arc_w_px, arc_h_px), Image.LANCZOS),
+        (int(round(arc_x0)) - 12, int(round(logo_cy + logo_h * 0.56 - arc_h_px * 0.78))),
+    )
+    draw = ImageDraw.Draw(bg)
+
+    # ── 2. Headline "Welcome to FotoSkuy!" (56px, Baloo 2 800) + 2 guratan spark kuning terpisah ──
+    head_font = load_welcome_font(int(round(T["headline_size"] * scale)), weight=T["headline_weight"])
+    head_text = "Welcome to FotoSkuy!"
+    hbb = draw.textbbox((0, 0), head_text, font=head_font)
+    head_w, head_h = hbb[2] - hbb[0], hbb[3] - hbb[1]
+    head_cy = h * 0.304
+    head_x = cx - head_w / 2.0 - hbb[0]
+    head_y = head_cy - head_h / 2.0 - hbb[1]
+    draw.text((head_x, head_y + max(1, int(2 * scale))), head_text, font=head_font, fill=(255, 255, 255, 110))
+    draw.text((head_x, head_y), head_text, font=head_font, fill=logo_col)
+
+    # 2 guratan spark kuning tebal terpisah bersih memancar keluar (kiri & kanan headline)
+    spark_thick = max(6, int(round(13 * scale)))
+    _draw_clean_burst(
+        draw,
+        cx - head_w / 2.0 - 4 * scale,
+        head_cy + 12 * scale,
+        angles_deg=(196, 228),
+        inner_r=max(20, 38 * scale),
+        outer_r=max(46, 88 * scale),
+        color=yellow_col,
+        thickness=spark_thick,
+    )
+    _draw_clean_burst(
+        draw,
+        cx + head_w / 2.0 + 4 * scale,
+        head_cy + 12 * scale,
+        angles_deg=(-48, -16),
+        inner_r=max(20, 38 * scale),
+        outer_r=max(46, 88 * scale),
+        color=yellow_col,
+        thickness=spark_thick,
+    )
+
+    # ── 3. Subtitle "Software Photobooth terseru sedunia." (24px, Baloo 2 600, #1E3A9E) ──
+    sub_font = load_welcome_font(int(round(T["subtitle_size"] * scale)), weight=T["subtitle_weight"])
+    sub_text = "Software Photobooth terseru sedunia."
+    sbb = draw.textbbox((0, 0), sub_text, font=sub_font)
+    sub_w, sub_h = sbb[2] - sbb[0], sbb[3] - sbb[1]
+    sub_cy = h * 0.368
+    draw.text((cx - sub_w / 2.0 - sbb[0], sub_cy - sub_h / 2.0 - sbb[1]), sub_text, font=sub_font, fill=sub_col)
+
+    # ── 4. Glass Question Pill (22px, 600, white 40%, border 1.5px #8FB4FF, radius 999px) ──
+    card_w = int(round(T["card_width"] * scale))
+    card_h = int(round(T["card_height"] * scale))
+    card_gap = int(round(T["card_gap"] * scale))
+    total_cards_w = card_w * 2 + card_gap
+
+    pill_font = load_welcome_font(int(round(T["pill_text_size"] * scale)), weight=T["pill_text_weight"])
+    pill_text = "Apakah anda ingin foto sendiri atau bersama teman?"
+    pbb = draw.textbbox((0, 0), pill_text, font=pill_font)
+    ptw, pth = pbb[2] - pbb[0], pbb[3] - pbb[1]
+
+    pill_w = min(int(w * 0.84), max(int(ptw + 88 * scale), int(total_cards_w * 0.94)))
+    pill_h = max(36, int(round(max(pth + 26 * scale, 58 * scale))))
+    pill_cy = h * 0.448
+    px0 = int(round(cx - pill_w / 2.0))
+    py0 = int(round(pill_cy - pill_h / 2.0))
+
+    # Bayangan kaca tipis di bawah pil
+    pill_sh = Image.new("RGBA", bg.size, (0, 0, 0, 0))
+    psd = ImageDraw.Draw(pill_sh)
+    psd.rounded_rectangle(
+        (px0, py0 + max(2, int(4 * scale)), px0 + pill_w, py0 + pill_h + max(2, int(4 * scale))),
+        radius=pill_h // 2,
+        fill=(20, 32, 107, 36),
+    )
+    pill_sh = pill_sh.filter(ImageFilter.GaussianBlur(radius=max(3, int(7 * scale))))
+    bg = Image.alpha_composite(bg, pill_sh)
+
+    # Badan pil kaca transparan (white 40% + border 1.5px #8FB4FF)
+    pill_layer = Image.new("RGBA", bg.size, (0, 0, 0, 0))
+    pld = ImageDraw.Draw(pill_layer)
+    pld.rounded_rectangle(
+        (px0, py0, px0 + pill_w, py0 + pill_h),
+        radius=pill_h // 2,
+        fill=T["pill_fill_rgba"],
+        outline=_hex_to_rgb(T["pill_border_color"]) + (245,),
+        width=max(1, int(round(T["pill_border_width"] * max(1.0, scale * 1.1)))),
+    )
+    bg = Image.alpha_composite(bg, pill_layer)
+
+    draw = ImageDraw.Draw(bg)
+    draw.text(
+        (cx - ptw / 2.0 - pbb[0], pill_cy - pth / 2.0 - pbb[1]),
+        pill_text,
+        font=pill_font,
+        fill=_hex_to_rgb(T["pill_text_color"]) + (255,),
+    )
+
+    cards_cy = int(round(h * 0.678))
+    metrics = {
+        "scale": scale,
+        "card_w": card_w,
+        "card_h": card_h,
+        "card_gap": card_gap,
+        "cards_cy": cards_cy,
+        "solo_cx": int(round(cx - card_w / 2.0 - card_gap / 2.0)),
+        "group_cx": int(round(cx + card_w / 2.0 + card_gap / 2.0)),
+    }
+    return bg.convert("RGB"), metrics
+
+
+def render_welcome_cta_card(
+    card_w: int,
+    card_h: int,
+    scale: float,
+    variant: str = "solo",
+    hovered: bool = False,
+) -> tuple[Image.Image, int, int]:
+    """Render kartu CTA lengkap (glossy gradient, shadow 0 20px 40px, ikon kiri, teks Baloo 2 anti-overflow).
+
+    Mengembalikan `(rgba_image, pad_x, pad_top)` agar posisi kanvas tepat di `card_rect`.
+    """
+    T = WELCOME_THEME
+    w, h = max(220, int(card_w)), max(130, int(card_h))
+    sc = round(scale, 3)
+    key = ("welcome_cta_v2", w, h, sc, variant, hovered)
+    cached = _cache_get(key)
+    pad_x = max(24, int(round(38 * scale)))
+    pad_top = max(14, int(round(22 * scale)))
+    pad_bot = max(36, int(round(58 * scale)))
+    if cached is not None:
+        return cached, pad_x, pad_top
+
+    total_w = w + pad_x * 2
+    total_h = h + pad_top + pad_bot
+    radius = max(16, int(round(T["card_radius"] * scale)))
+    pad_in = max(16, int(round(T["card_padding"] * scale)))
+
+    if variant == "solo":
+        top_rgb = _hex_to_rgb(T["solo_grad_top"])
+        bot_rgb = _hex_to_rgb(T["solo_grad_bot"])
+        label_txt = T["solo_label"]
+        title_txt = T["solo_title"]
+        sub_txt = T["solo_sub"]
+        cta_txt = T["solo_cta"]
+        border_rgb = (182, 222, 255) if hovered else (136, 194, 255)
+    else:
+        top_rgb = _hex_to_rgb(T["group_grad_top"])
+        bot_rgb = _hex_to_rgb(T["group_grad_bot"])
+        label_txt = T["group_label"]
+        title_txt = T["group_title"]
+        sub_txt = T["group_sub"]
+        cta_txt = T["group_cta"]
+        border_rgb = (255, 206, 226) if hovered else (255, 170, 202)
+
+    if hovered:
+        top_rgb = tuple(min(255, c + 14) for c in top_rgb)
+        bot_rgb = tuple(min(255, c + 12) for c in bot_rgb)
+
+    out = Image.new("RGBA", (total_w, total_h), (0, 0, 0, 0))
+
+    # 1. Bayangan lembut (normal: 0 20px 40px rgba(20,32,107,0.25); hover: lebih dalam)
+    sh = Image.new("RGBA", (total_w, total_h), (0, 0, 0, 0))
+    sd = ImageDraw.Draw(sh)
+    sh_off = int(round((T["card_hover_shadow_offset_y"] if hovered else T["card_shadow_offset_y"]) * scale))
+    sh_blur = max(6, int(round((T["card_hover_shadow_blur"] if hovered else T["card_shadow_blur"]) * scale)))
+    sh_col = T["card_hover_shadow_rgba"] if hovered else T["card_shadow_rgba"]
+    sd.rounded_rectangle(
+        (pad_x + 2, pad_top + sh_off, pad_x + w - 2, pad_top + h + sh_off),
+        radius=radius,
+        fill=sh_col,
+    )
+    sh = sh.filter(ImageFilter.GaussianBlur(radius=sh_blur))
+    out = Image.alpha_composite(out, sh)
+
+    # 2. Badan kartu glossy bergradien halus + highlight lengkung & diagonal lembut (seperti REFERENCE)
+    gw, gh = max(64, w // 2), max(40, h // 2)
+    yy, xx = np.mgrid[0:gh, 0:gw].astype(np.float32)
+    nx = xx / max(gw - 1, 1)
+    ny = yy / max(gh - 1, 1)
+    t_grad = np.clip(ny * 0.88 + nx * 0.12, 0.0, 1.0)[..., None]
+
+    arr = np.zeros((gh, gw, 4), dtype=np.float32)
+    arr[..., :3] = np.array(top_rgb, dtype=np.float32) * (1.0 - t_grad) + np.array(bot_rgb, dtype=np.float32) * t_grad
+    arr[..., 3] = 255.0
+
+    # Kilau diagonal halus (bukan potongan tajam!) + lengkungan glossy sudut kiri-atas & kiri-bawah
+    diag_band = np.exp(-(((nx * 0.72 + ny * 0.55) - 0.36) * 3.1) ** 2)
+    _blend_layer(arr, diag_band, (255, 255, 255), 0.16 if hovered else 0.11)
+    tl_arc = 1.0 - np.hypot((nx - 0.02) * 2.4, (ny - 0.04) * 2.2)
+    _blend_layer(arr, np.clip(tl_arc * 5.0, 0.0, 1.0), (255, 255, 255), 0.22 if hovered else 0.16)
+    bl_arc = 1.0 - np.hypot((nx - 0.06) * 3.2, (ny - 1.02) * 3.0)
+    _blend_layer(arr, np.clip(bl_arc * 9.0, 0.0, 1.0), (255, 255, 255), 0.16)
+
+    card_img = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), mode="RGBA").resize((w, h), Image.BILINEAR)
+
+    # Mask sudut membulat 2x supersampled (radius 32px)
+    s = 2
+    mask = Image.new("L", (w * s, h * s), 0)
+    md = ImageDraw.Draw(mask)
+    md.rounded_rectangle((2, 2, w * s - 3, h * s - 3), radius=radius * s, fill=255)
+    card_img.putalpha(mask.resize((w, h), Image.LANCZOS))
+
+    # Garis tepi kaca tipis
+    b_layer = Image.new("RGBA", (w * s, h * s), (0, 0, 0, 0))
+    bd = ImageDraw.Draw(b_layer)
+    bd.rounded_rectangle((3, 3, w * s - 4, h * s - 4), radius=radius * s, outline=border_rgb + (210,), width=4)
+    card_img = Image.alpha_composite(card_img, b_layer.resize((w, h), Image.LANCZOS))
+
+    # 3. Ikon lingkaran di sisi kiri kartu (person / two persons) dengan padding 32px
+    icon_d = max(56, int(round(112 * scale)))
+    icon_r = icon_d // 2
+    icon_cx = pad_in + icon_r
+    icon_cy = h // 2
+
+    icon_ov = Image.new("RGBA", (w * s, h * s), (0, 0, 0, 0))
+    idraw = ImageDraw.Draw(icon_ov)
+    bcx, bcy, br = icon_cx * s, icon_cy * s, icon_r * s
+    idraw.ellipse(
+        (bcx - br, bcy - br, bcx + br, bcy + br),
+        fill=(255, 255, 255, 58 if hovered else 46),
+        outline=(255, 255, 255, 165),
+        width=max(3, int(round(4 * scale))),
+    )
+    if variant == "solo":
+        hr = int(br * 0.28)
+        idraw.ellipse((bcx - hr, bcy - int(br * 0.46), bcx + hr, bcy - int(br * 0.46) + hr * 2), fill=(255, 255, 255, 248))
+        sw, sh_b = int(br * 0.54), int(br * 0.44)
+        idraw.pieslice((bcx - sw, bcy + int(br * 0.04), bcx + sw, bcy + int(br * 0.04) + sh_b * 2), 180, 360, fill=(255, 255, 255, 248))
+        _draw_curved_sparkle(idraw, bcx + br * 0.72, bcy - br * 0.68, br * 0.46, _hex_to_rgb(T["yellow"]) + (255,))
+    else:
+        hr = int(br * 0.22)
+        for sign, alpha in ((-0.25, 250), (0.25, 232)):
+            px = bcx + int(br * sign)
+            py = bcy - int(br * 0.34)
+            idraw.ellipse((px - hr, py - hr, px + hr, py + hr), fill=(255, 255, 255, alpha))
+            sw, sh_b = int(br * 0.37), int(br * 0.40)
+            idraw.pieslice((px - sw, bcy + int(br * 0.02), px + sw, bcy + int(br * 0.02) + sh_b * 2), 180, 360, fill=(255, 255, 255, alpha))
+        _draw_curved_sparkle(idraw, bcx, bcy - br * 0.76, br * 0.44, _hex_to_rgb(T["yellow"]) + (255,))
+
+    card_img = Image.alpha_composite(card_img, icon_ov.resize((w, h), Image.LANCZOS))
+
+    # 4. Kolom teks sisi kanan — HARD RULE: padding 32px semua sisi, auto-shrink/wrap, 0 overflow!
+    draw = ImageDraw.Draw(card_img)
+    col_x = pad_in + icon_d + max(14, int(round(24 * scale)))
+    max_text_w = max(80.0, float(w - pad_in - col_x))
+
+    label_spacing = max(0.5, T["card_label_spacing"] * scale)
+    label_lines, label_font, label_h = _fit_text_block(
+        draw, label_txt, max_text_w, T["card_label_size"] * scale, 10.0 * scale, weight=800, max_lines=1, letter_spacing=label_spacing
+    )
+    title_lines, title_font, title_h = _fit_text_block(
+        draw, title_txt, max_text_w, T["card_title_size"] * scale, 18.0 * scale, weight=800, max_lines=2, letter_spacing=0.0
+    )
+    sub_lines, sub_font, sub_h = _fit_text_block(
+        draw, sub_txt, max_text_w, T["card_sub_size"] * scale, 11.0 * scale, weight=600, max_lines=2, letter_spacing=0.0
+    )
+    cta_lines, cta_font, cta_th = _fit_text_block(
+        draw, cta_txt, max_text_w - 28 * scale, T["card_cta_size"] * scale, 11.0 * scale, weight=700, max_lines=1
+    )
+    cta_tw, _ = _measure_text_tracked(draw, cta_lines[0], cta_font)
+
+    title_line_gap = max(2.0, 4.0 * scale)
+    sub_line_gap = max(2.0, 3.0 * scale)
+    gap_1 = max(4.0, 8.0 * scale)
+    gap_2 = max(6.0, 10.0 * scale)
+    gap_3 = max(12.0, 20.0 * scale)
+    cta_h = max(30, int(round(cta_th + 20 * scale)))
+    cta_w = min(int(max_text_w), max(int(cta_tw + 38 * scale), int(124 * scale)))
+
+    title_block_h = len(title_lines) * title_h + max(0, len(title_lines) - 1) * title_line_gap
+    sub_block_h = len(sub_lines) * sub_h + max(0, len(sub_lines) - 1) * sub_line_gap
+    total_content_h = label_h + gap_1 + title_block_h + gap_2 + sub_block_h + gap_3 + cta_h
+
+    # Pusatkan vertikal di dalam area padding 32px
+    cur_y = max(float(pad_in), (h - total_content_h) / 2.0)
+
+    # Gambar Label ("SOLO MODE" / "GROUP • PLAY TOGETHER") dengan soft drop shadow agar kontras di kartu pink maupun biru
+    l_bb = draw.textbbox((0, 0), label_lines[0], font=label_font)
+    _draw_text_tracked(
+        draw,
+        col_x,
+        cur_y - l_bb[1] + max(1, int(round(1.5 * scale))),
+        label_lines[0],
+        label_font,
+        (20, 32, 107, 95),
+        letter_spacing=label_spacing,
+    )
+    _draw_text_tracked(
+        draw,
+        col_x,
+        cur_y - l_bb[1],
+        label_lines[0],
+        label_font,
+        _hex_to_rgb(T["yellow"]) + (255,),
+        letter_spacing=label_spacing,
+    )
+    cur_y += label_h + gap_1
+
+    # Gambar Title ("Foto Sendiri" / "Foto Bareng Teman") — dijamin 100% di dalam batas kartu!
+    for ln in title_lines:
+        t_bb = draw.textbbox((0, 0), ln, font=title_font)
+        draw.text((col_x - t_bb[0], cur_y - t_bb[1]), ln, font=title_font, fill=(255, 255, 255, 255))
+        cur_y += title_h + title_line_gap
+    cur_y = cur_y - title_line_gap + gap_2
+
+    # Gambar Subtitle (white 85%)
+    for ln in sub_lines:
+        s_bb = draw.textbbox((0, 0), ln, font=sub_font)
+        draw.text((col_x - s_bb[0], cur_y - s_bb[1]), ln, font=sub_font, fill=(255, 255, 255, T["card_sub_alpha"]))
+        cur_y += sub_h + sub_line_gap
+    cur_y = cur_y - sub_line_gap + gap_3
+
+    # Gambar tombol glass pill ("Mulai Solo →" / "Buat Room →") sejajar rapi dengan col_x
+    btn_x0 = int(round(col_x))
+    btn_y0 = int(round(min(cur_y, h - pad_in - cta_h)))
+    btn_layer = Image.new("RGBA", card_img.size, (0, 0, 0, 0))
+    bdraw = ImageDraw.Draw(btn_layer)
+    bdraw.rounded_rectangle(
+        (btn_x0, btn_y0, btn_x0 + cta_w, btn_y0 + cta_h),
+        radius=cta_h // 2,
+        fill=(255, 255, 255, 78 if hovered else 54),
+        outline=(255, 255, 255, 190 if hovered else 145),
+        width=max(1, int(round(1.5 * scale))),
+    )
+    card_img = Image.alpha_composite(card_img, btn_layer)
+    draw = ImageDraw.Draw(card_img)
+    c_bb = draw.textbbox((0, 0), cta_lines[0], font=cta_font)
+    ctw = c_bb[2] - c_bb[0]
+    cth = c_bb[3] - c_bb[1]
+    draw.text(
+        (btn_x0 + (cta_w - ctw) / 2.0 - c_bb[0], btn_y0 + (cta_h - cth) / 2.0 - c_bb[1]),
+        cta_lines[0],
+        font=cta_font,
+        fill=(255, 255, 255, 255),
+    )
+
+    out.alpha_composite(card_img, (pad_x, pad_top))
+    _cache_put(key, out)
+    return out, pad_x, pad_top
 
 
 def render_wave_strip(width: int, height: int, style: str = "header_sub") -> Image.Image:

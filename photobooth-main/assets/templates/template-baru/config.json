@@ -1,23 +1,21 @@
 {
-  "name": "Template Baru",
-  "width": 1200,
-  "height": 1800,
-  "overlay_path": "overlay.png",
-  "thumbnail_path": "thumbnail.png",
-  "photo_count": 2,
-  "layout": [
-    [
-      315,
-      287,
-      500,
-      500
+    "name": "Template-Baru",
+    "width": 1200,
+    "height": 1800,
+    "photo_count": 2,
+    "layout": [
+        [
+            315,
+            287,
+            500,
+            500
+        ],
+        [
+            324,
+            1012,
+            500,
+            500
+        ]
     ],
-    [
-      324,
-      1012,
-      500,
-      500
-    ]
-  ],
-  "draft": false
+    "overlay_path": "overlay.png"
 }

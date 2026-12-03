@@ -1,0 +1,966 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FotoSkuy</title>
+  <link rel="icon" type="image/png" href="/assets/fotoskuy_icon.png" />
+  <link rel="stylesheet" href="/tokens.css" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-root">
+
+    <!-- ==================================================================
+         SCREEN 1: WELCOME / HOME (Reference Mockup 1)
+         ================================================================== -->
+    <section id="screen-home" class="screen screen-home active" aria-label="Beranda FotoSkuy">
+      <!-- Layered Organic Indigo Ocean Waves Background -->
+      <svg class="home-bg-svg" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+        <defs>
+          <linearGradient id="homeWaveTopL" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#1B2A8A" />
+            <stop offset="60%" stop-color="#2D49D2" />
+            <stop offset="100%" stop-color="#6B98FF" stop-opacity="0.72" />
+          </linearGradient>
+          <linearGradient id="homeWaveTopR" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#355AE3" stop-opacity="0.78" />
+            <stop offset="55%" stop-color="#2337B5" />
+            <stop offset="100%" stop-color="#17247E" />
+          </linearGradient>
+          <linearGradient id="homeWaveBot1" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stop-color="#3555DB" />
+            <stop offset="50%" stop-color="#4A74F6" />
+            <stop offset="100%" stop-color="#2A44C8" />
+          </linearGradient>
+          <linearGradient id="homeWaveBot2" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stop-color="#2438B4" />
+            <stop offset="52%" stop-color="#2E49CC" />
+            <stop offset="100%" stop-color="#1D2F9E" />
+          </linearGradient>
+          <linearGradient id="homeWaveBot3" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stop-color="#16237A" />
+            <stop offset="50%" stop-color="#1F329F" />
+            <stop offset="100%" stop-color="#141F72" />
+          </linearGradient>
+        </defs>
+
+        <!-- Top-left organic wave layers -->
+        <path d="M0,0 L465,0 C440,122 330,192 228,266 C140,330 70,400 0,468 Z" fill="url(#homeWaveTopL)" opacity="0.65" />
+        <path d="M0,0 L345,0 C312,92 222,138 142,204 C74,260 32,318 0,378 Z" fill="#2A3FBF" opacity="0.88" />
+        <path d="M0,0 L218,0 C190,72 118,108 58,162 C26,191 10,214 0,236 Z" fill="#1B2A8A" opacity="0.9" />
+
+        <!-- Top-right organic wave layers -->
+        <path d="M1285,0 L1920,0 L1920,310 C1830,185 1675,180 1545,132 C1435,92 1352,48 1285,0 Z" fill="url(#homeWaveTopR)" opacity="0.72" />
+        <path d="M1505,0 L1920,0 L1920,215 C1850,115 1742,102 1645,68 C1580,44 1540,22 1505,0 Z" fill="#1B2A8A" opacity="0.88" />
+
+        <!-- Mid-right organic pocket behind bottom polaroids -->
+        <path d="M1920,405 C1800,455 1735,570 1775,705 C1808,815 1865,865 1920,900 Z" fill="#243BB6" opacity="0.48" />
+
+        <!-- Bottom 3 crisp layered ocean waves -->
+        <path d="M0,740 C165,695 270,835 455,895 C695,972 955,955 1235,935 C1515,914 1730,785 1920,745 L1920,1080 L0,1080 Z" fill="url(#homeWaveBot1)" opacity="0.78" />
+        <path d="M0,818 C210,790 365,912 630,962 C915,1016 1215,976 1495,942 C1695,916 1815,835 1920,818 L1920,1080 L0,1080 Z" fill="url(#homeWaveBot2)" opacity="0.92" />
+        <path d="M0,908 C220,892 405,982 705,1018 C1025,1056 1350,1012 1625,978 C1765,960 1855,936 1920,925 L1920,1080 L0,1080 Z" fill="url(#homeWaveBot3)" />
+      </svg>
+
+      <!-- Floating Playful Decorations (Exact Mockup 1 Positions) -->
+      <svg class="home-decor-layer" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+        <defs>
+          <filter id="softShadow" x="-25%" y="-25%" width="150%" height="150%">
+            <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#14206B" flood-opacity="0.24" />
+          </filter>
+          <linearGradient id="polaroidSky" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stop-color="#58A8FF" />
+            <stop offset="100%" stop-color="#A6E3FF" />
+          </linearGradient>
+        </defs>
+
+        <!-- Curved dashed trail (top-left) -->
+        <path d="M158,266 Q256,288 302,190" fill="none" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round" stroke-dasharray="14 14" opacity="0.88" />
+        <path d="M158,266 Q256,288 302,190" fill="none" stroke="#2D5BFF" stroke-width="5" stroke-linecap="round" stroke-dasharray="14 14" stroke-dashoffset="14" opacity="0.72" />
+
+        <!-- Overlapping Polaroids (Mid-Left, rotated -12 / +10 deg) -->
+        <g transform="translate(132, 466) rotate(-13)" filter="url(#softShadow)">
+          <rect x="-86" y="-96" width="172" height="196" rx="12" fill="#FFFFFF" />
+          <rect x="-71" y="-81" width="142" height="128" rx="6" fill="url(#polaroidSky)" />
+          <circle cx="38" cy="-42" r="14" fill="#FFC72C" />
+          <path d="M-71,47 L-24,-10 L14,28 L42,2 L71,47 Z" fill="#1F8A8C" />
+          <path d="M-71,47 L-10,6 L28,47 Z" fill="#2CA6A4" />
+        </g>
+        <g transform="translate(206, 578) rotate(11)" filter="url(#softShadow)">
+          <rect x="-86" y="-96" width="172" height="196" rx="12" fill="#FFFFFF" />
+          <rect x="-71" y="-81" width="142" height="128" rx="6" fill="url(#polaroidSky)" />
+          <circle cx="38" cy="-42" r="14" fill="#FFC72C" />
+          <path d="M-71,47 L-22,-6 L18,32 L44,8 L71,47 Z" fill="#1D7A7D" />
+          <path d="M-71,47 L-6,12 L34,47 Z" fill="#2EA9A5" />
+        </g>
+        <!-- 3 yellow burst strokes next to left polaroids -->
+        <g stroke="#FFC72C" stroke-width="9" stroke-linecap="round" transform="translate(250, 405)">
+          <line x1="0" y1="0" x2="10" y2="-24" />
+          <line x1="12" y1="14" x2="36" y2="2" />
+          <line x1="14" y1="30" x2="38" y2="34" />
+        </g>
+
+        <!-- Large Outline Camera (Top-Right, ~180px, ~45% opacity) -->
+        <g transform="translate(1735, 224) rotate(12)" opacity="0.46">
+          <rect x="-112" y="-76" width="224" height="156" rx="34" fill="#8BB8FF" stroke="#1E4AD8" stroke-width="11" />
+          <path d="M-54,-76 L-34,-102 L34,-102 L54,-76 Z" fill="#8BB8FF" stroke="#1E4AD8" stroke-width="11" stroke-linejoin="round" />
+          <rect x="-82" y="-54" width="32" height="16" rx="8" fill="#D6E6FF" />
+          <circle cx="4" cy="4" r="52" fill="#D6E6FF" stroke="#1E4AD8" stroke-width="10" />
+          <circle cx="4" cy="4" r="30" fill="#4682FF" />
+          <circle cx="-10" cy="-10" r="8" fill="#FFFFFF" opacity="0.85" />
+        </g>
+
+        <!-- Curved dashed arc (Right side) -->
+        <path d="M1828,376 Q1620,418 1672,624" fill="none" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round" stroke-dasharray="14 16" opacity="0.82" />
+
+        <!-- Overlapping Polaroids (Bottom-Right, rotated -10 / +11 deg) -->
+        <g transform="translate(1692, 720) rotate(-10)" filter="url(#softShadow)">
+          <rect x="-66" y="-74" width="132" height="154" rx="10" fill="#FFFFFF" />
+          <rect x="-54" y="-62" width="108" height="98" rx="5" fill="url(#polaroidSky)" />
+          <circle cx="28" cy="-32" r="11" fill="#FFC72C" />
+          <path d="M-54,36 L-18,-8 L14,22 L34,4 L54,36 Z" fill="#1F8A8C" />
+        </g>
+        <g transform="translate(1772, 694) rotate(11)" filter="url(#softShadow)">
+          <rect x="-78" y="-88" width="156" height="180" rx="12" fill="#FFFFFF" />
+          <rect x="-64" y="-74" width="128" height="114" rx="6" fill="url(#polaroidSky)" />
+          <circle cx="34" cy="-38" r="13" fill="#FFC72C" />
+          <path d="M-64,40 L-20,-10 L18,26 L42,2 L64,40 Z" fill="#1D7A7D" />
+          <path d="M-64,40 L-4,8 L32,40 Z" fill="#32B0AC" />
+        </g>
+        <!-- 3 yellow burst strokes above right polaroids -->
+        <g stroke="#FFC72C" stroke-width="9" stroke-linecap="round" transform="translate(1826, 560)">
+          <line x1="0" y1="22" x2="-4" y2="-8" />
+          <line x1="20" y1="26" x2="36" y2="-2" />
+          <line x1="36" y1="42" x2="62" y2="30" />
+        </g>
+
+        <!-- Scattered 4-point Sparkles (#2F6BFF & #7CC4FF, 24-40px) -->
+        <path d="M1505,156 Q1511,182 1538,188 Q1511,194 1505,220 Q1499,194 1472,188 Q1499,182 1505,156 Z" fill="#3B7CFF" />
+        <path d="M1634,404 Q1640,428 1664,434 Q1640,440 1634,464 Q1628,440 1604,434 Q1628,428 1634,404 Z" fill="#2F6BFF" />
+        <path d="M266,736 Q272,762 296,768 Q272,774 266,800 Q260,774 236,768 Q260,762 266,736 Z" fill="#7CC4FF" />
+        <path d="M1576,770 Q1580,784 1594,788 Q1580,792 1576,806 Q1572,792 1558,788 Q1572,784 1576,770 Z" fill="#7CC4FF" opacity="0.88" />
+      </svg>
+
+      <!-- Centered Foreground Hero + 2 Glossy CTA Cards -->
+      <div class="home-content">
+        <div class="home-brand-wrap">
+          <div class="home-brand-row">
+            <!-- Playful Blue Glossy Camera Logo (left of FotoSkuy) -->
+            <svg class="home-brand-cam" viewBox="0 0 140 118" aria-hidden="true">
+              <defs>
+                <linearGradient id="camBody" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#60B2FF" />
+                  <stop offset="55%" stop-color="#2B72FF" />
+                  <stop offset="100%" stop-color="#194AD4" />
+                </linearGradient>
+              </defs>
+              <!-- 3 yellow sparks top-right -->
+              <g stroke="#FFC72C" stroke-width="7" stroke-linecap="round">
+                <line x1="100" y1="24" x2="102" y2="7" />
+                <line x1="114" y1="30" x2="127" y2="16" />
+                <line x1="120" y1="44" x2="135" y2="39" />
+              </g>
+              <!-- Camera body -->
+              <path d="M36,36 L46,22 L76,22 L86,36 Z" fill="#3B86FF" stroke="#14206B" stroke-width="6" stroke-linejoin="round" />
+              <rect x="12" y="34" width="98" height="72" rx="22" fill="url(#camBody)" stroke="#14206B" stroke-width="6" />
+              <rect x="24" y="46" width="18" height="9" rx="4.5" fill="#9FD0FF" />
+              <!-- Lens -->
+              <circle cx="62" cy="70" r="24" fill="#FFFFFF" stroke="#14206B" stroke-width="5.5" />
+              <circle cx="62" cy="70" r="16" fill="#14206B" />
+              <circle cx="56" cy="63" r="5" fill="#7CC4FF" />
+              <circle cx="69" cy="76" r="2.6" fill="#FFFFFF" opacity="0.8" />
+            </svg>
+
+            <div class="home-brand-text-wrap">
+              <h1 class="home-brand-title">FotoSkuy</h1>
+              <svg class="home-brand-swoosh" viewBox="0 0 280 28" aria-hidden="true">
+                <path d="M12,22 Q132,-2 268,18" fill="none" stroke="#FFC72C" stroke-width="11" stroke-linecap="round" />
+              </svg>
+            </div>
+          </div>
+        </div>
+
+        <div class="home-headline-row">
+          <svg class="home-spark" viewBox="0 0 54 54" aria-hidden="true">
+            <line x1="42" y1="24" x2="14" y2="6" stroke="#FFC72C" stroke-width="10" stroke-linecap="round" />
+            <line x1="36" y1="40" x2="8" y2="32" stroke="#FFC72C" stroke-width="10" stroke-linecap="round" />
+          </svg>
+          <h2 class="home-headline">Welcome to FotoSkuy!</h2>
+          <svg class="home-spark" viewBox="0 0 54 54" aria-hidden="true">
+            <line x1="12" y1="24" x2="40" y2="6" stroke="#FFC72C" stroke-width="10" stroke-linecap="round" />
+            <line x1="18" y1="40" x2="46" y2="32" stroke="#FFC72C" stroke-width="10" stroke-linecap="round" />
+          </svg>
+        </div>
+
+        <p class="home-subtitle">Software Photobooth terseru sedunia.</p>
+
+        <div class="home-question-pill">
+          Apakah anda ingin foto sendiri atau bersama teman?
+        </div>
+
+        <div class="home-cards-grid">
+          <!-- Left Card: SOLO -->
+          <button id="btn-home-solo" type="button" class="home-cta-card card-solo">
+            <div class="cta-icon-circle" aria-hidden="true">
+              <svg viewBox="0 0 64 64" fill="none">
+                <circle cx="32" cy="22" r="11" fill="#FFFFFF" />
+                <path d="M14,52 C14,41 22,35 32,35 C42,35 50,41 50,52" fill="#FFFFFF" />
+              </svg>
+              <svg class="cta-icon-spark" viewBox="0 0 24 24" fill="#FFC72C">
+                <path d="M12,1 Q13.5,9.5 22,12 Q13.5,14.5 12,23 Q10.5,14.5 2,12 Q10.5,9.5 12,1 Z" />
+              </svg>
+            </div>
+            <div class="cta-body">
+              <span class="cta-eyebrow">SOLO MODE</span>
+              <span class="cta-title">Foto Sendiri</span>
+              <span class="cta-desc">Ekspresi bebas • Template &amp; filter</span>
+              <span class="cta-pill-btn">
+                <span>Mulai Solo</span>
+                <svg class="cta-chevron-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="9 6 15 12 9 18" />
+                </svg>
+              </span>
+            </div>
+          </button>
+
+          <!-- Right Card: GROUP / PLAY TOGETHER -->
+          <button id="btn-home-group" type="button" class="home-cta-card card-group">
+            <div class="cta-icon-circle" aria-hidden="true">
+              <svg viewBox="0 0 64 64" fill="none">
+                <circle cx="23" cy="23" r="9.5" fill="#FFFFFF" />
+                <path d="M8,50 C8,40.5 14.5,35 23,35 C31.5,35 38,40.5 38,50" fill="#FFFFFF" />
+                <circle cx="42" cy="24.5" r="8.5" fill="#FFFFFF" opacity="0.92" />
+                <path d="M31,50 C31.5,41.5 36.8,36.5 43,36.5 C50.5,36.5 56,41.5 56,50" fill="#FFFFFF" opacity="0.92" />
+              </svg>
+              <svg class="cta-icon-spark" viewBox="0 0 24 24" fill="#FFC72C">
+                <path d="M12,1 Q13.5,9.5 22,12 Q13.5,14.5 12,23 Q10.5,14.5 2,12 Q10.5,9.5 12,1 Z" />
+              </svg>
+            </div>
+            <div class="cta-body">
+              <span class="cta-eyebrow">GROUP • PLAY TOGETHER</span>
+              <span class="cta-title">Foto Bareng Teman</span>
+              <span class="cta-desc">Split-2 online • Undang via link</span>
+              <span class="cta-pill-btn">
+                <span>Buat Room</span>
+                <svg class="cta-chevron-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="9 6 15 12 9 18" />
+                </svg>
+              </span>
+            </div>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================================================================
+         SCREEN 2: PILIH TEMPLATE (Reference Mockup 2)
+         ================================================================== -->
+    <section id="screen-templates" class="screen screen-dark-ocean" aria-label="Pilih Template">
+      <!-- Ocean Wave Background SVG -->
+      <svg class="ocean-wave-bg" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+        <defs>
+          <linearGradient id="tplWaveTop" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stop-color="#1D4ED8" stop-opacity="0.72" />
+            <stop offset="50%" stop-color="#3B82F6" stop-opacity="0.48" />
+            <stop offset="100%" stop-color="#1E3A8A" stop-opacity="0.65" />
+          </linearGradient>
+          <linearGradient id="tplWaveBot" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stop-color="#2563EB" stop-opacity="0.48" />
+            <stop offset="100%" stop-color="#1D4ED8" stop-opacity="0.75" />
+          </linearGradient>
+        </defs>
+        <path d="M0,0 L1920,0 L1920,165 C1660,115 1480,255 1190,170 C890,85 690,235 380,195 C190,170 85,240 0,275 Z" fill="url(#tplWaveTop)" />
+        <path d="M0,0 L1450,0 C1230,90 990,22 720,115 C450,208 215,120 0,185 Z" fill="#2563EB" opacity="0.28" />
+        <path d="M0,960 C280,910 560,1045 960,1025 C1360,1005 1680,875 1920,835 L1920,1080 L0,1080 Z" fill="url(#tplWaveBot)" />
+      </svg>
+
+      <div class="ocean-foreground">
+        <header class="templates-header">
+          <div class="brand-mini">
+            <img src="/assets/fotoskuy_icon.png" alt="FotoSkuy" />
+            <div>Foto<span>Skuy</span></div>
+          </div>
+
+          <!-- Top-right Decorative Camera & Polaroids (Mockup 2) -->
+          <div class="templates-top-decor" aria-hidden="true">
+            <svg width="26" height="26" viewBox="0 0 28 28">
+              <path d="M14,2 Q15.5,11 26,14 Q15.5,17 14,26 Q12.5,17 2,14 Q12.5,11 14,2 Z" fill="#E0F2FE" />
+            </svg>
+            <svg width="106" height="86" viewBox="0 0 140 118" style="transform: rotate(10deg); filter: drop-shadow(0 8px 18px rgba(2,6,23,0.45));">
+              <g stroke="#FFC72C" stroke-width="7" stroke-linecap="round">
+                <line x1="100" y1="24" x2="102" y2="7" />
+                <line x1="114" y1="30" x2="127" y2="16" />
+                <line x1="120" y1="44" x2="135" y2="39" />
+              </g>
+              <path d="M36,36 L46,22 L76,22 L86,36 Z" fill="#60A5FA" stroke="#E0F2FE" stroke-width="4" stroke-linejoin="round" />
+              <rect x="12" y="34" width="98" height="72" rx="22" fill="#2563EB" stroke="#E0F2FE" stroke-width="4.5" />
+              <circle cx="62" cy="70" r="23" fill="#FFFFFF" stroke="#1E3A8A" stroke-width="4" />
+              <circle cx="62" cy="70" r="14" fill="#1D4ED8" />
+              <circle cx="56" cy="64" r="4.5" fill="#93C5FD" />
+            </svg>
+            <svg width="86" height="78" viewBox="0 0 110 100" style="filter: drop-shadow(0 8px 16px rgba(2,6,23,0.45));">
+              <g transform="translate(42,46) rotate(13)">
+                <rect x="-28" y="-32" width="56" height="66" rx="6" fill="#FFFFFF" />
+                <rect x="-22" y="-26" width="44" height="40" rx="3" fill="#60A5FA" />
+                <path d="M-22,14 L-6,-4 L8,10 L16,2 L22,14 Z" fill="#1D4ED8" />
+              </g>
+              <g transform="translate(80,62) rotate(-9)">
+                <rect x="-22" y="-26" width="44" height="52" rx="5" fill="#E0F2FE" />
+                <rect x="-17" y="-21" width="34" height="31" rx="2.5" fill="#38BDF8" />
+                <path d="M-17,10 L-4,-3 L7,8 L17,10 Z" fill="#1E40AF" />
+              </g>
+            </svg>
+          </div>
+
+          <div class="templates-title-row">
+            <button id="btn-tpl-back" type="button" class="btn-back-pill">
+              <svg class="back-chevron-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="15 18 9 12 15 6" />
+              </svg>
+              <span>Kembali</span>
+            </button>
+            <div class="templates-divider"></div>
+            <div class="templates-heading-wrap">
+              <h1 class="templates-heading">PILIH TEMPLATE</h1>
+              <svg width="26" height="28" viewBox="0 0 32 34" aria-hidden="true">
+                <g stroke="#FFC72C" stroke-width="5" stroke-linecap="round">
+                  <line x1="4" y1="14" x2="14" y2="4" />
+                  <line x1="8" y1="22" x2="26" y2="16" />
+                  <line x1="10" y1="29" x2="25" y2="30" />
+                </g>
+              </svg>
+              <svg class="templates-heading-swoosh" viewBox="0 0 130 16" aria-hidden="true">
+                <path d="M4,12 Q64,2 126,9" fill="none" stroke="#FFC72C" stroke-width="6" stroke-linecap="round" />
+              </svg>
+            </div>
+            <span id="tpl-mode-badge" class="mode-badge solo">SOLO MODE</span>
+          </div>
+
+          <div class="templates-count-row">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="#FFC72C" aria-hidden="true">
+              <path d="M12,1 Q13.5,9.5 22,12 Q13.5,14.5 12,23 Q10.5,14.5 2,12 Q10.5,9.5 12,1 Z" />
+            </svg>
+            <span id="tpl-count-label">Memuat template...</span>
+          </div>
+        </header>
+
+        <div class="templates-controls">
+          <div class="search-pill-wrap">
+            <svg class="search-pill-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+              <circle cx="11" cy="11" r="7" />
+              <line x1="16.5" y1="16.5" x2="21" y2="21" />
+            </svg>
+            <input id="tpl-search-input" type="text" class="search-pill-input" placeholder="Cari template..." autocomplete="off" />
+            <button id="tpl-search-clear" type="button" class="search-clear-btn" aria-label="Hapus pencarian">✕</button>
+          </div>
+
+          <div id="tpl-category-pills" class="category-pills" role="tablist" aria-label="Filter kategori template">
+            <button type="button" class="cat-pill active" data-cat="Semua">Semua</button>
+            <button type="button" class="cat-pill" data-cat="Y2K">Y2K</button>
+            <button type="button" class="cat-pill" data-cat="Aesthetic">Aesthetic</button>
+            <button type="button" class="cat-pill" data-cat="Minimalis">Minimalis</button>
+            <button type="button" class="cat-pill" data-cat="Frame Strip">Frame Strip</button>
+          </div>
+        </div>
+
+        <div class="templates-scroll">
+          <div id="tpl-grid" class="templates-grid"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================================================================
+         SCREEN 3: TEMPLATE PREVIEW
+         ================================================================== -->
+    <section id="screen-preview-template" class="screen screen-dark-ocean" aria-label="Preview Template">
+      <div class="ocean-foreground">
+        <header class="templates-header" style="padding-bottom: 10px;">
+          <div class="templates-title-row" style="margin-top: 0;">
+            <button id="btn-preview-tpl-back" type="button" class="btn-back-pill">
+              <svg class="back-chevron-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="15 18 9 12 15 6" />
+              </svg>
+              <span>Pilih Template Lain</span>
+            </button>
+            <div class="templates-divider"></div>
+            <div class="templates-heading-wrap">
+              <h1 class="templates-heading">PREVIEW TEMPLATE</h1>
+            </div>
+            <span id="preview-mode-badge" class="mode-badge solo">SOLO MODE</span>
+          </div>
+        </header>
+
+        <div class="tpl-preview-body">
+          <div class="tpl-preview-stage">
+            <img id="preview-tpl-img" class="tpl-preview-img" src="" alt="Preview template" />
+          </div>
+
+          <aside class="tpl-preview-panel">
+            <div>
+              <div class="tpl-preview-eyebrow">SIAP DIPAKAI</div>
+              <h2 id="preview-tpl-name" class="tpl-preview-title">Template</h2>
+            </div>
+
+            <div id="preview-tpl-tags" class="tpl-preview-tags"></div>
+
+            <div class="tpl-preview-specs">
+              <div class="spec-box">
+                <div class="spec-box-label">Jumlah Foto</div>
+                <div id="preview-spec-slots" class="spec-box-val">3 Foto</div>
+              </div>
+              <div class="spec-box">
+                <div class="spec-box-label">Resolusi Kanvas</div>
+                <div id="preview-spec-size" class="spec-box-val">600 × 1500 px</div>
+              </div>
+              <div class="spec-box">
+                <div class="spec-box-label">Filter &amp; AI</div>
+                <div class="spec-box-val">5 Filter + FSRCNN</div>
+              </div>
+              <div class="spec-box">
+                <div class="spec-box-label">Output</div>
+                <div class="spec-box-val">JPG + GIF + QR</div>
+              </div>
+            </div>
+
+            <div id="preview-together-name-box" style="display: none;">
+              <label for="preview-host-name" style="display:block; font-size:12.5px; color:var(--text-soft); margin-bottom:6px; font-weight:700;">
+                👤 Nama Host (opsional)
+              </label>
+              <input id="preview-host-name" type="text" class="studio-input" placeholder="guest" />
+            </div>
+
+            <button id="btn-use-template" type="button" class="btn-primary-emerald">
+              ▶ Gunakan Template Ini
+            </button>
+            <div style="font-size: 12px; color: var(--text-muted); text-align: center;">
+              Tips: Tekan <strong>Enter</strong> untuk langsung lanjut • <strong>ESC</strong> untuk kembali
+            </div>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================================================================
+         SCREEN 4: PRO STUDIO — LIVE CAPTURE (Reference Mockup 3)
+         ================================================================== -->
+    <section id="screen-studio" class="screen screen-dark-ocean" aria-label="Pro Studio Live Capture">
+      <div class="ocean-foreground">
+        <!-- Wavy Top Bar -->
+        <header class="studio-topbar">
+          <svg class="studio-wave-overlay" viewBox="0 0 1440 70" preserveAspectRatio="none" aria-hidden="true">
+            <path d="M0,0 L760,0 C640,42 520,16 360,48 C200,76 90,34 0,60 Z" fill="#1D4ED8" opacity="0.24" />
+            <path d="M980,0 L1440,0 L1440,42 C1310,64 1170,18 980,0 Z" fill="#3B82F6" opacity="0.16" />
+          </svg>
+          <div class="studio-top-left">
+            <button id="btn-studio-back" type="button" class="btn-back-pill">
+              <svg class="back-chevron-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="15 18 9 12 15 6" />
+              </svg>
+              <span>Kembali</span>
+            </button>
+
+            <div class="studio-badge-pill">
+              <svg width="26" height="22" viewBox="0 0 36 30" fill="none" aria-hidden="true">
+                <rect x="2" y="6" width="32" height="22" rx="6" fill="#60A5FA" fill-opacity="0.28" stroke="#E0F2FE" stroke-width="2.4" />
+                <path d="M12,6 L14.5,2.5 L21.5,2.5 L24,6" stroke="#E0F2FE" stroke-width="2.4" stroke-linejoin="round" />
+                <circle cx="18" cy="17" r="5.5" stroke="#E0F2FE" stroke-width="2.4" />
+              </svg>
+              <div>
+                <div class="studio-badge-eyebrow">PHOTO BOOTH</div>
+                <div class="studio-badge-title">Pro Studio</div>
+              </div>
+            </div>
+
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="#38BDF8" aria-hidden="true" style="filter: drop-shadow(0 0 8px rgba(56,189,248,0.6));">
+              <path d="M12,1 Q13.5,9.5 22,12 Q13.5,14.5 12,23 Q10.5,14.5 2,12 Q10.5,9.5 12,1 Z" />
+            </svg>
+          </div>
+
+          <div class="studio-top-right">
+            <div class="camera-select-group">
+              <label for="studio-camera-select" class="camera-select-label">Kamera:</label>
+              <div class="camera-select-shell">
+                <select id="studio-camera-select" class="camera-select">
+                  <option value="0">Camera 0</option>
+                </select>
+                <div class="camera-select-chevron" aria-hidden="true">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="6 9 12 15 18 9" />
+                  </svg>
+                </div>
+              </div>
+            </div>
+
+            <span class="studio-shortcut-hint">ESC = kembali • F11 = fullscreen</span>
+          </div>
+        </header>
+
+        <!-- Main 2-Column Workspace -->
+        <main class="studio-main">
+          <!-- Left: Live Camera Canvas + Quick Filter Strip -->
+          <div class="studio-camera-col">
+            <div class="studio-camera-viewport">
+              <img id="studio-stream" class="studio-camera-stream" alt="Live preview kamera FotoSkuy" />
+              <div class="camera-hud-top">
+                <div class="hud-chip">
+                  <span id="hud-tpl-label">Template</span>
+                </div>
+                <div class="hud-chip">
+                  <span id="hud-live-dot" class="hud-live-dot"></span>
+                  <span id="hud-live-text">LIVE</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="studio-filter-bar">
+              <div class="filter-active-indicator">
+                Filter aktif • <strong id="studio-filter-name">NORMAL</strong>
+              </div>
+              <div id="studio-quick-filters" class="quick-filter-pills" role="group" aria-label="Pilih filter cepat">
+                <button type="button" class="qfilter-pill active" data-filter="0">Normal</button>
+                <button type="button" class="qfilter-pill" data-filter="1">Grayscale</button>
+                <button type="button" class="qfilter-pill" data-filter="2">Vintage</button>
+                <button type="button" class="qfilter-pill" data-filter="3">Beauty</button>
+                <button type="button" class="qfilter-pill" data-filter="4">Vivid</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right: Dark Glass Sidebar ("YOUR STUDIO / Preview & controls") -->
+          <aside class="studio-sidebar">
+            <div class="sidebar-header">
+              <div>
+                <div class="sidebar-eyebrow">YOUR STUDIO</div>
+                <div class="sidebar-title">Preview &amp; controls</div>
+              </div>
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="#38BDF8" aria-hidden="true" style="filter: drop-shadow(0 0 8px rgba(56,189,248,0.55));">
+                <path d="M12,1 Q13.5,9.5 22,12 Q13.5,14.5 12,23 Q10.5,14.5 2,12 Q10.5,9.5 12,1 Z" />
+              </svg>
+            </div>
+
+            <!-- Timer Card (Quick-Select Pills + Stepper) -->
+            <div class="sidebar-card">
+              <div class="sidebar-card-head">
+                <span>⏱️</span>
+                <span>Timer sebelum foto</span>
+              </div>
+              <div class="sidebar-card-sub">Pilih cepat atau atur 2–10 detik</div>
+
+              <div class="timer-pills-row">
+                <button type="button" class="timer-pill" data-timer="3">3s</button>
+                <button type="button" class="timer-pill" data-timer="5">5s</button>
+                <button type="button" class="timer-pill" data-timer="8">8s</button>
+              </div>
+
+              <div class="timer-stepper">
+                <button id="btn-timer-minus" type="button" class="stepper-btn" aria-label="Kurangi timer">−</button>
+                <input id="studio-timer-input" type="number" class="timer-input" min="2" max="10" value="6" />
+                <button id="btn-timer-plus" type="button" class="stepper-btn" aria-label="Tambah timer">+</button>
+                <span class="timer-unit">detik</span>
+              </div>
+            </div>
+
+            <!-- Owner Name Card -->
+            <div class="sidebar-card">
+              <div class="sidebar-card-head">
+                <span>👤</span>
+                <span>Nama (opsional)</span>
+              </div>
+              <input id="studio-owner-input" type="text" class="studio-input" placeholder="guest" maxlength="32" />
+            </div>
+
+            <!-- Challenge Pose Card -->
+            <div class="sidebar-card">
+              <div class="sidebar-card-head">
+                <span>🏆</span>
+                <span>Challenge Pose</span>
+              </div>
+              <label class="challenge-toggle-row">
+                <input id="studio-challenge-check" type="checkbox" />
+                <span>Aktifkan pose challenge acak</span>
+              </label>
+            </div>
+
+            <!-- Action Stack -->
+            <div class="studio-actions">
+              <button id="btn-studio-start" type="button" class="btn-studio-start">
+                ▶ Mulai Sesi Foto
+              </button>
+              <button id="btn-studio-cancel" type="button" class="btn-studio-cancel" disabled>
+                ✕ Batalkan Sesi
+              </button>
+              <button id="btn-studio-edit" type="button" class="btn-studio-secondary" disabled>
+                🖼️ Edit Hasil Foto
+              </button>
+              <button id="btn-studio-shortcuts" type="button" class="btn-studio-secondary">
+                ⌨ Pintasan cepat
+              </button>
+            </div>
+          </aside>
+        </main>
+
+        <!-- Bottom Status Bar -->
+        <footer class="studio-statusbar">
+          <svg class="studio-wave-overlay" viewBox="0 0 1440 44" preserveAspectRatio="none" aria-hidden="true">
+            <path d="M0,44 L0,16 C280,0 520,38 860,18 C1140,2 1320,28 1440,10 L1440,44 Z" fill="#1D4ED8" opacity="0.28" />
+          </svg>
+          <div class="status-left">
+            <img src="/assets/fotoskuy_icon.png" alt="" />
+            <span>Photo Booth Pro • Simpan otomatis • Upload aman via QR</span>
+          </div>
+          <div class="status-right">
+            <span id="studio-status-dot" class="status-dot"></span>
+            <span id="studio-status-text">Siap</span>
+          </div>
+        </footer>
+      </div>
+    </section>
+
+    <!-- ==================================================================
+         SCREEN 5: RESULT PREVIEW (Exact 4 Bottom Buttons)
+         ================================================================== -->
+    <section id="screen-result" class="screen screen-dark-ocean" aria-label="Hasil Foto">
+      <div class="ocean-foreground">
+        <header class="studio-topbar" style="height: 60px;">
+          <div class="studio-top-left">
+            <div class="brand-mini">
+              <img src="/assets/fotoskuy_icon.png" alt="FotoSkuy" />
+              <div>Foto<span>Skuy</span></div>
+            </div>
+            <div class="templates-divider" style="height: 24px;"></div>
+            <div style="font-family: var(--font-display); font-size: 20px; font-weight: 800;">
+              Hasil Foto Sesi Kamu
+            </div>
+          </div>
+          <div class="studio-top-right">
+            <span id="result-meta-badge" class="mode-badge solo">1x • Siap diunduh</span>
+          </div>
+        </header>
+
+        <div class="result-body">
+          <div class="result-stage-card">
+            <button id="btn-result-edit" type="button" class="result-edit-float">
+              ✏️ Edit Hasil Foto
+            </button>
+            <img id="result-composite-img" class="result-stage-img" src="" alt="Hasil foto photobooth" />
+          </div>
+
+          <aside class="result-side">
+            <div class="result-side-card">
+              <div class="sidebar-card-head">
+                <span>🎞️</span>
+                <span>Preview Boomerang / GIF</span>
+              </div>
+              <div class="result-gif-wrap">
+                <img id="result-gif-img" src="" alt="Preview animasi GIF" />
+              </div>
+            </div>
+
+            <div class="result-side-card">
+              <div class="sidebar-card-head">
+                <span>📸</span>
+                <span>Ulang 1 Foto (Retake One)</span>
+              </div>
+              <div class="sidebar-card-sub">Klik foto tertentu jika ingin mengambil ulang slot itu saja.</div>
+              <div id="result-retake-strip" class="retake-strip"></div>
+            </div>
+          </aside>
+        </div>
+
+        <!-- EXACT 4 BOTTOM BUTTONS (Committed Design) -->
+        <footer class="result-footer">
+          <button id="btn-result-download" type="button" class="result-btn btn-download">
+            📥 Download
+          </button>
+          <button id="btn-result-print" type="button" class="result-btn btn-print">
+            🖨 Print Foto
+          </button>
+          <button id="btn-result-retake-all" type="button" class="result-btn btn-retake-all">
+            🔄 Ulang Semua
+          </button>
+          <button id="btn-result-done" type="button" class="result-btn btn-done">
+            ✓ Selesai
+          </button>
+        </footer>
+      </div>
+    </section>
+
+    <!-- ==================================================================
+         MODALS
+         ================================================================== -->
+
+    <!-- Modal 1: AI Upscale Picker -->
+    <div id="modal-upscale" class="modal-backdrop" role="dialog" aria-modal="true">
+      <div class="modal-card">
+        <div class="modal-head">
+          <div class="modal-title">✨ Pilih Kualitas AI Upscale</div>
+          <button id="btn-upscale-cancel" type="button" class="modal-close-btn" aria-label="Batalkan">✕</button>
+        </div>
+        <div class="modal-body">
+          <div id="upscale-raw-strip" class="upscale-raw-strip"></div>
+
+          <div id="upscale-picker-view">
+            <div class="upscale-grid">
+              <button type="button" class="upscale-option" data-scale="1">
+                <span class="upscale-scale">1x</span>
+                <strong>Resolusi Asli</strong>
+                <span style="font-size:12px; color:var(--text-muted);">Paling cepat, langsung masuk template.</span>
+              </button>
+              <button type="button" class="upscale-option recommended" data-scale="2">
+                <div style="display:flex; align-items:center; gap:8px;">
+                  <span class="upscale-scale">2x</span>
+                  <span class="upscale-badge">Disarankan</span>
+                </div>
+                <strong>AI FSRCNN 2x</strong>
+                <span style="font-size:12px; color:var(--text-muted);">Lebih tajam &amp; jernih untuk HP dan cetak.</span>
+              </button>
+              <button type="button" class="upscale-option" data-scale="3">
+                <span class="upscale-scale">3x</span>
+                <strong>AI Ultra 3x</strong>
+                <span style="font-size:12px; color:var(--text-muted);">Detail maksimal, butuh beberapa detik lebih lama.</span>
+              </button>
+            </div>
+          </div>
+
+          <div id="upscale-loading-view" style="display:none; flex-direction:column; align-items:center; gap:14px; padding:26px 0;">
+            <div class="spinner"></div>
+            <div id="upscale-loading-text" style="font-size:15px; font-weight:700; color:#E0F2FE;">
+              Memproses foto...
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal 2: QR Download -->
+    <div id="modal-qr" class="modal-backdrop" role="dialog" aria-modal="true">
+      <div class="modal-card" style="max-width: 500px;">
+        <div class="modal-head">
+          <div class="modal-title">📱 Download via QR Code</div>
+          <button id="btn-qr-close" type="button" class="modal-close-btn" aria-label="Tutup">✕</button>
+        </div>
+        <div class="modal-body">
+          <div id="qr-loading" class="qr-center" style="padding: 28px 0;">
+            <div class="spinner"></div>
+            <div style="font-weight:700;">Mengunggah foto &amp; GIF ke cloud...</div>
+          </div>
+
+          <div id="qr-content" class="qr-center" style="display:none;">
+            <div id="qr-owner-pill" class="mode-badge solo">👤 guest</div>
+            <div class="qr-frame">
+              <img id="qr-img" src="" alt="QR Code Unduh Foto" />
+            </div>
+            <div style="font-size:13.5px; color:var(--text-soft);">
+              Scan QR menggunakan kamera HP untuk membuka halaman unduh Foto, GIF &amp; Raw.
+            </div>
+            <div id="qr-url-box" class="qr-url-box"></div>
+            <div id="qr-warning" style="display:none; font-size:12px; color:var(--yellow);"></div>
+            <div style="display:flex; gap:10px; width:100%;">
+              <button id="btn-qr-copy" type="button" class="btn-studio-secondary" style="flex:1;">📋 Salin Link</button>
+              <button id="btn-qr-open" type="button" class="btn-studio-secondary" style="flex:1;">🌐 Buka Link</button>
+              <button id="btn-qr-reupload" type="button" class="btn-studio-secondary" style="flex:1;">↻ Upload Ulang</button>
+            </div>
+          </div>
+
+          <div id="qr-error" class="qr-center" style="display:none; padding: 18px 0;">
+            <div style="font-size:34px;">⚠️</div>
+            <div id="qr-error-text" style="color:#FDA4AF; font-size:13.5px; white-space:pre-line;"></div>
+            <button id="btn-qr-retry" type="button" class="btn-primary-coral" style="max-width:220px;">Coba Upload Lagi</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal 3: Direct Print -->
+    <div id="modal-print" class="modal-backdrop" role="dialog" aria-modal="true">
+      <div class="modal-card" style="max-width: 480px;">
+        <div class="modal-head">
+          <div class="modal-title">🖨 Print Foto Langsung</div>
+          <button id="btn-print-close" type="button" class="modal-close-btn" aria-label="Tutup">✕</button>
+        </div>
+        <div class="modal-body" style="display:flex; flex-direction:column; gap:16px;">
+          <div>
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+              <label for="print-printer-select" style="font-size:13px; font-weight:700; color:var(--text-soft);">Pilih Printer Windows</label>
+              <button id="btn-print-refresh" type="button" class="btn-small-ghost">↻ Refresh</button>
+            </div>
+            <select id="print-printer-select" class="studio-input" style="cursor:pointer;"></select>
+          </div>
+
+          <div>
+            <label style="display:block; font-size:13px; font-weight:700; color:var(--text-soft); margin-bottom:6px;">Jumlah Lembar (1–10)</label>
+            <div class="timer-stepper">
+              <button id="btn-copies-minus" type="button" class="stepper-btn">−</button>
+              <input id="print-copies-input" type="number" class="timer-input" min="1" max="10" value="1" />
+              <button id="btn-copies-plus" type="button" class="stepper-btn">+</button>
+              <span class="timer-unit">lembar</span>
+            </div>
+          </div>
+
+          <div id="print-feedback" style="font-size:13px; color:var(--text-muted);"></div>
+        </div>
+        <div class="modal-foot">
+          <button id="btn-print-cancel" type="button" class="btn-small-ghost">Batal</button>
+          <button id="btn-print-submit" type="button" class="btn-primary-emerald" style="width:auto; min-height:40px; padding:0 22px;">
+            🖨 Cetak Sekarang
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal 4: Interactive Sticker & Custom Image Editor -->
+    <div id="modal-editor" class="modal-backdrop" role="dialog" aria-modal="true">
+      <div class="modal-card modal-xl">
+        <div class="modal-head">
+          <div class="modal-title">🎨 Edit Hasil Foto — Stiker &amp; Gambar</div>
+          <button id="btn-editor-close" type="button" class="modal-close-btn" aria-label="Tutup">✕</button>
+        </div>
+        <div class="modal-body" style="overflow:hidden;">
+          <div class="editor-split">
+            <div class="editor-canvas-wrap">
+              <canvas id="editor-canvas"></canvas>
+            </div>
+            <div class="editor-tools">
+              <div class="sidebar-card">
+                <div class="sidebar-card-head">✨ Koleksi Stiker</div>
+                <div id="editor-sticker-grid" class="sticker-grid"></div>
+                <label class="btn-studio-secondary" style="cursor:pointer; margin-top:4px;">
+                  📁 Tambah Gambar dari PC
+                  <input id="editor-custom-file" type="file" accept="image/*" style="display:none;" />
+                </label>
+              </div>
+
+              <div class="sidebar-card">
+                <div class="sidebar-card-head">🎛️ Atur Item Terpilih</div>
+                <div style="font-size:12px; color:var(--text-muted);">Klik item di foto lalu geser. Atur ukuran &amp; rotasi di bawah:</div>
+                <label style="font-size:12px; color:var(--text-soft);">
+                  Ukuran: <span id="editor-scale-val">100%</span>
+                  <input id="editor-scale-range" type="range" min="25" max="280" value="100" style="width:100%; accent-color:#38BDF8;" />
+                </label>
+                <label style="font-size:12px; color:var(--text-soft);">
+                  Rotasi: <span id="editor-rot-val">0°</span>
+                  <input id="editor-rot-range" type="range" min="-180" max="180" value="0" style="width:100%; accent-color:#38BDF8;" />
+                </label>
+                <div style="display:flex; gap:8px;">
+                  <button id="btn-editor-del-item" type="button" class="btn-small-danger" style="flex:1;">🗑 Hapus Item</button>
+                  <button id="btn-editor-clear" type="button" class="btn-small-ghost" style="flex:1;">↺ Reset Semua</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="modal-foot">
+          <button id="btn-editor-cancel" type="button" class="btn-small-ghost">Batal</button>
+          <button id="btn-editor-save" type="button" class="btn-primary-emerald" style="width:auto; min-height:42px; padding:0 24px;">
+            💾 Simpan Hasil Edit
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal 5: Template Studio (Buat Template Custom) -->
+    <div id="modal-template-studio" class="modal-backdrop" role="dialog" aria-modal="true">
+      <div class="modal-card modal-xl">
+        <div class="modal-head">
+          <div class="modal-title">🧩 Template Studio — Buat Bingkai Custom</div>
+          <button id="btn-ts-close" type="button" class="modal-close-btn" aria-label="Tutup">✕</button>
+        </div>
+        <div class="modal-body" style="overflow:hidden;">
+          <div class="editor-split">
+            <div class="editor-canvas-wrap">
+              <canvas id="ts-canvas"></canvas>
+            </div>
+
+            <div class="editor-tools">
+              <div class="sidebar-card">
+                <div class="sidebar-card-head">1. Nama &amp; Ukuran Kanvas</div>
+                <input id="ts-name-input" type="text" class="studio-input" placeholder="Contoh: Ocean Vibes Strip" maxlength="40" />
+                <div class="preset-size-grid">
+                  <button type="button" class="preset-btn active" data-w="600" data-h="1800">Strip 4 • 600×1800</button>
+                  <button type="button" class="preset-btn" data-w="600" data-h="1500">Strip 3 • 600×1500</button>
+                  <button type="button" class="preset-btn" data-w="1080" data-h="1920">Story • 1080×1920</button>
+                  <button type="button" class="preset-btn" data-w="1200" data-h="1600">Grid • 1200×1600</button>
+                </div>
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+                  <input id="ts-width-input" type="number" class="studio-input" value="600" min="300" max="3600" placeholder="Lebar" />
+                  <input id="ts-height-input" type="number" class="studio-input" value="1800" min="300" max="4800" placeholder="Tinggi" />
+                </div>
+              </div>
+
+              <div class="sidebar-card">
+                <div class="sidebar-card-head">2. Gambar Background</div>
+                <label class="btn-studio-secondary" style="cursor:pointer;">
+                  🖼️ Pilih Gambar Background
+                  <input id="ts-bg-file" type="file" accept="image/*" style="display:none;" />
+                </label>
+                <div id="ts-bg-status" style="font-size:12px; color:var(--text-muted);">Belum ada gambar dipilih (atau pakai warna biru default).</div>
+              </div>
+
+              <div class="sidebar-card">
+                <div class="sidebar-card-head">3. Slot Foto (Geser &amp; Ubah Ukuran)</div>
+                <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                  <button id="btn-ts-add-slot" type="button" class="btn-small-ghost">＋ Slot</button>
+                  <button id="btn-ts-auto3" type="button" class="btn-small-ghost">Auto 3</button>
+                  <button id="btn-ts-auto4" type="button" class="btn-small-ghost">Auto 4</button>
+                  <button id="btn-ts-auto2x2" type="button" class="btn-small-ghost">Auto 2×2</button>
+                </div>
+                <div id="ts-slot-list" style="display:flex; flex-direction:column; gap:6px; max-height:150px; overflow-y:auto;"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="modal-foot">
+          <button id="btn-ts-cancel" type="button" class="btn-small-ghost">Batal</button>
+          <button id="btn-ts-save" type="button" class="btn-primary-emerald" style="width:auto; min-height:42px; padding:0 24px;">
+            💾 Simpan Template
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal 6: Keyboard Shortcuts -->
+    <div id="modal-shortcuts" class="modal-backdrop" role="dialog" aria-modal="true">
+      <div class="modal-card" style="max-width: 460px;">
+        <div class="modal-head">
+          <div class="modal-title">⌨ Pintasan Cepat Studio</div>
+          <button id="btn-shortcuts-close" type="button" class="modal-close-btn" aria-label="Tutup">✕</button>
+        </div>
+        <div class="modal-body">
+          <div class="shortcut-list">
+            <div class="shortcut-row">
+              <span>Mulai sesi foto</span>
+              <span class="kbd-pill">SPACE</span>
+            </div>
+            <div class="shortcut-row">
+              <span>Ganti filter kamera</span>
+              <span class="kbd-pill">F</span>
+            </div>
+            <div class="shortcut-row">
+              <span>Aktif / nonaktif face sticker live</span>
+              <span class="kbd-pill">M</span>
+            </div>
+            <div class="shortcut-row">
+              <span>Ganti variasi face sticker</span>
+              <span class="kbd-pill">S</span>
+            </div>
+            <div class="shortcut-row">
+              <span>Mode layar penuh (Fullscreen)</span>
+              <span class="kbd-pill">F11</span>
+            </div>
+            <div class="shortcut-row">
+              <span>Kembali / Batalkan sesi</span>
+              <span class="kbd-pill">ESC</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Toast Notifications -->
+    <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

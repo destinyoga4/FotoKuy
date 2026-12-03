@@ -6,3 +6,4 @@ qrcode[pil]
 customtkinter
 python-dotenv
 aiortc
+pywebview

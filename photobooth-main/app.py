@@ -2811,6 +2811,44 @@ if __name__ == "__main__":
             logging.StreamHandler(),
         ],
     )
+
+    together_tpl_id = None
+    owner_name_arg = ""
+    if "--together-template" in sys.argv:
+        idx = sys.argv.index("--together-template")
+        if idx + 1 < len(sys.argv):
+            together_tpl_id = sys.argv[idx + 1]
+    if "--owner-name" in sys.argv:
+        idx = sys.argv.index("--owner-name")
+        if idx + 1 < len(sys.argv):
+            owner_name_arg = sys.argv[idx + 1]
+
+    use_legacy_tk = ("--tk" in sys.argv) or (together_tpl_id is not None)
+
+    if not use_legacy_tk:
+        try:
+            from webview_app import run_desktop_app
+
+            run_desktop_app(debug="--debug" in sys.argv)
+            sys.exit(0)
+        except Exception:
+            logging.exception("PyWebView gagal dimulai, fallback ke CustomTkinter UI")
+
     app = App()
     app.protocol("WM_DELETE_WINDOW", app.on_closing)
+    if together_tpl_id:
+        app._app_mode = "together"
+        if owner_name_arg:
+            app.owner_name_var.set(owner_name_arg)
+        matched = next(
+            (
+                tpl
+                for tpl in app._load_templates()
+                if os.path.basename(tpl.get("folder_path", "")) == together_tpl_id
+            ),
+            None,
+        )
+        if matched is not None:
+            app._selected_template = matched
+            app.after(60, lambda t=matched: app.show_together_room_page(t))
     app.mainloop()

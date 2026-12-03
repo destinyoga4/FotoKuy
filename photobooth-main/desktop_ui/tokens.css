@@ -1,0 +1,104 @@
+/* ==========================================================================
+   FotoSkuy Design System & Tokens
+   DNA Visual: "Playful Pop-Blue meets Pro Dark Studio"
+   ========================================================================== */
+
+@font-face {
+  font-family: 'Baloo 2';
+  src: url('/fonts/Baloo2-SemiBold.ttf') format('truetype');
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Baloo 2';
+  src: url('/fonts/Baloo2-Bold.ttf') format('truetype');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Baloo 2';
+  src: url('/fonts/Baloo2-ExtraBold.ttf') format('truetype');
+  font-weight: 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  /* Typography */
+  --font-display: 'Baloo 2', 'Fredoka', 'Nunito', 'Segoe UI', sans-serif;
+  --font-ui: 'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+
+  /* Welcome / Pop-Blue Palette */
+  --welcome-top: #D6E6FF;
+  --welcome-bright: #EDF4FF;
+  --welcome-mid: #3F6BFF;
+  --welcome-edge: #1B2F9E;
+  --wave-indigo-mid: #2A3FBF;
+  --wave-indigo-deep: #1B2A8A;
+  --wave-royal: #1D4ED8;
+  --wave-bright: #3B82F6;
+
+  /* Pro Dark Studio Palette */
+  --studio-bg-deep: #07102B;
+  --studio-bg-mid: #0B1B59;
+  --studio-bg-elevated: #0E2268;
+  --studio-bg-card: #10256E;
+
+  /* Glassmorphism Surfaces */
+  --glass-surface: rgba(255, 255, 255, 0.06);
+  --glass-surface-md: rgba(16, 36, 102, 0.64);
+  --glass-surface-strong: rgba(11, 25, 76, 0.84);
+  --glass-border: rgba(125, 211, 252, 0.22);
+  --glass-border-strong: rgba(125, 211, 252, 0.42);
+  --glass-pill-light: rgba(255, 255, 255, 0.44);
+  --glass-pill-border: #8FB4FF;
+
+  /* Playful & Action Accents */
+  --yellow: #FFC72C;
+  --yellow-warm: #FACC15;
+  --cyan: #38BDF8;
+  --cyan-soft: #7CC4FF;
+  --spark-blue: #2F6BFF;
+
+  /* Primary CTAs */
+  --emerald: #10B981;
+  --emerald-hover: #34D399;
+  --emerald-deep: #059669;
+  --coral: #F43F5E;
+  --coral-hover: #FB7185;
+  --pink: #EC4899;
+
+  /* Welcome Card Gradients */
+  --solo-start: #5AA2FF;
+  --solo-mid: #3178F6;
+  --solo-end: #1F5CE0;
+  --group-start: #FF8FB5;
+  --group-mid: #FF5D94;
+  --group-end: #FF3D7F;
+
+  /* Text Hierarchy */
+  --text-light: #F8FAFC;
+  --text-soft: #CBD5E1;
+  --text-muted: #94A3B8;
+  --text-navy: #14206B;
+  --text-navy-sub: #1E3A9E;
+
+  /* Radii */
+  --radius-sm: 12px;
+  --radius-md: 16px;
+  --radius-lg: 22px;
+  --radius-cta: 32px;
+  --radius-pill: 9999px;
+
+  /* Shadows & Motion */
+  --shadow-cta: 0 20px 40px rgba(20, 32, 107, 0.25);
+  --shadow-cta-hover: 0 28px 54px rgba(20, 32, 107, 0.36);
+  --shadow-glass: 0 14px 36px rgba(3, 9, 32, 0.42);
+  --glow-camera: 0 0 42px rgba(59, 130, 246, 0.22);
+  --ease-snappy: cubic-bezier(0.22, 1, 0.36, 1);
+  --transition-fast: 150ms ease-out;
+}
