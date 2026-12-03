@@ -122,7 +122,7 @@
       const badge = $(id);
       if (!badge) continue;
       badge.className = `mode-badge ${isTogether ? 'together' : 'solo'}`;
-      badge.textContent = isTogether ? 'GROUP • PLAY TOGETHER' : 'SOLO MODE';
+      badge.textContent = isTogether ? 'Play Together' : 'Solo Studio';
     }
   }
 
@@ -154,43 +154,27 @@
     const shown = state.filteredTemplates.length;
     $('tpl-count-label').textContent =
       shown === total
-        ? `${total} template tersedia. Pilih template untuk melihat preview.`
-        : `Menampilkan ${shown} dari ${total} template. Pilih template untuk melihat preview.`;
+        ? `${total} template tersedia`
+        : `${shown} dari ${total} template`;
 
     const grid = $('tpl-grid');
     grid.innerHTML = '';
 
-    // First card: BUAT TEMPLATE (matching Mockup 2!)
+    // First card: Buat Template Custom (Clean Midnight Studio)
     const createCard = document.createElement('button');
     createCard.type = 'button';
     createCard.className = 'tpl-card-create';
     createCard.id = 'btn-open-template-studio';
     createCard.innerHTML = `
-      <div style="display:flex; align-items:center; gap:14px;">
-        <svg width="24" height="32" viewBox="0 0 24 32" aria-hidden="true">
-          <g stroke="#38BDF8" stroke-width="3.5" stroke-linecap="round">
-            <line x1="18" y1="7" x2="6" y2="3" />
-            <line x1="16" y1="16" x2="3" y2="16" />
-            <line x1="18" y1="25" x2="6" y2="29" />
-          </g>
-        </svg>
-        <svg width="64" height="58" viewBox="0 0 72 64" fill="none" aria-hidden="true">
-          <rect x="6" y="8" width="48" height="40" rx="9" stroke="#E0F2FE" stroke-width="3.8" />
-          <path d="M12,40 L24,26 L34,36 L41,30 L48,40" stroke="#E0F2FE" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />
-          <circle cx="22" cy="20" r="3.8" fill="#7DD3FC" />
-          <circle cx="52" cy="44" r="14" fill="#38BDF8" stroke="#07102B" stroke-width="3" />
-          <path d="M52,37 V51 M45,44 H59" stroke="#07102B" stroke-width="3.6" stroke-linecap="round" />
-        </svg>
-        <svg width="24" height="32" viewBox="0 0 24 32" aria-hidden="true">
-          <g stroke="#38BDF8" stroke-width="3.5" stroke-linecap="round">
-            <line x1="6" y1="7" x2="18" y2="3" />
-            <line x1="8" y1="16" x2="21" y2="16" />
-            <line x1="6" y1="25" x2="18" y2="29" />
-          </g>
+      <div class="tpl-create-icon-circle" aria-hidden="true">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="3" width="18" height="18" rx="3" />
+          <line x1="12" y1="8" x2="12" y2="16" />
+          <line x1="8" y1="12" x2="16" y2="12" />
         </svg>
       </div>
-      <div class="tpl-create-title">BUAT TEMPLATE</div>
-      <div class="tpl-create-sub">Desain bingkai &amp; slot foto custom</div>
+      <div class="tpl-create-title">Buat Template Custom</div>
+      <div class="tpl-create-sub">Unggah latar sendiri dan atur posisi slot foto secara bebas</div>
     `;
     createCard.addEventListener('click', openTemplateStudio);
     grid.appendChild(createCard);
@@ -255,16 +239,51 @@
     const useBtn = $('btn-use-template');
     const hostBox = $('preview-together-name-box');
     if (state.mode === 'together') {
-      useBtn.className = 'btn-primary-coral';
-      useBtn.textContent = '🌐 Buat Room Play Together';
+      useBtn.className = 'btn-primary-blue';
+      useBtn.innerHTML = `
+        <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="9" cy="8.5" r="3" />
+          <path d="M3.5 19a5.5 5.5 0 0 1 11 0" />
+          <circle cx="16.5" cy="9.5" r="2.5" />
+          <path d="M15.5 14.5a4.5 4.5 0 0 1 5 4.5" />
+        </svg>
+        <span>Buka Room Play Together</span>
+      `;
       hostBox.style.display = 'block';
     } else {
       useBtn.className = 'btn-primary-emerald';
-      useBtn.textContent = '▶ Gunakan Template Ini';
+      useBtn.innerHTML = `
+        <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <polygon points="6 4 20 12 6 20 6 4" fill="currentColor" stroke="none" />
+        </svg>
+        <span>Mulai di Studio</span>
+      `;
       hostBox.style.display = 'none';
     }
 
     showScreen('preview-template');
+  }
+
+  function syncStudioTemplateCard(tpl) {
+    if (!tpl) return;
+    $('hud-tpl-label').textContent = `${tpl.name} · ${tpl.photo_count} Foto`;
+    const thumb = $('studio-tpl-thumb');
+    if (thumb) thumb.src = tpl.thumbnail_url || tpl.overlay_url || '';
+    const nameEl = $('studio-tpl-name');
+    if (nameEl) nameEl.textContent = tpl.name || 'Template';
+    const metaEl = $('studio-tpl-shots-text');
+    if (metaEl) metaEl.textContent = `Jumlah jepretan: ${tpl.photo_count} kali`;
+    const pillsEl = $('studio-shot-pills');
+    if (pillsEl) {
+      pillsEl.innerHTML = '';
+      const count = Math.max(1, Number(tpl.photo_count || 1));
+      for (let i = 1; i <= count; i++) {
+        const pill = document.createElement('span');
+        pill.className = 'shot-pill';
+        pill.textContent = String(i);
+        pillsEl.appendChild(pill);
+      }
+    }
   }
 
   async function useSelectedTemplate() {
@@ -285,7 +304,7 @@
       return;
     }
 
-    $('hud-tpl-label').textContent = `${tpl.name} • ${tpl.photo_count} Foto`;
+    syncStudioTemplateCard(tpl);
     showScreen('studio');
     loadCameras();
   }
@@ -514,7 +533,7 @@
     }
 
     const tplName = s.template ? s.template.name : 'FotoSkuy';
-    $('result-meta-badge').textContent = `${tplName} • ${s.selected_scale || 1}x`;
+    $('result-meta-badge').textContent = `${tplName} · ${s.selected_scale || 1}x`;
 
     const strip = $('result-retake-strip');
     strip.innerHTML = '';
@@ -524,7 +543,7 @@
       btn.className = 'retake-thumb-btn';
       btn.innerHTML = `
         <img src="${url}" alt="Foto ${idx + 1}" />
-        <span class="retake-thumb-label">↻ Foto ${idx + 1}</span>
+        <span class="retake-thumb-label">Ulang Foto ${idx + 1}</span>
       `;
       btn.addEventListener('click', () => triggerRetakeOne(idx));
       strip.appendChild(btn);
@@ -552,7 +571,7 @@
       const data = await apiPost('/api/upload/qr', { force });
       state.qrUrl = data.landing_url || data.photo_url || '';
       $('qr-img').src = data.qr_data_url || data.qr_url || '';
-      $('qr-owner-pill').textContent = `👤 ${data.owner_name || 'guest'}`;
+      $('qr-owner-pill').textContent = `Sesi: ${data.owner_name || 'guest'}`;
       $('qr-url-box').textContent = state.qrUrl;
       const warn = $('qr-warning');
       if (data.warning) {
@@ -912,8 +931,8 @@
       drawCoverImage(ctx, ts.bgImg, ts.width, ts.height);
     } else {
       const g = ctx.createLinearGradient(0, 0, ts.width, ts.height);
-      g.addColorStop(0, '#1D4ED8');
-      g.addColorStop(1, '#0B1B59');
+      g.addColorStop(0, '#17346E');
+      g.addColorStop(1, '#081226');
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, ts.width, ts.height);
     }
@@ -923,21 +942,21 @@
     const handleSize = Math.max(22, Math.round(Math.min(ts.width, ts.height) * 0.04));
     ts.slots.forEach((s, idx) => {
       const selected = idx === ts.selectedIdx;
-      ctx.fillStyle = 'rgba(7, 16, 43, 0.65)';
+      ctx.fillStyle = 'rgba(7, 16, 34, 0.72)';
       ctx.fillRect(s.x, s.y, s.width, s.height);
 
-      ctx.strokeStyle = selected ? '#FFC72C' : '#38BDF8';
-      ctx.lineWidth = Math.max(4, Math.round(ts.width * 0.008));
+      ctx.strokeStyle = selected ? '#38BDF8' : 'rgba(148, 184, 255, 0.55)';
+      ctx.lineWidth = Math.max(4, Math.round(ts.width * 0.007));
       ctx.strokeRect(s.x, s.y, s.width, s.height);
 
-      ctx.fillStyle = '#FFFFFF';
-      ctx.font = `800 ${Math.max(26, Math.round(ts.width * 0.055))}px "Baloo 2", sans-serif`;
+      ctx.fillStyle = '#F8FAFC';
+      ctx.font = `700 ${Math.max(24, Math.round(ts.width * 0.05))}px "Plus Jakarta Sans", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(`Slot ${idx + 1}`, s.x + s.width / 2, s.y + s.height / 2);
 
       // Resize handle bottom-right
-      ctx.fillStyle = selected ? '#FFC72C' : '#38BDF8';
+      ctx.fillStyle = selected ? '#38BDF8' : 'rgba(148, 184, 255, 0.7)';
       ctx.fillRect(s.x + s.width - handleSize, s.y + s.height - handleSize, handleSize, handleSize);
     });
   }
@@ -1383,8 +1402,9 @@
     } else if (hash === 'preview' && state.templates.length) {
       openTemplatePreview(state.templates[0]);
     } else if (hash === 'studio' && state.templates.length) {
-      state.selectedTemplate = state.templates[0];
-      $('hud-tpl-label').textContent = `${state.selectedTemplate.name} • ${state.selectedTemplate.photo_count} Foto`;
+      const tpl = state.templates.find((t) => t.id === 'air') || state.templates[0];
+      state.selectedTemplate = tpl;
+      syncStudioTemplateCard(tpl);
       showScreen('studio');
     } else if (hash === 'template-studio') {
       updateModeBadges();

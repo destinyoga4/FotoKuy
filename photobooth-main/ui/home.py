@@ -1,7 +1,3 @@
-<<<<<<< HEAD
-import time
-=======
->>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
 import tkinter as tk
 
 import customtkinter as ctk
@@ -9,11 +5,6 @@ from PIL import ImageTk
 
 from ui.theme import (
     BG_DARK,
-<<<<<<< HEAD
-    WELCOME_THEME,
-    render_welcome_cta_card,
-    render_welcome_hero_scene,
-=======
     BLUE_LIGHT,
     CYAN,
     FG_MUTED,
@@ -22,19 +13,11 @@ from ui.theme import (
     render_brand_camera_icon,
     render_home_background,
     render_mode_card_image,
->>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
 )
 
 
 class HomePage(ctk.CTkFrame):
-<<<<<<< HEAD
-    """Welcome screen FotoSkuy sesuai spesifikasi referensi (Baloo 2, ombak organik, kartu glossy + hover 150ms ease-out)."""
-
-    HOVER_LIFT_PX = WELCOME_THEME["card_hover_lift_px"]
-    HOVER_DURATION_MS = WELCOME_THEME["card_hover_duration_ms"]
-=======
     """Halaman utama FotoSkuy bergaya Studio Photobooth biru yang simpel, elegan, dan nyaman."""
->>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
 
     def __init__(self, parent, on_solo=None, on_together=None):
         super().__init__(parent, fg_color=BG_DARK, corner_radius=0)
@@ -49,11 +32,8 @@ class HomePage(ctk.CTkFrame):
         self._scale = 1.0
 
         self._bg_tk = None
-<<<<<<< HEAD
-=======
         self._logo_tk = None
         self._eyebrow_pill_tk = None
->>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
         self._solo_normal_tk = None
         self._solo_hover_tk = None
         self._together_normal_tk = None
@@ -104,17 +84,6 @@ class HomePage(ctk.CTkFrame):
     def _on_destroy(self, event=None):
         if event is not None and event.widget is not self:
             return
-<<<<<<< HEAD
-        self._destroyed = True
-        for attr in ("_resize_after", "_anim_after"):
-            after_id = getattr(self, attr, None)
-            if after_id is not None:
-                try:
-                    self.after_cancel(after_id)
-                except tk.TclError:
-                    pass
-                setattr(self, attr, None)
-=======
         if self._resize_after is not None:
             try:
                 self.after_cancel(self._resize_after)
@@ -136,7 +105,6 @@ class HomePage(ctk.CTkFrame):
             width=2,
         )
         return img.resize((width, height), Image.LANCZOS)
->>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
 
     def _render_scene(self):
         self._resize_after = None
@@ -158,30 +126,6 @@ class HomePage(ctk.CTkFrame):
             return
         self._last_size = size_key
 
-<<<<<<< HEAD
-        # 1. Render latar gelombang organik + hero Baloo 2 + dekorasi + pil pertanyaan
-        bg_pil, metrics = render_welcome_hero_scene(w, h)
-        self._bg_tk = ImageTk.PhotoImage(bg_pil, master=self)
-
-        scale = metrics["scale"]
-        self._scale = scale
-        card_w = metrics["card_w"]
-        card_h = metrics["card_h"]
-        cards_cy = metrics["cards_cy"]
-        solo_cx = metrics["solo_cx"]
-        group_cx = metrics["group_cx"]
-
-        # 2. Render kedua kartu CTA (normal & hover shadow) dengan padding 32px + auto-fit anti-overflow
-        solo_n_img, pad_x, pad_top = render_welcome_cta_card(card_w, card_h, scale, variant="solo", hovered=False)
-        solo_h_img, _, _ = render_welcome_cta_card(card_w, card_h, scale, variant="solo", hovered=True)
-        grp_n_img, _, _ = render_welcome_cta_card(card_w, card_h, scale, variant="group", hovered=False)
-        grp_h_img, _, _ = render_welcome_cta_card(card_w, card_h, scale, variant="group", hovered=True)
-
-        self._solo_normal_tk = ImageTk.PhotoImage(solo_n_img, master=self)
-        self._solo_hover_tk = ImageTk.PhotoImage(solo_h_img, master=self)
-        self._together_normal_tk = ImageTk.PhotoImage(grp_n_img, master=self)
-        self._together_hover_tk = ImageTk.PhotoImage(grp_h_img, master=self)
-=======
         scale = max(0.72, min(1.16, min(w / 1200.0, h / 720.0)))
 
         # 1. Latar Studio Biru Elegan
@@ -270,7 +214,6 @@ class HomePage(ctk.CTkFrame):
         cards_cy = int(h * 0.625)
         solo_cx = cx - (card_w // 2 + card_gap // 2)
         together_cx = cx + (card_w // 2 + card_gap // 2)
->>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
 
         self._solo_rect = (
             solo_cx - card_w // 2,
@@ -285,31 +228,6 @@ class HomePage(ctk.CTkFrame):
             cards_cy + card_h // 2,
         )
 
-<<<<<<< HEAD
-        # Anchor nw dikompensasi pad_x & pad_top bayangan agar tepi kartu tepat di rect
-        self._solo_base_pos = (self._solo_rect[0] - pad_x, self._solo_rect[1] - pad_top)
-        self._together_base_pos = (self._together_rect[0] - pad_x, self._together_rect[1] - pad_top)
-
-        self._solo_hovered = False
-        self._together_hovered = False
-        for key in ("solo", "group"):
-            self._card_anim[key] = {"val": 0.0, "start": 0.0, "target": 0.0, "t0": 0.0}
-
-        c = self.canvas
-        c.delete("all")
-        c.create_image(0, 0, anchor="nw", image=self._bg_tk)
-        self._solo_img_id = c.create_image(
-            self._solo_base_pos[0],
-            self._solo_base_pos[1],
-            anchor="nw",
-            image=self._solo_normal_tk,
-        )
-        self._together_img_id = c.create_image(
-            self._together_base_pos[0],
-            self._together_base_pos[1],
-            anchor="nw",
-            image=self._together_normal_tk,
-=======
         pad_x = max(22, int(card_w * 0.09))
         title_y = cards_cy - card_h // 2 + int(card_h * 0.48)
         desc_y = cards_cy - card_h // 2 + int(card_h * 0.61)
@@ -406,7 +324,6 @@ class HomePage(ctk.CTkFrame):
             text="Pilih mode di atas untuk mulai memilih template photobooth",
             font=("Segoe UI", max(9, int(10 * scale))),
             fill=FG_MUTED,
->>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
         )
 
     @staticmethod

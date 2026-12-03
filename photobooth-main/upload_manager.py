@@ -440,21 +440,13 @@ class UploadManager:
 
         is_embedded = parent is not None
         if is_embedded:
-<<<<<<< HEAD
-            root = tk.Frame(parent, bg="#07102B")
-=======
             root = tk.Frame(parent, bg=BG_DARK)
->>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
             root.place(x=0, y=0, relwidth=1, relheight=1)
             root.lift()
         else:
             root = tk.Toplevel()
             root.title(f"Scan untuk Download {download_label}")
-<<<<<<< HEAD
-            root.configure(bg="#07102B")
-=======
             root.configure(bg=BG_DARK)
->>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
             root.resizable(False, False)
             root.grab_set()
 
@@ -487,17 +479,6 @@ class UploadManager:
             if reupload_callback:
                 reupload_callback()
 
-<<<<<<< HEAD
-        top_bar = tk.Frame(root, bg="#07102B")
-        top_bar.pack(fill="x", padx=18, pady=(14, 0))
-        tk.Button(
-            top_bar,
-            text="✕",
-            font=("Segoe UI", 12, "bold"),
-            bg="#142D80",
-            fg="#f8fbff",
-            activebackground="#F43F5E",
-=======
         top_bar = tk.Frame(root, bg=BG_DARK)
         top_bar.pack(fill="x", padx=20, pady=(14, 0))
         tk.Button(
@@ -507,7 +488,6 @@ class UploadManager:
             bg=BG_SURFACE,
             fg=FG_TEXT,
             activebackground=ACCENT,
->>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
             activeforeground="white",
             relief="flat",
             cursor="hand2",
@@ -538,20 +518,6 @@ class UploadManager:
             card,
             text="Scan QR untuk Mengunduh",
             font=("Segoe UI", 18, "bold"),
-<<<<<<< HEAD
-            bg="#07102B",
-            fg="#f8fbff",
-        ).pack(pady=(6, 2))
-
-        display_owner = (owner_name or "").strip() or "guest"
-        tk.Label(
-            root,
-            text=f"👤 {display_owner}  •  {download_label}",
-            font=("Segoe UI", 12, "bold"),
-            bg="#07102B",
-            fg="#10B981",
-        ).pack(pady=4)
-=======
             bg=BG_CARD,
             fg=FG_TEXT,
         ).pack(pady=(0, 4))
@@ -564,21 +530,14 @@ class UploadManager:
             bg=BG_CARD,
             fg=BLUE_LIGHT,
         ).pack(pady=(0, 4))
->>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
 
         tk.Label(
             card,
             text="Scan dengan kamera HP untuk unduh foto, GIF, atau tambah stiker.",
             font=("Segoe UI", 10),
-<<<<<<< HEAD
-            bg="#07102B",
-            fg="#c9dcff",
-        ).pack(padx=20)
-=======
             bg=BG_CARD,
             fg=FG_SOFT,
         ).pack(padx=8, pady=(0, 14))
->>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
 
         qr_tk = ImageTk.PhotoImage(qr_img_raw, master=root)
         qr_frame = tk.Label(card, image=qr_tk, bg="white", relief="flat", bd=12)
@@ -590,13 +549,8 @@ class UploadManager:
             card,
             text=url_display,
             font=("Consolas", 10, "underline"),
-<<<<<<< HEAD
-            bg="#07102B",
-            fg="#60b0ff",
-=======
             bg=BG_CARD,
             fg=CYAN,
->>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
             cursor="hand2",
             wraplength=400,
         )
@@ -607,13 +561,8 @@ class UploadManager:
             card,
             text="",
             font=("Segoe UI", 9, "bold"),
-<<<<<<< HEAD
-            bg="#07102B",
-            fg="#10B981",
-=======
             bg=BG_CARD,
             fg=GREEN,
->>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
         )
         copy_status.pack(pady=(0, 8))
 
@@ -626,19 +575,6 @@ class UploadManager:
             except Exception:
                 copy_status.configure(text="Gagal menyalin link")
 
-<<<<<<< HEAD
-        btn_frame = tk.Frame(root, bg="#07102B")
-        btn_frame.pack(pady=12)
-
-        tk.Button(
-            btn_frame,
-            text="📋  Salin Link",
-            font=("Segoe UI", 11, "bold"),
-            bg="#142D80",
-            fg="#f8fbff",
-            activebackground="#1D40AD",
-            activeforeground="white",
-=======
         btn_frame = tk.Frame(card, bg=BG_CARD)
         btn_frame.pack(pady=(4, 2))
 
@@ -650,7 +586,6 @@ class UploadManager:
             fg=FG_TEXT,
             activebackground=BLUE_HOVER,
             activeforeground=FG_TEXT,
->>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
             relief="flat",
             cursor="hand2",
             padx=18,
@@ -661,21 +596,12 @@ class UploadManager:
         if reupload_callback:
             tk.Button(
                 btn_frame,
-<<<<<<< HEAD
-                text="🔄  Upload Ulang",
-                font=("Segoe UI", 11, "bold"),
-                bg="#0E2266",
-                fg="#10B981",
-                activebackground="#10B981",
-                activeforeground="#07102B",
-=======
                 text="Upload Ulang",
                 font=("Segoe UI", 10, "bold"),
                 bg=BG_SURFACE,
                 fg=FG_SOFT,
                 activebackground=BG_SURFACE_HOVER,
                 activeforeground=FG_TEXT,
->>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
                 relief="flat",
                 cursor="hand2",
                 padx=16,
@@ -686,18 +612,11 @@ class UploadManager:
         tk.Button(
             btn_frame,
             text="Tutup",
-<<<<<<< HEAD
-            font=("Segoe UI", 11, "bold"),
-            bg="#F43F5E",
-            fg="white",
-            activebackground="#EC4899",
-=======
             font=("Segoe UI", 10, "bold"),
             bg=BG_SURFACE,
             fg=FG_MUTED,
             activebackground=ACCENT_HOVER,
             activeforeground=FG_TEXT,
->>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
             relief="flat",
             cursor="hand2",
             padx=18,

@@ -10,35 +10,17 @@ from ui.theme import (
     BG_CARD,
     BG_DARK,
     BG_INPUT,
-<<<<<<< HEAD
-    BG_SURFACE,
-    BG_SURFACE_HOVER,
-    BLUE,
-    BLUE_HOVER,
-=======
     BG_MID,
     BG_SURFACE,
     BLUE,
     BLUE_HOVER,
     BLUE_LIGHT,
->>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
     BORDER,
     BORDER_GLOW,
     CYAN,
     FG_MUTED,
     FG_SOFT,
     FG_TEXT,
-<<<<<<< HEAD
-    ROYAL_BLUE_BRIGHT,
-    YELLOW,
-    bind_smooth_scroll,
-    get_heading_font,
-    get_ui_font,
-    render_brand_camera_icon,
-    render_dashed_create_card,
-    render_pill_button_image,
-    render_slot_badge_bg,
-=======
     bind_smooth_scroll,
     draw_step_pills,
     render_brand_camera_icon,
@@ -46,7 +28,6 @@ from ui.theme import (
     render_pill_button_image,
     render_search_icon,
     render_slot_badge,
->>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
     render_template_card_bg,
     render_wave_strip,
 )
@@ -168,19 +149,11 @@ class TemplatePage(ctk.CTkFrame):
         self._thumb_zoom_tk_refs: dict[str, ImageTk.PhotoImage] = {}
         self._thumb_pil_refs: dict[str, Image.Image] = {}
 
-<<<<<<< HEAD
-        # Tombol filter kategori
-        self._category_buttons: dict[str, ctk.CTkButton] = {}
-        self._result_count_lbl = None
-
-        # Metadata kartu aktif di grid_canvas untuk hit-testing & hover zoom instan
-=======
         # Filter chip jumlah foto ("all" | "3" | "4" | "other")
         self._slot_filter = "all"
         self._slot_filter_buttons: dict[str, ctk.CTkButton] = {}
 
         # Metadata kartu aktif di grid_canvas untuk hit-testing & hover instan
->>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
         self._card_items: list[dict] = []
         self._hovered_card_idx: int | None = None
         self._last_grid_w = 0
@@ -215,17 +188,10 @@ class TemplatePage(ctk.CTkFrame):
         self.build_content()
         self.build_bottom_wave()
 
-<<<<<<< HEAD
-    # ── Header Gelombang Royal-Blue (DPI-Safe, Tanpa Kotak Siku) ──
-
-    def build_header(self):
-        self._header_h = 126
-=======
     # ── Header Studio Biru Minimalis ──────────────────────────────
 
     def build_header(self):
         self._header_h = 84
->>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
         self.header_canvas = tk.Canvas(
             self,
             height=self._header_h,
@@ -236,15 +202,8 @@ class TemplatePage(ctk.CTkFrame):
         self.header_canvas.pack(fill="x")
 
         self._brand_icon_tk = ImageTk.PhotoImage(render_brand_camera_icon(26), master=self)
-<<<<<<< HEAD
-        self._underline_tk = ImageTk.PhotoImage(render_underline_accent(176, 13), master=self)
-        self._back_normal_tk = ImageTk.PhotoImage(render_pill_button_image(128, 38, hovered=False), master=self)
-        self._back_hover_tk = ImageTk.PhotoImage(render_pill_button_image(128, 38, hovered=True), master=self)
-        self._slot_badge_tk = ImageTk.PhotoImage(render_slot_badge_bg(74, 24), master=self)
-=======
         self._back_normal_tk = ImageTk.PhotoImage(render_pill_button_image(118, 36, hovered=False), master=self)
         self._back_hover_tk = ImageTk.PhotoImage(render_pill_button_image(118, 36, hovered=True), master=self)
->>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
 
         self.header_canvas.bind("<Configure>", self._on_header_resize)
         self.header_canvas.bind("<Motion>", self._on_header_motion)
@@ -288,22 +247,9 @@ class TemplatePage(ctk.CTkFrame):
         c.delete("all")
         c.create_image(0, 0, anchor="nw", image=self._header_bg_tk)
 
-<<<<<<< HEAD
-        # Baris 1: Logo FotoSkuy pojok kiri atas
-        c.create_image(36, 20, image=self._brand_icon_tk)
-        foto_id = c.create_text(55, 20, text="Foto", anchor="w", font=(heading_font, 13, "bold"), fill=FG_TEXT)
-        foto_bbox = c.bbox(foto_id)
-        skuy_x = (foto_bbox[2] + 1) if foto_bbox else 96
-        c.create_text(skuy_x, 20, text="Skuy", anchor="w", font=(heading_font, 13, "bold"), fill=CYAN)
-
-        # Baris 2: Tombol pill "← Kembali" transparan langsung di atas Canvas
-        bx0, by0 = 24, 44
-        bw, bh = 128, 38
-=======
         # Tombol Kembali bersih di kiri
         bx0, by0 = 24, (h - 36) // 2
         bw, bh = 118, 36
->>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
         self._back_rect = (bx0, by0, bx0 + bw, by0 + bh)
         self._back_img_id = c.create_image(
             bx0,
@@ -319,55 +265,6 @@ class TemplatePage(ctk.CTkFrame):
             fill=FG_TEXT,
         )
 
-<<<<<<< HEAD
-        # Garis pemisah tipis
-        div_x = bx0 + bw + 20
-        c.create_line(div_x, by0 + 4, div_x, by0 + bh - 4, fill="#60A5FA", width=1)
-
-        # Judul "PILIH TEMPLATE" + garis bawah lengkung kuning + garis burst kuning
-        title_text = (
-            "PILIH TEMPLATE  •  PLAY TOGETHER"
-            if self.mode == "together"
-            else "PILIH TEMPLATE"
-        )
-        title_id = c.create_text(
-            div_x + 22,
-            by0 + bh // 2 - 2,
-            text=title_text,
-            anchor="w",
-            font=(heading_font, 21, "bold"),
-            fill=FG_TEXT,
-        )
-        tb = c.bbox(title_id)
-        if tb:
-            tx0, ty0, tx1, ty1 = tb
-            c.create_image((tx0 + tx1) // 2, ty1 + 3, image=self._underline_tk)
-            bx = tx1 + 14
-            by = (ty0 + ty1) // 2 - 4
-            for ang_deg in (-38, -10, 18):
-                rad = math.radians(ang_deg)
-                c.create_line(
-                    bx + math.cos(rad) * 4,
-                    by + math.sin(rad) * 4,
-                    bx + math.cos(rad) * 18,
-                    by + math.sin(rad) * 18,
-                    fill=YELLOW,
-                    width=3,
-                    capstyle="round",
-                )
-
-        # Baris 3: Counter jumlah template
-        star_id = c.create_text(28, 108, text="✦", anchor="w", font=(ui_font, 13, "bold"), fill=YELLOW)
-        sb = c.bbox(star_id)
-        sub_x = (sb[2] + 8) if sb else 48
-        c.create_text(
-            sub_x,
-            108,
-            text=f"{len(self.templates)} template tersedia. Pilih template untuk melihat preview.",
-            anchor="w",
-            font=(ui_font, 11, "bold"),
-            fill=FG_SOFT,
-=======
         # Garis pemisah vertikal tipis
         div_x = bx0 + bw + 18
         c.create_line(div_x, 22, div_x, h - 22, fill=BORDER, width=1)
@@ -392,7 +289,6 @@ class TemplatePage(ctk.CTkFrame):
             anchor="w",
             font=("Segoe UI", 10),
             fill=FG_MUTED,
->>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
         )
 
         # Indikator progres 3 langkah studio di tengah header pada layar lebar
@@ -443,10 +339,6 @@ class TemplatePage(ctk.CTkFrame):
         toolbar = ctk.CTkFrame(content, fg_color="transparent")
         toolbar.pack(fill="x", padx=12, pady=(0, 12))
 
-<<<<<<< HEAD
-        # Search bar pill royal-blue bercahaya
-=======
->>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
         search_box = ctk.CTkFrame(
             toolbar,
             fg_color=BG_INPUT,
@@ -455,11 +347,7 @@ class TemplatePage(ctk.CTkFrame):
             border_color=BORDER,
             height=42,
         )
-<<<<<<< HEAD
-        search_box.pack(fill="x", padx=6, pady=(2, 10))
-=======
         search_box.pack(side="left", fill="x", expand=True)
->>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
         search_box.pack_propagate(False)
 
         search_icon_pil = render_search_icon(16)
@@ -470,69 +358,24 @@ class TemplatePage(ctk.CTkFrame):
         )
         ctk.CTkLabel(
             search_box,
-<<<<<<< HEAD
-            text="🔍",
-            font=(ui_font, 14),
-            text_color=FG_SOFT,
-            width=36,
-=======
             text="",
             image=self._search_icon_ctk,
             width=26,
->>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
         ).pack(side="left", padx=(12, 2))
 
         self.search_entry = ctk.CTkEntry(
             search_box,
-<<<<<<< HEAD
-            placeholder_text="Cari template berdasarkan nama...",
-            height=34,
-=======
             placeholder_text="Cari nama template photobooth...",
             height=32,
->>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
             border_width=0,
             fg_color="transparent",
             text_color=FG_TEXT,
             placeholder_text_color=FG_MUTED,
-<<<<<<< HEAD
-            font=(ui_font, 13),
-=======
             font=("Segoe UI", 12),
->>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
         )
         self.search_entry.pack(side="left", fill="both", expand=True, padx=(2, 12))
         self.search_entry.bind("<KeyRelease>", self._schedule_filter)
 
-<<<<<<< HEAD
-        # Bar filter kategori berbentuk pill (Semua, Y2K, Aesthetic, Minimalis, Frame Strip)
-        cat_bar = ctk.CTkFrame(content, fg_color="transparent")
-        cat_bar.pack(fill="x", padx=6, pady=(0, 10))
-
-        self._category_buttons.clear()
-        for cat in TEMPLATE_CATEGORIES:
-            btn = ctk.CTkButton(
-                cat_bar,
-                text=cat,
-                height=32,
-                width=max(76, len(cat) * 9 + 28),
-                corner_radius=16,
-                font=(ui_font, 11, "bold"),
-                border_width=1,
-                command=lambda c=cat: self.set_category(c),
-            )
-            btn.pack(side="left", padx=(0, 8))
-            self._category_buttons[cat] = btn
-
-        self._result_count_lbl = ctk.CTkLabel(
-            cat_bar,
-            text=f"{len(self.templates)} template",
-            font=(ui_font, 11, "bold"),
-            text_color=FG_MUTED,
-        )
-        self._result_count_lbl.pack(side="right", padx=(8, 4))
-        self._sync_category_pills()
-=======
         filter_bar = ctk.CTkFrame(toolbar, fg_color="transparent")
         filter_bar.pack(side="right", padx=(12, 0))
 
@@ -556,7 +399,6 @@ class TemplatePage(ctk.CTkFrame):
             btn.pack(side="left", padx=(0, 6) if key != "other" else 0)
             self._slot_filter_buttons[key] = btn
         self._refresh_filter_chips()
->>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
 
         # Wrapper grid: 1 tk.Canvas murni + 1 CTkScrollbar ramping (0 lag, 0 ghosting)
         grid_wrap = ctk.CTkFrame(content, fg_color=BG_DARK, corner_radius=0)
@@ -576,17 +418,10 @@ class TemplatePage(ctk.CTkFrame):
             grid_wrap,
             orientation="vertical",
             command=self.grid_canvas.yview,
-<<<<<<< HEAD
-            fg_color="#081642",
-            button_color=BLUE,
-            button_hover_color=BLUE_HOVER,
-            width=12,
-=======
             fg_color=BG_MID,
             button_color=BORDER,
             button_hover_color=BLUE,
             width=10,
->>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
         )
         self.scrollbar.grid(row=0, column=1, sticky="ns", padx=(6, 0), pady=4)
         self.grid_canvas.configure(yscrollcommand=self.scrollbar.set)
@@ -638,11 +473,7 @@ class TemplatePage(ctk.CTkFrame):
     def build_bottom_wave(self):
         self.footer_canvas = tk.Canvas(
             self,
-<<<<<<< HEAD
-            height=20,
-=======
             height=8,
->>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
             bg=BG_DARK,
             highlightthickness=0,
             bd=0,
@@ -675,11 +506,7 @@ class TemplatePage(ctk.CTkFrame):
             return
         self._last_footer_w = w
         self._footer_bg_tk = ImageTk.PhotoImage(
-<<<<<<< HEAD
-            render_wave_strip(w, 20, style="footer_studio"),
-=======
             render_wave_strip(w, 8, style="footer_studio"),
->>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
             master=self,
         )
         self.footer_canvas.delete("all")
@@ -836,26 +663,15 @@ class TemplatePage(ctk.CTkFrame):
         c.create_text(
             x0 + card_w // 2,
             y0 + int(card_h * 0.64),
-<<<<<<< HEAD
-            text="BUAT TEMPLATE",
-            font=(heading_font, 15, "bold"),
-=======
             text="Buat Template",
             font=("Segoe UI", 14, "bold"),
->>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
             fill=FG_TEXT,
         )
         c.create_text(
             x0 + card_w // 2,
-<<<<<<< HEAD
-            y0 + int(card_h * 0.76),
-            text="Template Studio",
-            font=(ui_font, 11, "bold"),
-=======
             y0 + int(card_h * 0.75),
             text="Desain bingkai sendiri",
             font=("Segoe UI", 10),
->>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
             fill=CYAN,
         )
         self._card_items.append(
@@ -879,15 +695,9 @@ class TemplatePage(ctk.CTkFrame):
             c.create_text(
                 empty_x if cols > 1 else w // 2,
                 y0 + card_h // 2 if cols > 1 else y0 + card_h + 70,
-<<<<<<< HEAD
-                text="Tidak ada template pada filter ini.\nCoba kategori 'Semua' atau kata kunci lain.",
-                font=(ui_font, 13, "bold"),
-                fill=YELLOW,
-=======
                 text=empty_msg,
                 font=("Segoe UI", 12),
                 fill=FG_SOFT,
->>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
                 justify="center",
             )
             total_h = y0 + card_h + (140 if cols == 1 else 28)
@@ -934,36 +744,14 @@ class TemplatePage(ctk.CTkFrame):
                 placeholder_id = c.create_text(
                     stage_cx,
                     stage_cy,
-<<<<<<< HEAD
-                    text="🖼️" if not thumb_path else "Memuat...",
-                    font=(ui_font, 11 if thumb_path else 28, "bold"),
-=======
                     text="Tanpa Preview" if not thumb_path else "Memuat...",
                     font=("Segoe UI", 10),
->>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
                     fill=FG_MUTED,
                 )
                 if thumb_path:
                     tk_key = f"{thumb_path}|{thumb_max_w}x{thumb_max_h}"
                     pending_loads.append((len(self._card_items), thumb_path, thumb_max_w, thumb_max_h))
 
-<<<<<<< HEAD
-            # Badge jumlah slot foto ("3 Foto" / "4 Foto") di pojok kanan atas preview
-            slot_count = _extract_slot_count(tmpl)
-            badge_x = cx0 + card_w - 22 - 37
-            badge_y = cy0 + 20 + 12
-            if self._slot_badge_tk is not None:
-                c.create_image(badge_x, badge_y, image=self._slot_badge_tk)
-            c.create_text(
-                badge_x,
-                badge_y,
-                text=f"✦ {slot_count} Foto",
-                font=(ui_font, 9, "bold"),
-                fill=FG_TEXT,
-            )
-
-            # Judul template bersih di bawah
-=======
             # Lencana kecil jumlah slot foto (terpisah rapi dari siku viewfinder kanan-atas)
             slot_count = self._get_slot_count(tmpl)
             if self._slot_badge_tk is not None:
@@ -979,7 +767,6 @@ class TemplatePage(ctk.CTkFrame):
                 )
 
             # Judul template bersih di bawah (disisakan ruang untuk ikon panah di kanan)
->>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
             title_x = cx0 + (card_w - 28) // 2
             title_y = cy0 + int(card_h * 0.885)
             max_chars = max(14, int((card_w - 78) / 8.2))
@@ -1176,18 +963,6 @@ class TemplatePage(ctk.CTkFrame):
     def filter_templates(self, event=None):
         self._filter_after = None
         keyword = self.search_entry.get().strip().lower()
-<<<<<<< HEAD
-        cat = self.active_category
-
-        filtered = []
-        for template in self.templates:
-            if cat != "Semua" and cat not in _classify_template_categories(template):
-                continue
-            if keyword and keyword not in str(template.get("name", "")).lower():
-                continue
-            filtered.append(template)
-
-=======
         filtered = []
         for template in self.templates:
             if keyword and keyword not in template.get("name", "").lower():
@@ -1201,7 +976,6 @@ class TemplatePage(ctk.CTkFrame):
                 if self._slot_filter == "other" and slots in (3, 4):
                     continue
             filtered.append(template)
->>>>>>> 2ea9b28ebfcba275ca05cc99dd84fc8ae4f8ea00
         self.render_templates(filtered, keep_scroll=False)
 
     def select_template(self, template_data):
