@@ -54,7 +54,6 @@ from ui.theme import (
     INDIGO_HOVER,
     ORANGE,
     bind_smooth_scroll,
-    draw_step_pills,
     render_brand_camera_icon,
     render_wave_strip,
 )
@@ -1449,10 +1448,6 @@ class App(ctk.CTk):
             div_x = 18 + back_w + 14
             header.create_line(div_x, 18, div_x, header_h - 18, fill=BORDER, width=1)
             header.create_window(div_x + 16, header_h // 2, window=brand, anchor="w")
-            if w >= 1100:
-                right_w = max(430, right_box.winfo_reqwidth())
-                steps_cx = (div_x + 215 + (w - right_w - 28)) // 2
-                draw_step_pills(header, steps_cx, header_h // 2, active_step=3)
             header.create_window(w - 18, header_h // 2, window=right_box, anchor="e")
 
         def _on_header_cfg(_event=None):

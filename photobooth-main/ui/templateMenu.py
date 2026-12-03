@@ -21,7 +21,6 @@ from ui.theme import (
     FG_SOFT,
     FG_TEXT,
     bind_smooth_scroll,
-    draw_step_pills,
     render_brand_camera_icon,
     render_dashed_create_card,
     render_pill_button_image,
@@ -230,10 +229,6 @@ class TemplatePage(ctk.CTkFrame):
             font=("Segoe UI", 10),
             fill=FG_MUTED,
         )
-
-        # Indikator progres 3 langkah studio di tengah header pada layar lebar
-        if w >= 940:
-            draw_step_pills(c, max(w // 2 + 24, 590), h // 2, active_step=1)
 
         # Logo FotoSkuy rapi di kanan
         if w > 640:
@@ -518,10 +513,10 @@ class TemplatePage(ctk.CTkFrame):
             w = 1120
         self._last_grid_w = w
 
-        cols = 3 if w >= 720 else (2 if w >= 460 else 1)
+        cols = 4 if w >= 860 else (3 if w >= 640 else (2 if w >= 420 else 1))
         avail_w = w - 2 * self.GRID_PAD_X - (cols - 1) * self.CARD_GAP_X
-        card_w = max(210, int(avail_w // cols))
-        card_h = max(246, min(286, int(card_w * 0.78)))
+        card_w = max(180, int(avail_w // cols))
+        card_h = max(232, min(276, int(card_w * 0.92)))
         self._ensure_card_skins(card_w, card_h)
 
         # Ukuran maksimum thumbnail di dalam kotak preview atas kartu

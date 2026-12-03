@@ -7,17 +7,31 @@ import customtkinter as ctk
 from PIL import Image, ImageColor, ImageDraw, ImageTk
 
 
-BG_DARK = "#0b1220"
-BG_MID = "#111c31"
-BG_CARD = "#17243b"
-BG_SURFACE = "#1d2d48"
-BORDER = "#2b4163"
-FG_TEXT = "#f4f7fb"
-FG_MUTED = "#91a2bb"
-GREEN = "#34d3ad"
-GREEN_HOVER = "#2bbf9d"
-ACCENT = "#f0627b"
-ACCENT_HOVER = "#ff7f96"
+from ui.theme import (
+    ACCENT,
+    ACCENT_HOVER,
+    BG_CARD,
+    BG_DARK,
+    BG_INPUT,
+    BG_MID,
+    BG_SURFACE,
+    BG_SURFACE_HOVER,
+    BLUE,
+    BLUE_HOVER,
+    BLUE_LIGHT,
+    BORDER,
+    BORDER_GLOW,
+    CYAN,
+    FG_DARK,
+    FG_MUTED,
+    FG_SOFT,
+    FG_TEXT,
+    GREEN,
+    GREEN_HOVER,
+    bind_smooth_scroll,
+    render_pill_button_image,
+    render_wave_strip,
+)
 
 MIN_CROP_SIZE = 50
 MAX_UNDO_STEPS = 25
@@ -365,6 +379,17 @@ class TemplatePaintPage(ctk.CTkFrame):
         self._resize_after = None
         self._shortcut_binds: list[tuple[str, str]] = []
 
+        # State header canvas
+        self._header_h = 74
+        self._header_bg_tk = None
+        self._back_normal_tk = None
+        self._back_hover_tk = None
+        self._back_img_id = None
+        self._back_rect = (0, 0, 0, 0)
+        self._back_hovered = False
+        self._header_resize_after = None
+        self._last_header_w = 0
+
         self.build_ui()
         self._bind_shortcuts()
         self.select_tool("brush")
@@ -408,6 +433,14 @@ class TemplatePaintPage(ctk.CTkFrame):
     def _unbind_shortcuts(self, event=None):
         if event is not None and event.widget is not self:
             return
+        for attr in ("_resize_after", "_header_resize_after"):
+            after_id = getattr(self, attr, None)
+            if after_id is not None:
+                try:
+                    self.after_cancel(after_id)
+                except tk.TclError:
+                    pass
+                setattr(self, attr, None)
         try:
             top = self.winfo_toplevel()
         except Exception:
@@ -452,91 +485,183 @@ class TemplatePaintPage(ctk.CTkFrame):
         self.build_content()
 
     def build_header(self):
-        header = ctk.CTkFrame(
+        self.header_canvas = tk.Canvas(
             self,
-            height=82,
-            corner_radius=0,
+            height=self._header_h,
+            bg=BG_DARK,
+            highlightthickness=0,
+            bd=0,
+        )
+        self.header_canvas.pack(fill="x")
+
+        self._back_normal_tk = ImageTk.PhotoImage(
+            render_pill_button_image(118, 36, hovered=False),
+            master=self,
+        )
+        self._back_hover_tk = ImageTk.PhotoImage(
+            render_pill_button_image(118, 36, hovered=True),
+            master=self,
+        )
+
+        self._header_actions = ctk.CTkFrame(
+            self.header_canvas,
             fg_color=BG_MID,
+            corner_radius=14,
+            border_width=1,
+            border_color=BORDER,
         )
-        header.pack(fill="x")
-        header.pack_propagate(False)
-
-        back_button = ctk.CTkButton(
-            header,
-            text="← Kembali",
-            width=120,
-            height=40,
-            corner_radius=10,
-            fg_color=BG_SURFACE,
-            hover_color=BORDER,
-            command=self.go_back,
-        )
-        back_button.pack(side="left", padx=24, pady=20)
-
-        title_container = ctk.CTkFrame(header, fg_color="transparent")
-        title_container.pack(side="left", padx=10, pady=12)
-
-        ctk.CTkLabel(
-            title_container,
-            text="TEMPLATE STUDIO",
-            font=("Segoe UI", 11, "bold"),
-            text_color=GREEN,
-        ).pack(anchor="w")
-
-        ctk.CTkLabel(
-            title_container,
-            text="Gambar Template (Paint)",
-            font=("Segoe UI", 24, "bold"),
-            text_color=FG_TEXT,
-        ).pack(anchor="w")
-
-        self.continue_button = ctk.CTkButton(
-            header,
-            text="LANJUT ATUR SLOT FOTO →",
-            width=220,
-            height=42,
-            corner_radius=10,
-            fg_color=ACCENT,
-            hover_color=ACCENT_HOVER,
-            text_color="#ffffff",
-            font=("Segoe UI", 13, "bold"),
-            command=self.continue_to_slot_editor,
-        )
-        self.continue_button.pack(side="right", padx=(10, 24), pady=20)
-
-        self.redo_button = ctk.CTkButton(
-            header,
-            text="↷ Redo",
-            width=92,
-            height=38,
-            corner_radius=10,
-            fg_color=BG_SURFACE,
-            hover_color=BORDER,
-            text_color=FG_TEXT,
-            font=("Segoe UI", 12, "bold"),
-            state="disabled",
-            command=self.redo,
-        )
-        self.redo_button.pack(side="right", padx=5, pady=20)
 
         self.undo_button = ctk.CTkButton(
-            header,
+            self._header_actions,
             text="↶ Undo",
-            width=92,
-            height=38,
+            width=84,
+            height=34,
             corner_radius=10,
             fg_color=BG_SURFACE,
-            hover_color=BORDER,
+            hover_color=BG_SURFACE_HOVER,
             text_color=FG_TEXT,
             font=("Segoe UI", 12, "bold"),
             state="disabled",
             command=self.undo,
         )
-        self.undo_button.pack(side="right", padx=5, pady=20)
+        self.undo_button.pack(side="left", padx=(6, 4), pady=5)
+
+        self.redo_button = ctk.CTkButton(
+            self._header_actions,
+            text="↷ Redo",
+            width=84,
+            height=34,
+            corner_radius=10,
+            fg_color=BG_SURFACE,
+            hover_color=BG_SURFACE_HOVER,
+            text_color=FG_TEXT,
+            font=("Segoe UI", 12, "bold"),
+            state="disabled",
+            command=self.redo,
+        )
+        self.redo_button.pack(side="left", padx=4, pady=5)
+
+        self.continue_button = ctk.CTkButton(
+            self._header_actions,
+            text="Lanjut Atur Slot Foto  →",
+            width=196,
+            height=36,
+            corner_radius=10,
+            fg_color=GREEN,
+            hover_color=GREEN_HOVER,
+            text_color=FG_DARK,
+            font=("Segoe UI", 12, "bold"),
+            command=self.continue_to_slot_editor,
+        )
+        self.continue_button.pack(side="left", padx=(6, 6), pady=5)
+
+        self.header_canvas.bind("<Configure>", self._on_header_resize)
+        self.header_canvas.bind("<Motion>", self._on_header_motion)
+        self.header_canvas.bind("<Leave>", self._on_header_leave)
+        self.header_canvas.bind("<Button-1>", self._on_header_click)
+        self.after(10, self._render_header)
+
+    def _on_header_resize(self, _event=None):
+        if self._header_resize_after is not None:
+            try:
+                self.after_cancel(self._header_resize_after)
+            except tk.TclError:
+                pass
+        self._header_resize_after = self.after(55, self._render_header)
+
+    def _render_header(self):
+        self._header_resize_after = None
+        try:
+            if not self.winfo_exists() or not self.header_canvas.winfo_exists():
+                return
+        except tk.TclError:
+            return
+
+        w = max(self.header_canvas.winfo_width(), 1)
+        if w < 120:
+            w = 1200
+        if abs(w - self._last_header_w) < 8 and self._header_bg_tk is not None:
+            return
+        self._last_header_w = w
+        h = self._header_h
+
+        self._header_bg_tk = ImageTk.PhotoImage(
+            render_wave_strip(w, h, style="header_studio"),
+            master=self,
+        )
+
+        c = self.header_canvas
+        c.delete("all")
+        c.create_image(0, 0, anchor="nw", image=self._header_bg_tk)
+
+        bx0, by0 = 24, (h - 36) // 2
+        bw, bh = 118, 36
+        self._back_rect = (bx0, by0, bx0 + bw, by0 + bh)
+        self._back_img_id = c.create_image(
+            bx0,
+            by0,
+            anchor="nw",
+            image=self._back_hover_tk if self._back_hovered else self._back_normal_tk,
+        )
+        c.create_text(
+            bx0 + bw // 2,
+            by0 + bh // 2,
+            text="←  Kembali",
+            font=("Segoe UI", 11, "bold"),
+            fill=FG_TEXT,
+        )
+
+        div_x = bx0 + bw + 18
+        c.create_line(div_x, by0 + 4, div_x, by0 + bh - 4, fill=BORDER, width=1)
+
+        c.create_text(
+            div_x + 18,
+            h // 2 - 12,
+            text="TEMPLATE STUDIO",
+            anchor="w",
+            font=("Segoe UI", 9, "bold"),
+            fill=CYAN,
+        )
+        c.create_text(
+            div_x + 18,
+            h // 2 + 9,
+            text="Gambar Template (Paint)",
+            anchor="w",
+            font=("Segoe UI", 16, "bold"),
+            fill=FG_TEXT,
+        )
+
+        c.create_window(w - 20, h // 2, window=self._header_actions, anchor="e")
+
+    def _point_in_back(self, x: int, y: int) -> bool:
+        r = self._back_rect
+        return r[0] <= x <= r[2] and r[1] <= y <= r[3]
+
+    def _on_header_motion(self, event):
+        hov = self._point_in_back(event.x, event.y)
+        if hov != self._back_hovered:
+            self._back_hovered = hov
+            if self._back_img_id is not None:
+                self.header_canvas.itemconfigure(
+                    self._back_img_id,
+                    image=self._back_hover_tk if hov else self._back_normal_tk,
+                )
+        self.header_canvas.configure(cursor="hand2" if hov else "")
+
+    def _on_header_leave(self, _event=None):
+        if self._back_hovered:
+            self._back_hovered = False
+            if self._back_img_id is not None:
+                self.header_canvas.itemconfigure(self._back_img_id, image=self._back_normal_tk)
+        self.header_canvas.configure(cursor="")
+
+    def _on_header_click(self, event):
+        if self._point_in_back(event.x, event.y):
+            self.go_back()
 
     def build_content(self):
         content = ctk.CTkFrame(self, fg_color="transparent")
-        content.pack(fill="both", expand=True, padx=35, pady=22)
+        content.pack(fill="both", expand=True, padx=26, pady=(16, 20))
 
         content.grid_columnconfigure(0, weight=0, minsize=330)
         content.grid_columnconfigure(1, weight=1)
@@ -553,10 +678,12 @@ class TemplatePaintPage(ctk.CTkFrame):
             corner_radius=18,
             border_width=1,
             border_color=BORDER,
-            scrollbar_button_color=BORDER,
-            scrollbar_button_hover_color=GREEN,
+            scrollbar_fg_color=BG_MID,
+            scrollbar_button_color=BG_SURFACE,
+            scrollbar_button_hover_color=BLUE,
         )
-        self.control_panel.grid(row=0, column=0, padx=(0, 20), sticky="nsew")
+        self.control_panel.grid(row=0, column=0, padx=(0, 18), sticky="nsew")
+        bind_smooth_scroll(self.control_panel, orientation="vertical", speed=1.15)
 
         # Info Ringkas Template
         info_card = ctk.CTkFrame(
@@ -566,7 +693,7 @@ class TemplatePaintPage(ctk.CTkFrame):
             border_width=1,
             border_color=BORDER,
         )
-        info_card.pack(fill="x", padx=16, pady=(16, 14))
+        info_card.pack(fill="x", padx=14, pady=(14, 12))
 
         ctk.CTkLabel(
             info_card,
@@ -579,20 +706,20 @@ class TemplatePaintPage(ctk.CTkFrame):
             info_card,
             text=f"Kanvas: {self.img_width} × {self.img_height} px",
             font=("Segoe UI", 12, "bold"),
-            text_color=GREEN,
+            text_color=CYAN,
         )
         self.canvas_size_label.pack(anchor="w", padx=14, pady=(0, 12))
 
         # Section: Alat Gambar & Crop
         ctk.CTkLabel(
             self.control_panel,
-            text="Alat Gambar & Crop",
-            font=("Segoe UI", 13, "bold"),
-            text_color=FG_TEXT,
-        ).pack(anchor="w", padx=18, pady=(2, 8))
+            text="ALAT GAMBAR & CROP",
+            font=("Segoe UI", 10, "bold"),
+            text_color=CYAN,
+        ).pack(anchor="w", padx=18, pady=(2, 6))
 
         tools_grid = ctk.CTkFrame(self.control_panel, fg_color="transparent")
-        tools_grid.pack(fill="x", padx=14, pady=(0, 12))
+        tools_grid.pack(fill="x", padx=12, pady=(0, 12))
         tools_grid.grid_columnconfigure(0, weight=1)
         tools_grid.grid_columnconfigure(1, weight=1)
 
@@ -635,7 +762,7 @@ class TemplatePaintPage(ctk.CTkFrame):
             border_width=1,
             border_color=BORDER,
         )
-        stroke_card.pack(fill="x", padx=16, pady=(0, 14))
+        stroke_card.pack(fill="x", padx=14, pady=(0, 12))
 
         size_header = ctk.CTkFrame(stroke_card, fg_color="transparent")
         size_header.pack(fill="x", padx=14, pady=(12, 4))
@@ -651,7 +778,7 @@ class TemplatePaintPage(ctk.CTkFrame):
             size_header,
             text=f"{self.brush_size} px",
             font=("Segoe UI", 12, "bold"),
-            text_color=GREEN,
+            text_color=BLUE_LIGHT,
         )
         self.brush_size_label.pack(side="right")
 
@@ -661,9 +788,10 @@ class TemplatePaintPage(ctk.CTkFrame):
             to=60,
             number_of_steps=59,
             variable=self.brush_size_var,
-            button_color=GREEN,
-            button_hover_color=GREEN_HOVER,
-            progress_color=GREEN,
+            button_color=BLUE,
+            button_hover_color=BLUE_HOVER,
+            progress_color=CYAN,
+            fg_color=BG_INPUT,
             command=self.on_brush_size_changed,
         )
         self.size_slider.pack(fill="x", padx=14, pady=(4, 12))
@@ -679,10 +807,10 @@ class TemplatePaintPage(ctk.CTkFrame):
             stroke_card,
             values=["Outline", "Isi Penuh"],
             variable=self.shape_fill_var,
-            selected_color=GREEN,
-            selected_hover_color=GREEN_HOVER,
+            selected_color=BLUE,
+            selected_hover_color=BLUE_HOVER,
             unselected_color=BG_SURFACE,
-            unselected_hover_color=BORDER,
+            unselected_hover_color=BG_SURFACE_HOVER,
             text_color=FG_TEXT,
             command=self.on_shape_mode_changed,
         )
@@ -696,7 +824,7 @@ class TemplatePaintPage(ctk.CTkFrame):
             border_width=1,
             border_color=BORDER,
         )
-        color_card.pack(fill="x", padx=16, pady=(0, 14))
+        color_card.pack(fill="x", padx=14, pady=(0, 12))
 
         color_header = ctk.CTkFrame(color_card, fg_color="transparent")
         color_header.pack(fill="x", padx=14, pady=(12, 8))
@@ -718,6 +846,14 @@ class TemplatePaintPage(ctk.CTkFrame):
             border_color=FG_TEXT,
         )
         self.active_color_badge.pack(side="right")
+
+        self.active_color_hex_label = ctk.CTkLabel(
+            color_header,
+            text=self.active_color.upper(),
+            font=("Consolas", 10, "bold"),
+            text_color=FG_MUTED,
+        )
+        self.active_color_hex_label.pack(side="right", padx=(0, 8))
 
         palette_frame = ctk.CTkFrame(color_card, fg_color="transparent")
         palette_frame.pack(fill="x", padx=12, pady=(0, 8))
@@ -744,11 +880,14 @@ class TemplatePaintPage(ctk.CTkFrame):
 
         pick_color_btn = ctk.CTkButton(
             color_card,
-            text="🎨 Pilih Warna Bebas...",
+            text="🎨  Pilih Warna Bebas...",
             height=34,
-            corner_radius=9,
+            corner_radius=10,
             fg_color=BG_SURFACE,
-            hover_color=BORDER,
+            hover_color=BG_SURFACE_HOVER,
+            border_width=1,
+            border_color=BORDER,
+            text_color=FG_TEXT,
             font=("Segoe UI", 12, "bold"),
             command=self.choose_custom_color,
         )
@@ -762,7 +901,7 @@ class TemplatePaintPage(ctk.CTkFrame):
             border_width=1,
             border_color=BORDER,
         )
-        self.crop_card.pack(fill="x", padx=16, pady=(0, 14))
+        self.crop_card.pack(fill="x", padx=14, pady=(0, 12))
 
         ctk.CTkLabel(
             self.crop_card,
@@ -783,12 +922,12 @@ class TemplatePaintPage(ctk.CTkFrame):
 
         self.apply_crop_btn = ctk.CTkButton(
             self.crop_card,
-            text="✂️ Potong Kanvas",
+            text="✂️  Potong Kanvas",
             height=36,
-            corner_radius=9,
-            fg_color=GREEN,
-            hover_color=GREEN_HOVER,
-            text_color="#07111d",
+            corner_radius=10,
+            fg_color=BLUE,
+            hover_color=BLUE_HOVER,
+            text_color=FG_TEXT,
             font=("Segoe UI", 12, "bold"),
             state="disabled",
             command=lambda: self.apply_crop(fit_to_initial=False),
@@ -797,11 +936,13 @@ class TemplatePaintPage(ctk.CTkFrame):
 
         self.apply_crop_fit_btn = ctk.CTkButton(
             self.crop_card,
-            text="⤢ Crop & Fit ke Resolusi Awal",
+            text="⤢  Crop & Fit ke Resolusi Awal",
             height=36,
-            corner_radius=9,
+            corner_radius=10,
             fg_color=BG_SURFACE,
-            hover_color=BORDER,
+            hover_color=BG_SURFACE_HOVER,
+            border_width=1,
+            border_color=BORDER,
             text_color=FG_TEXT,
             font=("Segoe UI", 11, "bold"),
             state="disabled",
@@ -813,7 +954,7 @@ class TemplatePaintPage(ctk.CTkFrame):
             self.crop_card,
             text="Batal Seleksi",
             height=32,
-            corner_radius=9,
+            corner_radius=10,
             fg_color="transparent",
             hover_color=BG_SURFACE,
             border_width=1,
@@ -833,7 +974,7 @@ class TemplatePaintPage(ctk.CTkFrame):
             border_width=1,
             border_color=BORDER,
         )
-        bg_card.pack(fill="x", padx=16, pady=(0, 18))
+        bg_card.pack(fill="x", padx=14, pady=(0, 16))
 
         ctk.CTkLabel(
             bg_card,
@@ -844,22 +985,27 @@ class TemplatePaintPage(ctk.CTkFrame):
 
         ctk.CTkButton(
             bg_card,
-            text="🪣 Isi Latar dengan Warna Aktif",
+            text="🪣  Isi Latar dengan Warna Aktif",
             height=36,
-            corner_radius=9,
+            corner_radius=10,
             fg_color=BG_SURFACE,
-            hover_color=BORDER,
+            hover_color=BG_SURFACE_HOVER,
+            border_width=1,
+            border_color=BORDER,
+            text_color=FG_TEXT,
             font=("Segoe UI", 12, "bold"),
             command=self.fill_background_with_active_color,
         ).pack(fill="x", padx=14, pady=(0, 6))
 
         ctk.CTkButton(
             bg_card,
-            text="🗑️ Bersihkan Kanvas (Putih)",
+            text="🗑️  Bersihkan Kanvas (Putih)",
             height=36,
-            corner_radius=9,
-            fg_color="#3b1d2e",
-            hover_color="#572943",
+            corner_radius=10,
+            fg_color="#381427",
+            hover_color=ACCENT,
+            border_width=1,
+            border_color="#6b1d3d",
             text_color="#fecdd3",
             font=("Segoe UI", 12, "bold"),
             command=self.clear_canvas,
@@ -876,30 +1022,39 @@ class TemplatePaintPage(ctk.CTkFrame):
         canvas_panel.grid(row=0, column=1, sticky="nsew")
 
         header_row = ctk.CTkFrame(canvas_panel, fg_color="transparent")
-        header_row.pack(fill="x", padx=24, pady=(18, 6))
+        header_row.pack(fill="x", padx=22, pady=(16, 8))
 
         ctk.CTkLabel(
             header_row,
             text="KANVAS GAMBAR",
-            font=("Segoe UI", 12, "bold"),
-            text_color=GREEN,
+            font=("Segoe UI", 11, "bold"),
+            text_color=CYAN,
         ).pack(side="left")
 
         self.hint_label = ctk.CTkLabel(
             header_row,
             text=TOOL_HINTS["brush"],
             font=("Segoe UI", 12),
-            text_color=FG_MUTED,
+            text_color=FG_SOFT,
         )
         self.hint_label.pack(side="right")
 
-        self.paint_canvas = tk.Canvas(
+        stage_frame = ctk.CTkFrame(
             canvas_panel,
-            bg="#07101f",
+            fg_color="#050a14",
+            corner_radius=14,
+            border_width=1,
+            border_color=BORDER,
+        )
+        stage_frame.pack(fill="both", expand=True, padx=20, pady=(0, 20))
+
+        self.paint_canvas = tk.Canvas(
+            stage_frame,
+            bg="#050a14",
             highlightthickness=0,
             bd=0,
         )
-        self.paint_canvas.pack(fill="both", expand=True, padx=22, pady=(4, 22))
+        self.paint_canvas.pack(fill="both", expand=True, padx=4, pady=4)
 
         self.paint_canvas.bind("<Configure>", self.on_canvas_resize)
         self.paint_canvas.bind("<ButtonPress-1>", self.on_canvas_press)
@@ -917,18 +1072,23 @@ class TemplatePaintPage(ctk.CTkFrame):
         for tid, btn in self.tool_buttons.items():
             if tid == tool_id:
                 btn.configure(
-                    fg_color=BG_SURFACE,
-                    border_color=GREEN,
+                    fg_color=BLUE,
+                    border_color=CYAN,
                     border_width=2,
-                    text_color=GREEN,
+                    text_color=FG_TEXT,
                 )
             else:
                 btn.configure(
                     fg_color=BG_CARD,
                     border_color=BORDER,
                     border_width=1,
-                    text_color=FG_TEXT,
+                    text_color=FG_SOFT,
                 )
+
+        if hasattr(self, "crop_card"):
+            self.crop_card.configure(
+                border_color=BORDER_GLOW if tool_id == "crop" else BORDER
+            )
 
         self.hint_label.configure(text=TOOL_HINTS.get(tool_id, ""))
 
@@ -941,9 +1101,11 @@ class TemplatePaintPage(ctk.CTkFrame):
     def select_color(self, hex_color: str):
         self.active_color = hex_color
         self.active_color_badge.configure(fg_color=hex_color)
+        if hasattr(self, "active_color_hex_label"):
+            self.active_color_hex_label.configure(text=hex_color.upper())
         for ch, swatch in self.color_swatches.items():
             if ch.lower() == hex_color.lower():
-                swatch.configure(border_color=GREEN, border_width=3)
+                swatch.configure(border_color=CYAN, border_width=3)
             else:
                 swatch.configure(border_color=BORDER, border_width=2)
 
