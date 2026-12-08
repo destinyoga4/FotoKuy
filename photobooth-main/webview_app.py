@@ -985,7 +985,9 @@ class PhotoboothBackend:
             img = bg
         else:
             img = img.convert("RGB")
-        img.save(target, format="JPEG", quality=95, subsampling=0)
+        from print_manager import compute_print_dpi
+
+        img.save(target, format="JPEG", quality=95, subsampling=0, dpi=compute_print_dpi(img.size))
 
         with self._lock:
             self._asset_version += 1

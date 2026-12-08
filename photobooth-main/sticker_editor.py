@@ -176,7 +176,15 @@ def render_edited_photo(
     ext = os.path.splitext(target_path)[1].lower()
     os.makedirs(os.path.dirname(os.path.abspath(target_path)), exist_ok=True)
     if ext in (".jpg", ".jpeg"):
-        base_rgba.convert("RGB").save(target_path, format="JPEG", quality=95, subsampling=0)
+        from print_manager import compute_print_dpi
+
+        base_rgba.convert("RGB").save(
+            target_path,
+            format="JPEG",
+            quality=95,
+            subsampling=0,
+            dpi=compute_print_dpi(base_rgba.size),
+        )
     else:
         base_rgba.save(target_path)
 
