@@ -190,7 +190,7 @@ class HomePage(ctk.CTkFrame):
         c.create_text(
             cx,
             int(h * 0.345),
-            text="Abadikan momen terbaikmu — foto sendiri atau bareng teman secara online.",
+            text="Abadikan momen terbaikmu, foto sendiri atau bareng teman secara online.",
             font=("Segoe UI", max(11, int(13 * scale))),
             fill=FG_SOFT,
         )
@@ -279,7 +279,7 @@ class HomePage(ctk.CTkFrame):
         c.create_text(
             tog_left,
             desc_y,
-            text="Foto bareng teman secara online.\nDukung mode Split-2 & 1 Tempat.",
+            text="Foto bareng teman secara online.",
             font=("Segoe UI", max(9, int(11 * scale))),
             fill=FG_SOFT,
             anchor="w",

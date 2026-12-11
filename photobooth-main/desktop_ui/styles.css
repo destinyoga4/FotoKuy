@@ -219,8 +219,8 @@ button:disabled {
   align-items: center;
   justify-content: center;
   background:
-    radial-gradient(ellipse 56% 52% at 50% 24%, rgba(30, 72, 168, 0.36) 0%, rgba(14, 34, 78, 0.14) 55%, transparent 100%),
-    radial-gradient(circle at 82% 85%, rgba(14, 165, 233, 0.08) 0%, transparent 45%),
+    radial-gradient(ellipse 64% 58% at 50% 48%, rgba(5, 12, 27, 0.24) 0%, rgba(4, 10, 22, 0.42) 100%),
+    url('/assets/home_bg_aurora.jpg') center / cover no-repeat,
     linear-gradient(180deg, #09152E 0%, #071022 60%, #050C1B 100%);
 }
 
@@ -279,14 +279,16 @@ button:disabled {
   gap: 8px;
   padding: 6px 16px;
   border-radius: var(--radius-pill);
-  background: rgba(14, 34, 72, 0.72);
-  border: 1px solid rgba(56, 189, 248, 0.24);
+  background: rgba(12, 28, 60, 0.68);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(56, 189, 248, 0.28);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--accent-sky);
-  box-shadow: 0 6px 18px rgba(2, 6, 18, 0.35);
+  box-shadow: 0 6px 18px rgba(2, 6, 18, 0.38);
 }
 
 .home-eyebrow-dot {
@@ -360,9 +362,11 @@ button:disabled {
   padding: clamp(24px, 2.2vw, 30px);
   border-radius: var(--radius-xl);
   background:
-    radial-gradient(circle at 0% 0%, rgba(56, 189, 248, 0.08) 0%, transparent 55%),
-    linear-gradient(180deg, rgba(15, 31, 64, 0.84) 0%, rgba(10, 21, 45, 0.92) 100%);
-  border: 1px solid var(--border-default);
+    radial-gradient(circle at 0% 0%, rgba(56, 189, 248, 0.10) 0%, transparent 55%),
+    linear-gradient(180deg, rgba(11, 24, 52, 0.74) 0%, rgba(7, 16, 36, 0.84) 100%);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(148, 197, 255, 0.18);
   box-shadow: var(--shadow-card);
   text-align: left;
   overflow: hidden;

@@ -21,7 +21,7 @@ from typing import Optional
 
 import customtkinter as ctk
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter, ImageTk
+from PIL import Image, ImageDraw, ImageFilter, ImageOps, ImageTk
 
 
 # ── Palet Warna Terpadu FotoSkuy (Deep Studio Sapphire Blue) ──────
@@ -510,51 +510,67 @@ def _draw_minimal_filmstrip(base: Image.Image, cx: int, cy: int, strip_w: int, a
     base.alpha_composite(rotated, (int(cx - rotated.width / 2), int(cy - rotated.height / 2)))
 
 
+_HOME_BG_IMAGE_PATH = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    "assets",
+    "home_bg_aurora.jpg",
+)
+
+
 def render_home_background(width: int, height: int) -> Image.Image:
-    """Render latar Home tema Studio Photobooth biru gelap yang simpel & elegan."""
+    """Render latar Home tema 3D kaca & gelombang aurora biru gelap (dengan fallback prosedural)."""
     w = max(320, int(width))
     h = max(240, int(height))
-    key = ("home_studio_v2", w, h)
+    key = ("home_studio_aurora_v3", w, h)
     cached = _cache_get(key)
     if cached is not None:
         return cached
 
-    gw, gh = max(240, w // 2), max(160, h // 2)
-    yy, xx = np.mgrid[0:gh, 0:gw].astype(np.float32)
-    nx = xx / max(gw - 1, 1)
-    ny = yy / max(gh - 1, 1)
+    pil_img = None
+    if os.path.isfile(_HOME_BG_IMAGE_PATH):
+        try:
+            with Image.open(_HOME_BG_IMAGE_PATH) as raw_bg:
+                fitted = ImageOps.fit(raw_bg.convert("RGBA"), (w, h), method=Image.LANCZOS)
+            veil = Image.new("RGBA", (w, h), (4, 10, 24, 58))
+            pil_img = Image.alpha_composite(fitted, veil)
+        except Exception:
+            pil_img = None
 
-    # Gradasi vertikal tenang: midnight sapphire -> deep navy
-    top_col = np.array([10, 22, 46], dtype=np.float32)
-    bot_col = np.array([6, 12, 26], dtype=np.float32)
-    v = np.clip(ny, 0.0, 1.0)[..., None]
+    if pil_img is None:
+        gw, gh = max(240, w // 2), max(160, h // 2)
+        yy, xx = np.mgrid[0:gh, 0:gw].astype(np.float32)
+        nx = xx / max(gw - 1, 1)
+        ny = yy / max(gh - 1, 1)
 
-    arr = np.zeros((gh, gw, 4), dtype=np.float32)
-    arr[..., 3] = 255.0
-    arr[..., :3] = top_col * (1.0 - v) + bot_col * v
+        # Gradasi vertikal tenang: midnight sapphire -> deep navy
+        top_col = np.array([10, 22, 46], dtype=np.float32)
+        bot_col = np.array([6, 12, 26], dtype=np.float32)
+        v = np.clip(ny, 0.0, 1.0)[..., None]
 
-    # Softbox studio atas-tengah (cahaya biru langit lembut seperti lampu photobooth)
-    softbox_top = np.exp(-(((nx - 0.50) * 1.65) ** 2 + ((ny - 0.14) * 2.1) ** 2) * 1.45)
-    _blend_layer(arr, softbox_top, (37, 99, 235), 0.24)
+        arr = np.zeros((gh, gw, 4), dtype=np.float32)
+        arr[..., 3] = 255.0
+        arr[..., :3] = top_col * (1.0 - v) + bot_col * v
 
-    softbox_core = np.exp(-(((nx - 0.50) * 2.5) ** 2 + ((ny - 0.10) * 3.0) ** 2) * 1.8)
-    _blend_layer(arr, softbox_core, (56, 189, 248), 0.12)
+        softbox_top = np.exp(-(((nx - 0.50) * 1.65) ** 2 + ((ny - 0.14) * 2.1) ** 2) * 1.45)
+        _blend_layer(arr, softbox_top, (37, 99, 235), 0.24)
 
-    # Rim light biru halus di bawah kiri & kanan agar kartu mode terasa mengambang elegan
-    glow_bl = np.exp(-(((nx - 0.14) * 2.1) ** 2 + ((ny - 0.88) * 2.2) ** 2) * 1.6)
-    _blend_layer(arr, glow_bl, (29, 78, 216), 0.16)
+        softbox_core = np.exp(-(((nx - 0.50) * 2.5) ** 2 + ((ny - 0.10) * 3.0) ** 2) * 1.8)
+        _blend_layer(arr, softbox_core, (56, 189, 248), 0.12)
 
-    glow_br = np.exp(-(((nx - 0.86) * 2.1) ** 2 + ((ny - 0.86) * 2.2) ** 2) * 1.6)
-    _blend_layer(arr, glow_br, (14, 165, 233), 0.13)
+        glow_bl = np.exp(-(((nx - 0.14) * 2.1) ** 2 + ((ny - 0.88) * 2.2) ** 2) * 1.6)
+        _blend_layer(arr, glow_bl, (29, 78, 216), 0.16)
 
-    pil_img = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), mode="RGBA").resize((w, h), Image.BILINEAR)
+        glow_br = np.exp(-(((nx - 0.86) * 2.1) ** 2 + ((ny - 0.86) * 2.2) ** 2) * 1.6)
+        _blend_layer(arr, glow_br, (14, 165, 233), 0.13)
+
+        pil_img = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), mode="RGBA").resize((w, h), Image.BILINEAR)
 
     # Aksen halus viewfinder kamera di 4 sudut layar (alpha-composited agar benar-benar lembut)
     vf_layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     draw = ImageDraw.Draw(vf_layer)
     m = max(22, int(min(w, h) * 0.036))
     arm = max(18, int(min(w, h) * 0.032))
-    vf_col = (96, 165, 250, 72)
+    vf_col = (148, 197, 255, 68)
     for (cx, cy, dx, dy) in (
         (m, m, 1, 1),
         (w - m, m, -1, 1),
@@ -564,13 +580,6 @@ def render_home_background(width: int, height: int) -> Image.Image:
         draw.line([(cx, cy), (cx + dx * arm, cy)], fill=vf_col, width=2)
         draw.line([(cx, cy), (cx, cy + dy * arm)], fill=vf_col, width=2)
     pil_img = Image.alpha_composite(pil_img, vf_layer)
-
-    # Siluet photobooth strip sangat lembut di tepi layar lebar (tanpa mengganggu konten utama)
-    scale = min(w / 1200.0, h / 720.0)
-    if w >= 980:
-        sw = max(62, int(86 * scale))
-        _draw_minimal_filmstrip(pil_img, int(w * 0.085), int(h * 0.56), sw, 11, alpha_scale=0.9)
-        _draw_minimal_filmstrip(pil_img, int(w * 0.915), int(h * 0.52), int(sw * 0.94), -10, alpha_scale=0.85)
 
     return _cache_put(key, pil_img.convert("RGB"))
 
