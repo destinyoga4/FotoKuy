@@ -1200,10 +1200,12 @@ class PhotoboothBackend:
                 )
 
             gif_remote = None
+            gif_link = None
             if gif_path and os.path.isfile(gif_path):
                 gif_ext = os.path.splitext(gif_path)[1] or ".gif"
                 gif_remote = paths["file_path"]("gif", gif_ext)
-                if not um.upload_file(gif_path, remote_path=gif_remote, upsert=True):
+                gif_link = um.upload_file(gif_path, remote_path=gif_remote, upsert=True)
+                if not gif_link:
                     gif_remote = None
 
             raw_files = list(getattr(engine, "raw_photo_paths", None) or []) if engine else []
@@ -1244,10 +1246,14 @@ class PhotoboothBackend:
             with self._lock:
                 self._upload_cache = payload
             if room is not None:
-                room.set_shared_download_links({
-                    "landing": landing_url,
-                    "photo": final_link,
-                })
+                room.set_shared_download_links(
+                    {
+                        "landing": landing_url,
+                        "photo": final_link,
+                        "gif": gif_link,
+                    },
+                    uploading=False,
+                )
             return dict(payload)
 
     # ── Print ──────────────────────────────────────────────────
@@ -1917,12 +1923,12 @@ class PhotoboothBackend:
         except Exception as exc:
             logging.warning("Auto-upload Play Together gagal: %s", exc)
             try:
-                room.set_shared_upload_error(str(exc))
+                room.broadcast_download_links(uploading=False, error=str(exc))
             except Exception:
                 pass
 
     def _start_together_tunnel_for(self, room: TogetherRoom, server: TogetherServer, port: int):
-        tunnel = TunnelManager(port=port)
+        tunnel = TunnelManager(port)
         with self._lock:
             if self._together_room is not room:
                 return
@@ -2076,9 +2082,13 @@ class PhotoboothBackend:
             self._together_used_poses = []
             self._status_text = "Room Play Together aktif — bagikan link atau QR ke teman"
 
-        self._start_together_tunnel_for(room, server, port)
-        self.start_live_camera()
-        return self.get_state()
+        try:
+            self._start_together_tunnel_for(room, server, port)
+            self.start_live_camera()
+            return self.get_state()
+        except Exception:
+            self.close_together_room()
+            raise
 
     def launch_play_together(self, template_id: str, owner_name: str = "") -> dict:
         state = self.open_together_room(template_id, owner_name)
