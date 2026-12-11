@@ -678,6 +678,8 @@
     $('btn-studio-start').disabled = busy;
     $('btn-studio-back').disabled = busy;
     $('studio-camera-select').disabled = busy;
+    const camRefBtn = $('btn-camera-refresh');
+    if (camRefBtn) camRefBtn.disabled = busy;
     $('studio-timer-input').disabled = busy;
     $('btn-timer-minus').disabled = busy;
     $('btn-timer-plus').disabled = busy;
@@ -1963,9 +1965,29 @@
     });
     $('studio-camera-select').addEventListener('change', (e) => {
       state.selectedCamera = parseInt(e.target.value, 10) || 0;
-      apiPost('/api/camera/select', { camera_index: state.selectedCamera })
+      apiPost('/api/camera/select', { camera_index: state.selectedCamera, force: true })
         .then((s) => applySessionState(s))
         .catch(() => {});
+    });
+    $('btn-camera-refresh').addEventListener('click', async () => {
+      if (['capturing', 'retaking'].includes(state.sessionPhase)) return;
+      const btn = $('btn-camera-refresh');
+      btn.disabled = true;
+      try {
+        await apiPost('/api/camera/stop').catch(() => {});
+        await loadCameras(true);
+        const s = await apiPost('/api/camera/select', {
+          camera_index: state.selectedCamera ?? 0,
+          force: true,
+        });
+        applySessionState(s);
+        attachCameraStream();
+        showToast('Kamera dimuat ulang.');
+      } catch (err) {
+        showToast(`Gagal memuat ulang kamera: ${err.message}`, 'error');
+      } finally {
+        btn.disabled = false;
+      }
     });
     $('studio-quick-filters').addEventListener('click', (e) => {
       const btn = e.target.closest('.qfilter-pill');

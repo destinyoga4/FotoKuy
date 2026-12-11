@@ -53,6 +53,7 @@ from camera_engine import (
     PhotoBoothEngine,
     _beep,
     _shrink_motion_frame,
+    configure_camera,
     get_group_guide_box,
     list_available_cameras,
     overlay_png,
@@ -353,6 +354,31 @@ class PhotoboothBackend:
                 parsed.append({"index": idx, "label": label})
         return parsed or [{"index": 0, "label": "Camera 0"}]
 
+    def _probe_cameras_safe(self, max_tests: int = 4) -> list[dict] | None:
+        """Pindai kamera satu per satu tanpa pernah bentrok dengan live camera yang sedang berjalan."""
+        found: list[dict] = []
+        for idx in range(max_tests):
+            if self._shutdown_event.is_set() or self._live_running:
+                return None
+            with self._camera_hw_lock:
+                if self._shutdown_event.is_set() or self._live_running:
+                    return None
+                cap = None
+                try:
+                    cap = cv2.VideoCapture(idx, cv2.CAP_DSHOW)
+                    if cap.isOpened():
+                        found.append({"index": idx, "label": f"Camera {idx}"})
+                except Exception:
+                    pass
+                finally:
+                    if cap is not None:
+                        try:
+                            cap.release()
+                        except Exception:
+                            pass
+                    self._last_cam_release_ts = time.monotonic()
+        return found or [{"index": 0, "label": "Camera 0"}]
+
     def _start_camera_probe_async(self):
         with self._lock:
             if self._camera_probe_running or self._live_running:
@@ -361,12 +387,7 @@ class PhotoboothBackend:
 
         def _worker():
             try:
-                with self._camera_hw_lock:
-                    if self._live_running:
-                        cams = None
-                    else:
-                        cams = self._parse_cameras(list_available_cameras(max_tests=5))
-                        self._last_cam_release_ts = time.monotonic()
+                cams = self._probe_cameras_safe(max_tests=4)
             except Exception:
                 logging.exception("Gagal memindai kamera")
                 cams = [{"index": 0, "label": "Camera 0"}]
@@ -391,16 +412,15 @@ class PhotoboothBackend:
         if refresh or self._cameras_cache is None:
             if refresh and not self._live_running:
                 try:
-                    with self._camera_hw_lock:
-                        cams = self._parse_cameras(list_available_cameras(max_tests=5))
-                        self._last_cam_release_ts = time.monotonic()
+                    cams = self._probe_cameras_safe(max_tests=4)
                 except Exception:
                     cams = [{"index": 0, "label": "Camera 0"}]
-                with self._lock:
-                    self._cameras_cache = cams
-                    valid_ids = [c["index"] for c in cams]
-                    if self._camera_index not in valid_ids:
-                        self._camera_index = valid_ids[0]
+                if cams is not None:
+                    with self._lock:
+                        self._cameras_cache = cams
+                        valid_ids = [c["index"] for c in cams]
+                        if self._camera_index not in valid_ids:
+                            self._camera_index = valid_ids[0]
             elif not refresh:
                 self._start_camera_probe_async()
         with self._lock:
@@ -427,7 +447,7 @@ class PhotoboothBackend:
         if thread and thread.is_alive() and thread is not threading.current_thread():
             thread.join(timeout=timeout)
 
-    def start_live_camera(self, camera_index: int | None = None) -> dict:
+    def start_live_camera(self, camera_index: int | None = None, force: bool = False) -> dict:
         old_thread = None
         with self._lock:
             if self._together_room is None and self._phase in ("capturing", "retaking"):
@@ -437,17 +457,19 @@ class PhotoboothBackend:
                     camera_index = int(camera_index)
                 except (TypeError, ValueError):
                     camera_index = self._camera_index
-                if camera_index != self._camera_index and self._live_running:
+                if (force or camera_index != self._camera_index) and self._live_running:
                     self._camera_index = camera_index
                     old_thread = self._detach_live_thread_locked()
                 else:
                     self._camera_index = camera_index
+            elif force and self._live_running:
+                old_thread = self._detach_live_thread_locked()
 
             if old_thread is None and self._live_running and self._live_thread and self._live_thread.is_alive():
                 return self.get_state()
 
-        # Tunggu thread kamera lama selesai DI LUAR lock agar API tidak freeze
-        self._join_thread_outside_lock(old_thread, timeout=1.5)
+        # Tunggu thread kamera lama selesai DI LUAR lock agar DirectShow benar-benar lepas
+        self._join_thread_outside_lock(old_thread, timeout=2.5)
 
         with self._lock:
             if self._together_room is None and self._phase in ("capturing", "retaking"):
@@ -511,35 +533,34 @@ class PhotoboothBackend:
         return np.ascontiguousarray(frame)
 
     def _open_live_capture(self, cam_idx: int, strategy: int = 0) -> tuple[cv2.VideoCapture | None, str, int]:
-        """Buka webcam dengan fallback aman: DSHOW-MJPG -> MSMF-HD -> MSMF-NATIVE -> DSHOW-NATIVE.
+        """Buka webcam memakai konfigurasi teruji (`configure_camera` CAP_DSHOW -> CAP_MSMF native -> AUTO).
 
-        Menghindari pemaksaan resolusi 640x480 tanpa MJPG pada CAP_DSHOW yang sering memicu
-        korupsi stride / garis diagonal pada driver UVC Windows (ASUS/Realtek).
+        Menghindari pemaksaan resolusi tanpa MJPG pada CAP_DSHOW yang menyebabkan garis diagonal.
         """
         msmf = getattr(cv2, "CAP_MSMF", None)
-        plan: list[tuple[str, int | None, bool, tuple[int, int] | None]] = [
-            ("DSHOW-MJPG", cv2.CAP_DSHOW, True, (1280, 720)),
+        plan: list[tuple[str, int | None, bool]] = [
+            ("DSHOW-CONFIG", cv2.CAP_DSHOW, True),
         ]
         if msmf is not None:
-            plan.append(("MSMF-HD", msmf, False, (1280, 720)))
-            plan.append(("MSMF-NATIVE", msmf, False, None))
-        plan.append(("DSHOW-NATIVE", cv2.CAP_DSHOW, False, None))
+            plan.append(("MSMF-NATIVE", msmf, False))
+        plan.append(("AUTO", None, False))
 
         for idx in range(max(0, strategy), len(plan)):
-            label, backend_id, use_mjpg, res = plan[idx]
+            if self._live_stop_event.is_set() or self._shutdown_event.is_set():
+                return None, "STOPPED", len(plan)
+            label, backend_id, use_configure = plan[idx]
             cap = None
             try:
                 cap = cv2.VideoCapture(cam_idx, backend_id) if backend_id is not None else cv2.VideoCapture(cam_idx)
                 if not cap.isOpened():
                     cap.release()
                     continue
-                if use_mjpg:
-                    cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
-                if res is not None:
-                    cap.set(cv2.CAP_PROP_FRAME_WIDTH, res[0])
-                    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, res[1])
+                if use_configure:
+                    w, h = configure_camera(cap, candidates=[(1280, 720), (640, 480)])
+                    logging.info("[Camera] %s Camera %d terkonfigurasi (%sx%s)", label, cam_idx, w, h)
                 return cap, label, idx
             except Exception:
+                logging.exception("[Camera] Gagal membuka Camera %d di mode %s", cam_idx, label)
                 if cap is not None:
                     try:
                         cap.release()
@@ -549,78 +570,69 @@ class PhotoboothBackend:
 
     def _live_loop(self, cam_idx: int):
         cap = None
+        max_strategies = 3 if getattr(cv2, "CAP_MSMF", None) is not None else 2
         try:
-            # Beri jeda 450ms setelah release sebelumnya agar driver DirectShow Windows selesai melepas handle
-            since_release = time.monotonic() - self._last_cam_release_ts
-            if since_release < 0.45:
-                if self._live_stop_event.wait(0.45 - since_release):
-                    return
+            while not self._live_stop_event.is_set() and not self._shutdown_event.is_set():
+                # Jeda aman setelah release sebelumnya agar driver DirectShow Windows selesai melepas handle
+                since_release = time.monotonic() - self._last_cam_release_ts
+                if since_release < 0.45:
+                    if self._live_stop_event.wait(0.45 - since_release):
+                        return
 
-            max_strategies = 4 if getattr(cv2, "CAP_MSMF", None) is not None else 2
-            with self._camera_hw_lock:
-                cap, mode_name, strategy_idx = self._open_live_capture(cam_idx, 0)
+                with self._camera_hw_lock:
+                    if self._live_stop_event.is_set() or self._shutdown_event.is_set():
+                        return
+                    cap, mode_name, strategy_idx = self._open_live_capture(cam_idx, 0)
 
-            if cap is None or not cap.isOpened():
-                with self._lock:
-                    self._camera_status = "unavailable"
-                    self._camera_error = f"Camera {cam_idx} tidak dapat dibuka. Periksa koneksi webcam."
-                    room = self._together_room
-                if room is None:
+                if cap is None or not cap.isOpened():
+                    err_msg = (
+                        f"Camera {cam_idx} tidak tersedia (mungkin dipakai Zoom/Teams atau pilih kamera lain)."
+                    )
+                    logging.warning("[Camera] %s", err_msg)
                     with self._lock:
-                        self._live_running = False
-                    self._publish_jpeg(_make_standby_jpeg(f"Camera {cam_idx} tidak terdeteksi"))
-                    return
-                # Di Play Together, tetap render stage (Guest tetap terlihat walau webcam Host offline)
-                while not self._live_stop_event.is_set():
-                    with self._lock:
-                        cur_room = self._together_room
-                        host_seq = self._together_host_seq
-                    if cur_room is None:
-                        break
-                    stage_bgr = self._render_together_stage_frame(cur_room, None, host_seq)
-                    jpeg = _encode_bgr_jpeg(stage_bgr, quality=76, max_width=900)
-                    if jpeg:
-                        self._publish_jpeg(jpeg)
-                    self._live_stop_event.wait(0.08)
-                return
+                        self._camera_status = "unavailable"
+                        self._camera_error = err_msg
+                        room = self._together_room
 
-            logging.info("[Camera] Camera %d terbuka dengan mode %s", cam_idx, mode_name)
-            with self._lock:
-                self._camera_status = "live"
-                self._camera_error = ""
-
-            failed_reads = 0
-            got_valid_frame = False
-            black_streak = 0
-            while not self._live_stop_event.is_set():
-                t_start = time.monotonic()
-                ok, frame = cap.read()
-                if not ok or frame is None or frame.size == 0:
-                    failed_reads += 1
-                    if failed_reads > 40:
+                    # Tetap aktif & coba sambung ulang otomatis setiap 2 detik (tanpa perlu restart app!)
+                    retry_until = time.monotonic() + 2.0
+                    while time.monotonic() < retry_until and not self._live_stop_event.is_set():
                         with self._lock:
-                            self._camera_status = "unavailable"
-                            self._camera_error = "Koneksi kamera terputus."
-                        self._publish_jpeg(_make_standby_jpeg("Koneksi kamera terputus"))
-                        break
-                    time.sleep(0.03)
+                            cur_room = self._together_room
+                            host_seq = self._together_host_seq
+                        if cur_room is not None:
+                            stage_bgr = self._render_together_stage_frame(cur_room, None, host_seq)
+                            jpeg = _encode_bgr_jpeg(stage_bgr, quality=76, max_width=900)
+                            if jpeg:
+                                self._publish_jpeg(jpeg)
+                        else:
+                            self._publish_jpeg(
+                                _make_standby_jpeg(f"Camera {cam_idx} offline — tutup Zoom/pilih kamera lain")
+                            )
+                            self._live_stop_event.wait(0.35)
+                            continue
+                        self._live_stop_event.wait(0.10)
                     continue
+
+                logging.info("[Camera] Camera %d terbuka dengan mode %s", cam_idx, mode_name)
+                with self._lock:
+                    self._camera_status = "live"
+                    self._camera_error = ""
 
                 failed_reads = 0
-                frame = self._normalize_bgr_frame(frame)
-                if frame is None:
-                    continue
-
-                # Deteksi frame hitam murni (DirectShow hang) & otomatis pindah ke Windows Media Foundation (MSMF)
-                if not got_valid_frame:
-                    if self._is_black_frame(frame):
-                        black_streak += 1
-                        if black_streak >= 18 and strategy_idx + 1 < max_strategies:
+                got_valid_frame = False
+                black_streak = 0
+                while not self._live_stop_event.is_set() and not self._shutdown_event.is_set():
+                    t_start = time.monotonic()
+                    ok, frame = cap.read()
+                    if not ok or frame is None or frame.size == 0:
+                        failed_reads += 1
+                        if failed_reads >= 35:
                             logging.warning(
-                                "[Camera] Camera %d mengirim frame hitam di mode %s (shape=%s), pindah ke backend berikutnya...",
+                                "[Camera] Camera %d gagal baca frame di mode %s (%d kali), mencoba ulang...",
                                 cam_idx,
                                 mode_name,
-                                frame.shape,
+                                failed_reads,
                             )
                             try:
                                 cap.release()
@@ -628,101 +640,135 @@ class PhotoboothBackend:
                                 pass
                             cap = None
                             self._last_cam_release_ts = time.monotonic()
-                            if self._live_stop_event.wait(0.45):
-                                break
-                            with self._camera_hw_lock:
-                                cap, mode_name, strategy_idx = self._open_live_capture(cam_idx, strategy_idx + 1)
-                            black_streak = 0
-                            if cap is None or not cap.isOpened():
-                                break
-                            logging.info("[Camera] Recovery Camera %d berhasil dengan mode %s", cam_idx, mode_name)
-                            continue
-                        if black_streak == 20 and strategy_idx + 1 >= max_strategies:
+                            if strategy_idx + 1 < max_strategies:
+                                if self._live_stop_event.wait(0.45):
+                                    return
+                                with self._camera_hw_lock:
+                                    if self._live_stop_event.is_set():
+                                        return
+                                    cap, mode_name, strategy_idx = self._open_live_capture(cam_idx, strategy_idx + 1)
+                                failed_reads = 0
+                                black_streak = 0
+                                if cap is None or not cap.isOpened():
+                                    break
+                                continue
                             with self._lock:
-                                self._camera_error = (
-                                    "Kamera mengirim gambar hitam — coba pilih perangkat kamera lain di kanan atas."
+                                self._camera_status = "unavailable"
+                                self._camera_error = f"Camera {cam_idx} terputus — mencoba menyambung ulang..."
+                            break
+                        self._live_stop_event.wait(0.03)
+                        continue
+
+                    failed_reads = 0
+                    frame = self._normalize_bgr_frame(frame)
+                    if frame is None:
+                        continue
+
+                    # Beri waktu warmup panjang (60 frame / ~2 detik) sebelum pindah ke MSMF bila tetap hitam murni
+                    if not got_valid_frame:
+                        if self._is_black_frame(frame):
+                            black_streak += 1
+                            if black_streak >= 60 and strategy_idx + 1 < max_strategies:
+                                logging.warning(
+                                    "[Camera] Camera %d tetap hitam setelah 60 frame di %s, pindah ke backend berikutnya...",
+                                    cam_idx,
+                                    mode_name,
                                 )
-                        # Saat masih menunggu warmup/recovery, tampilkan placeholder rapi (bukan kotak hitam polos)
-                        if strategy_idx + 1 < max_strategies:
+                                try:
+                                    cap.release()
+                                except Exception:
+                                    pass
+                                cap = None
+                                self._last_cam_release_ts = time.monotonic()
+                                if self._live_stop_event.wait(0.45):
+                                    return
+                                with self._camera_hw_lock:
+                                    if self._live_stop_event.is_set():
+                                        return
+                                    cap, mode_name, strategy_idx = self._open_live_capture(cam_idx, strategy_idx + 1)
+                                black_streak = 0
+                                if cap is None or not cap.isOpened():
+                                    break
+                                continue
+                            if black_streak == 65 and strategy_idx + 1 >= max_strategies:
+                                with self._lock:
+                                    self._camera_error = (
+                                        f"Camera {cam_idx} mengirim gambar hitam — coba pilih perangkat kamera lain di kanan atas."
+                                    )
+                        else:
+                            got_valid_frame = True
+                            black_streak = 0
+                            logging.info(
+                                "[Camera] Camera %d frame valid pertama di %s (shape=%s)",
+                                cam_idx,
+                                mode_name,
+                                frame.shape,
+                            )
                             with self._lock:
-                                cur_room = self._together_room
-                                host_seq = self._together_host_seq
-                            if cur_room is not None and black_streak % 4 == 1:
-                                stage_bgr = self._render_together_stage_frame(cur_room, None, host_seq)
-                                jpeg = _encode_bgr_jpeg(stage_bgr, quality=76, max_width=900)
-                                if jpeg:
-                                    self._publish_jpeg(jpeg)
-                            self._live_stop_event.wait(0.03)
-                            continue
-                    else:
-                        got_valid_frame = True
-                        black_streak = 0
-                        logging.info(
-                            "[Camera] Camera %d frame valid pertama di mode %s (shape=%s dtype=%s)",
-                            cam_idx,
-                            mode_name,
-                            frame.shape,
-                            frame.dtype,
-                        )
-                        with self._lock:
-                            self._camera_error = ""
+                                self._camera_error = ""
 
-                frame = cv2.flip(frame, 1)
-
-                with self._lock:
-                    fidx = self._filter_idx
-                    meme_on = self._meme_manager.meme_mode
-                    room = self._together_room
-
-                if room is not None:
-                    # Play Together mode: simpan frame HD terfilter untuk capture, kirim preview ke WebRTC/WS,
-                    # dan komposisikan live stage (Split-2 atau 1 Tempat) langsung ke MJPEG stream.
-                    hd_frame = self._meme_manager.apply_meme(frame) if meme_on else frame
-                    hd_frame = apply_filter(hd_frame, fidx)
-
-                    fh, fw = hd_frame.shape[:2]
-                    if fw > 640:
-                        sc = 640.0 / float(fw)
-                        preview_host = cv2.resize(
-                            hd_frame,
-                            (640, max(1, int(round(fh * sc)))),
-                            interpolation=cv2.INTER_LINEAR,
-                        )
-                    else:
-                        preview_host = hd_frame
+                    frame = cv2.flip(frame, 1)
 
                     with self._lock:
-                        self._together_latest_host_hd = hd_frame
-                        self._together_host_seq += 1
-                        host_seq = self._together_host_seq
+                        fidx = self._filter_idx
+                        meme_on = self._meme_manager.meme_mode
+                        room = self._together_room
 
-                    room.send_host_preview(preview_host)
-                    stage_bgr = self._render_together_stage_frame(room, preview_host, host_seq)
-                    jpeg = _encode_bgr_jpeg(stage_bgr, quality=78, max_width=900)
-                    if jpeg:
-                        self._publish_jpeg(jpeg)
-                else:
-                    # Solo Studio mode: downscale maks 854px sebelum filter/sticker agar tetap 30 FPS ringan
-                    fh, fw = frame.shape[:2]
-                    if fw > 854:
-                        sc = 854.0 / float(fw)
-                        frame = cv2.resize(
-                            frame,
-                            (854, max(1, int(round(fh * sc)))),
-                            interpolation=cv2.INTER_AREA,
-                        )
+                    if room is not None:
+                        hd_frame = self._meme_manager.apply_meme(frame) if meme_on else frame
+                        hd_frame = apply_filter(hd_frame, fidx)
 
-                    if meme_on:
-                        frame = self._meme_manager.apply_meme(frame)
-                    frame = apply_filter(frame, fidx)
+                        fh, fw = hd_frame.shape[:2]
+                        if fw > 640:
+                            sc = 640.0 / float(fw)
+                            preview_host = cv2.resize(
+                                hd_frame,
+                                (640, max(1, int(round(fh * sc)))),
+                                interpolation=cv2.INTER_LINEAR,
+                            )
+                        else:
+                            preview_host = hd_frame
 
-                    jpeg = _encode_bgr_jpeg(frame, quality=78, max_width=854)
-                    if jpeg:
-                        self._publish_jpeg(jpeg)
+                        with self._lock:
+                            self._together_latest_host_hd = hd_frame
+                            self._together_host_seq += 1
+                            host_seq = self._together_host_seq
 
-                elapsed = time.monotonic() - t_start
-                sleep_s = max(0.005, 0.033 - elapsed)
-                self._live_stop_event.wait(sleep_s)
+                        room.send_host_preview(preview_host)
+                        stage_bgr = self._render_together_stage_frame(room, preview_host, host_seq)
+                        jpeg = _encode_bgr_jpeg(stage_bgr, quality=78, max_width=900)
+                        if jpeg:
+                            self._publish_jpeg(jpeg)
+                    else:
+                        fh, fw = frame.shape[:2]
+                        if fw > 854:
+                            sc = 854.0 / float(fw)
+                            frame = cv2.resize(
+                                frame,
+                                (854, max(1, int(round(fh * sc)))),
+                                interpolation=cv2.INTER_AREA,
+                            )
+
+                        if meme_on:
+                            frame = self._meme_manager.apply_meme(frame)
+                        frame = apply_filter(frame, fidx)
+
+                        jpeg = _encode_bgr_jpeg(frame, quality=78, max_width=854)
+                        if jpeg:
+                            self._publish_jpeg(jpeg)
+
+                    elapsed = time.monotonic() - t_start
+                    sleep_s = max(0.005, 0.033 - elapsed)
+                    self._live_stop_event.wait(sleep_s)
+
+                # Bersihkan handle sebelum retry jika loop dalam keluar karena kamera terputus
+                if cap is not None:
+                    try:
+                        cap.release()
+                    except Exception:
+                        pass
+                    cap = None
+                    self._last_cam_release_ts = time.monotonic()
         except Exception as exc:
             logging.exception("Live camera loop error")
             with self._lock:
@@ -2641,7 +2687,12 @@ def _make_handler(backend: PhotoboothBackend):
                 elif path == "/api/camera/stop":
                     self._send_json(backend.stop_live_camera())
                 elif path == "/api/camera/select":
-                    self._send_json(backend.start_live_camera(body.get("camera_index", 0)))
+                    self._send_json(
+                        backend.start_live_camera(
+                            body.get("camera_index", 0),
+                            force=bool(body.get("force", False)),
+                        )
+                    )
                 elif path == "/api/camera/filter":
                     self._send_json(backend.set_filter(body.get("filter_idx", 0)))
                 elif path == "/api/session/start":
