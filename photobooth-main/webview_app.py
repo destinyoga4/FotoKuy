@@ -484,16 +484,46 @@ class PhotoboothBackend:
         sample = frame[::16, ::16]
         return int(sample.max()) <= 3
 
+    @staticmethod
+    def _normalize_bgr_frame(frame: np.ndarray | None) -> np.ndarray | None:
+        """Pastikan frame selalu 3-channel uint8 BGR contiguous agar tidak pernah korup saat resize/crop."""
+        if frame is None or frame.size == 0:
+            return None
+        if frame.dtype == np.uint16:
+            frame = (frame >> 8).astype(np.uint8)
+        elif frame.dtype != np.uint8:
+            frame = np.clip(frame, 0, 255).astype(np.uint8)
+
+        if frame.ndim == 2:
+            frame = cv2.cvtColor(frame, cv2.COLOR_GRAY2BGR)
+        elif frame.ndim == 3:
+            ch = frame.shape[2]
+            if ch == 4:
+                frame = cv2.cvtColor(frame, cv2.COLOR_BGRA2BGR)
+            elif ch == 2:
+                frame = cv2.cvtColor(frame, cv2.COLOR_YUV2BGR_YUY2)
+            elif ch == 1:
+                frame = cv2.cvtColor(frame[:, :, 0], cv2.COLOR_GRAY2BGR)
+            elif ch != 3:
+                return None
+        else:
+            return None
+        return np.ascontiguousarray(frame)
+
     def _open_live_capture(self, cam_idx: int, strategy: int = 0) -> tuple[cv2.VideoCapture | None, str, int]:
-        """Buka webcam dengan fallback backend (DSHOW MJPG -> DSHOW default -> MSMF -> Auto)."""
+        """Buka webcam dengan fallback aman: DSHOW-MJPG -> MSMF-HD -> MSMF-NATIVE -> DSHOW-NATIVE.
+
+        Menghindari pemaksaan resolusi 640x480 tanpa MJPG pada CAP_DSHOW yang sering memicu
+        korupsi stride / garis diagonal pada driver UVC Windows (ASUS/Realtek).
+        """
         msmf = getattr(cv2, "CAP_MSMF", None)
         plan: list[tuple[str, int | None, bool, tuple[int, int] | None]] = [
             ("DSHOW-MJPG", cv2.CAP_DSHOW, True, (1280, 720)),
-            ("DSHOW-DEFAULT", cv2.CAP_DSHOW, False, (640, 480)),
         ]
         if msmf is not None:
-            plan.append(("MSMF", msmf, False, (1280, 720)))
-        plan.append(("AUTO", None, False, None))
+            plan.append(("MSMF-HD", msmf, False, (1280, 720)))
+            plan.append(("MSMF-NATIVE", msmf, False, None))
+        plan.append(("DSHOW-NATIVE", cv2.CAP_DSHOW, False, None))
 
         for idx in range(max(0, strategy), len(plan)):
             label, backend_id, use_mjpg, res = plan[idx]
@@ -520,13 +550,13 @@ class PhotoboothBackend:
     def _live_loop(self, cam_idx: int):
         cap = None
         try:
-            # Beri jeda singkat setelah release sebelumnya agar driver DirectShow Windows tidak kirim frame hitam
+            # Beri jeda 450ms setelah release sebelumnya agar driver DirectShow Windows selesai melepas handle
             since_release = time.monotonic() - self._last_cam_release_ts
-            if since_release < 0.32:
-                if self._live_stop_event.wait(0.32 - since_release):
+            if since_release < 0.45:
+                if self._live_stop_event.wait(0.45 - since_release):
                     return
 
-            max_strategies = 4 if getattr(cv2, "CAP_MSMF", None) is not None else 3
+            max_strategies = 4 if getattr(cv2, "CAP_MSMF", None) is not None else 2
             with self._camera_hw_lock:
                 cap, mode_name, strategy_idx = self._open_live_capture(cam_idx, 0)
 
@@ -577,16 +607,20 @@ class PhotoboothBackend:
                     continue
 
                 failed_reads = 0
+                frame = self._normalize_bgr_frame(frame)
+                if frame is None:
+                    continue
 
-                # Deteksi frame hitam murni (DirectShow hang) & otomatis pindah ke backend alternatif
+                # Deteksi frame hitam murni (DirectShow hang) & otomatis pindah ke Windows Media Foundation (MSMF)
                 if not got_valid_frame:
                     if self._is_black_frame(frame):
                         black_streak += 1
-                        if black_streak >= 22 and strategy_idx + 1 < max_strategies:
+                        if black_streak >= 18 and strategy_idx + 1 < max_strategies:
                             logging.warning(
-                                "[Camera] Camera %d mengirim frame hitam di mode %s, mencoba ulang mode berikutnya...",
+                                "[Camera] Camera %d mengirim frame hitam di mode %s (shape=%s), pindah ke backend berikutnya...",
                                 cam_idx,
                                 mode_name,
+                                frame.shape,
                             )
                             try:
                                 cap.release()
@@ -594,7 +628,7 @@ class PhotoboothBackend:
                                 pass
                             cap = None
                             self._last_cam_release_ts = time.monotonic()
-                            if self._live_stop_event.wait(0.35):
+                            if self._live_stop_event.wait(0.45):
                                 break
                             with self._camera_hw_lock:
                                 cap, mode_name, strategy_idx = self._open_live_capture(cam_idx, strategy_idx + 1)
@@ -603,14 +637,33 @@ class PhotoboothBackend:
                                 break
                             logging.info("[Camera] Recovery Camera %d berhasil dengan mode %s", cam_idx, mode_name)
                             continue
-                        if black_streak == 24 and strategy_idx + 1 >= max_strategies:
+                        if black_streak == 20 and strategy_idx + 1 >= max_strategies:
                             with self._lock:
                                 self._camera_error = (
                                     "Kamera mengirim gambar hitam — coba pilih perangkat kamera lain di kanan atas."
                                 )
+                        # Saat masih menunggu warmup/recovery, tampilkan placeholder rapi (bukan kotak hitam polos)
+                        if strategy_idx + 1 < max_strategies:
+                            with self._lock:
+                                cur_room = self._together_room
+                                host_seq = self._together_host_seq
+                            if cur_room is not None and black_streak % 4 == 1:
+                                stage_bgr = self._render_together_stage_frame(cur_room, None, host_seq)
+                                jpeg = _encode_bgr_jpeg(stage_bgr, quality=76, max_width=900)
+                                if jpeg:
+                                    self._publish_jpeg(jpeg)
+                            self._live_stop_event.wait(0.03)
+                            continue
                     else:
                         got_valid_frame = True
                         black_streak = 0
+                        logging.info(
+                            "[Camera] Camera %d frame valid pertama di mode %s (shape=%s dtype=%s)",
+                            cam_idx,
+                            mode_name,
+                            frame.shape,
+                            frame.dtype,
+                        )
                         with self._lock:
                             self._camera_error = ""
 
