@@ -66,7 +66,7 @@
   }
 
   // ── Screen Navigation ────────────────────────────────────────────────
-  function showScreen(name) {
+  function showScreen(name, opts = {}) {
     const prev = state.screen;
     state.screen = name;
     document.querySelectorAll('.screen').forEach((el) => {
@@ -83,13 +83,15 @@
 
     if (name === 'studio') {
       attachCameraStream();
-      const payload = state.selectedCamera !== null ? { camera_index: state.selectedCamera } : {};
-      apiPost('/api/camera/start', payload)
-        .then((s) => {
-          if (typeof s.camera_index === 'number') state.selectedCamera = s.camera_index;
-          applySessionState(s);
-        })
-        .catch(() => {});
+      if (!opts.skipCameraStart) {
+        const payload = state.selectedCamera !== null ? { camera_index: state.selectedCamera } : {};
+        apiPost('/api/camera/start', payload)
+          .then((s) => {
+            if (typeof s.camera_index === 'number') state.selectedCamera = s.camera_index;
+            applySessionState(s);
+          })
+          .catch(() => {});
+      }
       if (state.togetherActive) {
         ensureTogetherPolling();
       }
@@ -391,12 +393,13 @@
         const s = await apiPost('/api/together/open', {
           template_id: tpl.id,
           owner_name: ownerName,
+          ...(state.selectedCamera !== null ? { camera_index: state.selectedCamera } : {}),
         });
         const ownerInput = $('studio-owner-input');
         if (ownerInput) ownerInput.value = ownerName;
         syncStudioTemplateCard(tpl);
         applySessionState(s);
-        showScreen('studio');
+        showScreen('studio', { skipCameraStart: true });
         loadCameras();
         ensureTogetherPolling();
         const rid = s.together?.room_id ? ` #${s.together.room_id}` : '';

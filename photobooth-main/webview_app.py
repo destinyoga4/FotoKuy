@@ -227,6 +227,8 @@ class PhotoboothBackend:
         self._camera_index: int = 0
         self._cameras_cache: list[int] | None = None
         self._camera_probe_running: bool = False
+        self._camera_hw_lock = threading.Lock()
+        self._last_cam_release_ts: float = 0.0
         self._live_running: bool = False
         self._live_stop_event = threading.Event()
         self._live_thread: threading.Thread | None = None
@@ -353,26 +355,32 @@ class PhotoboothBackend:
 
     def _start_camera_probe_async(self):
         with self._lock:
-            if self._camera_probe_running:
+            if self._camera_probe_running or self._live_running:
                 return
             self._camera_probe_running = True
 
         def _worker():
             try:
-                cams = self._parse_cameras(list_available_cameras(max_tests=5))
+                with self._camera_hw_lock:
+                    if self._live_running:
+                        cams = None
+                    else:
+                        cams = self._parse_cameras(list_available_cameras(max_tests=5))
+                        self._last_cam_release_ts = time.monotonic()
             except Exception:
                 logging.exception("Gagal memindai kamera")
                 cams = [{"index": 0, "label": "Camera 0"}]
             should_restart = False
             new_idx = None
             with self._lock:
-                self._cameras_cache = cams
-                valid_ids = [c["index"] for c in cams]
-                if self._camera_index not in valid_ids:
-                    self._camera_index = valid_ids[0]
-                    new_idx = valid_ids[0]
-                    if self._phase == "idle" and self._camera_status in ("connecting", "unavailable"):
-                        should_restart = True
+                if cams is not None:
+                    self._cameras_cache = cams
+                    valid_ids = [c["index"] for c in cams]
+                    if self._camera_index not in valid_ids:
+                        self._camera_index = valid_ids[0]
+                        new_idx = valid_ids[0]
+                        if self._phase == "idle" and self._camera_status in ("connecting", "unavailable"):
+                            should_restart = True
                 self._camera_probe_running = False
             if should_restart and new_idx is not None:
                 self.start_live_camera(new_idx)
@@ -381,9 +389,11 @@ class PhotoboothBackend:
 
     def get_cameras(self, refresh: bool = False) -> dict:
         if refresh or self._cameras_cache is None:
-            if refresh:
+            if refresh and not self._live_running:
                 try:
-                    cams = self._parse_cameras(list_available_cameras(max_tests=5))
+                    with self._camera_hw_lock:
+                        cams = self._parse_cameras(list_available_cameras(max_tests=5))
+                        self._last_cam_release_ts = time.monotonic()
                 except Exception:
                     cams = [{"index": 0, "label": "Camera 0"}]
                 with self._lock:
@@ -391,7 +401,7 @@ class PhotoboothBackend:
                     valid_ids = [c["index"] for c in cams]
                     if self._camera_index not in valid_ids:
                         self._camera_index = valid_ids[0]
-            else:
+            elif not refresh:
                 self._start_camera_probe_async()
         with self._lock:
             cams = list(self._cameras_cache or [{"index": 0, "label": "Camera 0"}])
@@ -466,14 +476,61 @@ class PhotoboothBackend:
         self._bump_stream_gen()
         return self.get_state()
 
+    @staticmethod
+    def _is_black_frame(frame: np.ndarray | None) -> bool:
+        """Deteksi frame hitam murni (all-zero) yang sering muncul saat driver DirectShow macet."""
+        if frame is None or frame.size == 0:
+            return True
+        sample = frame[::16, ::16]
+        return int(sample.max()) <= 3
+
+    def _open_live_capture(self, cam_idx: int, strategy: int = 0) -> tuple[cv2.VideoCapture | None, str, int]:
+        """Buka webcam dengan fallback backend (DSHOW MJPG -> DSHOW default -> MSMF -> Auto)."""
+        msmf = getattr(cv2, "CAP_MSMF", None)
+        plan: list[tuple[str, int | None, bool, tuple[int, int] | None]] = [
+            ("DSHOW-MJPG", cv2.CAP_DSHOW, True, (1280, 720)),
+            ("DSHOW-DEFAULT", cv2.CAP_DSHOW, False, (640, 480)),
+        ]
+        if msmf is not None:
+            plan.append(("MSMF", msmf, False, (1280, 720)))
+        plan.append(("AUTO", None, False, None))
+
+        for idx in range(max(0, strategy), len(plan)):
+            label, backend_id, use_mjpg, res = plan[idx]
+            cap = None
+            try:
+                cap = cv2.VideoCapture(cam_idx, backend_id) if backend_id is not None else cv2.VideoCapture(cam_idx)
+                if not cap.isOpened():
+                    cap.release()
+                    continue
+                if use_mjpg:
+                    cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
+                if res is not None:
+                    cap.set(cv2.CAP_PROP_FRAME_WIDTH, res[0])
+                    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, res[1])
+                return cap, label, idx
+            except Exception:
+                if cap is not None:
+                    try:
+                        cap.release()
+                    except Exception:
+                        pass
+        return None, "NONE", len(plan)
+
     def _live_loop(self, cam_idx: int):
         cap = None
         try:
-            cap = cv2.VideoCapture(cam_idx, cv2.CAP_DSHOW)
-            if not cap.isOpened():
-                cap.release()
-                cap = cv2.VideoCapture(cam_idx)
-            if not cap.isOpened():
+            # Beri jeda singkat setelah release sebelumnya agar driver DirectShow Windows tidak kirim frame hitam
+            since_release = time.monotonic() - self._last_cam_release_ts
+            if since_release < 0.32:
+                if self._live_stop_event.wait(0.32 - since_release):
+                    return
+
+            max_strategies = 4 if getattr(cv2, "CAP_MSMF", None) is not None else 3
+            with self._camera_hw_lock:
+                cap, mode_name, strategy_idx = self._open_live_capture(cam_idx, 0)
+
+            if cap is None or not cap.isOpened():
                 with self._lock:
                     self._camera_status = "unavailable"
                     self._camera_error = f"Camera {cam_idx} tidak dapat dibuka. Periksa koneksi webcam."
@@ -497,15 +554,14 @@ class PhotoboothBackend:
                     self._live_stop_event.wait(0.08)
                 return
 
-            cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
-            cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
-            cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
-
+            logging.info("[Camera] Camera %d terbuka dengan mode %s", cam_idx, mode_name)
             with self._lock:
                 self._camera_status = "live"
                 self._camera_error = ""
 
             failed_reads = 0
+            got_valid_frame = False
+            black_streak = 0
             while not self._live_stop_event.is_set():
                 t_start = time.monotonic()
                 ok, frame = cap.read()
@@ -521,6 +577,43 @@ class PhotoboothBackend:
                     continue
 
                 failed_reads = 0
+
+                # Deteksi frame hitam murni (DirectShow hang) & otomatis pindah ke backend alternatif
+                if not got_valid_frame:
+                    if self._is_black_frame(frame):
+                        black_streak += 1
+                        if black_streak >= 22 and strategy_idx + 1 < max_strategies:
+                            logging.warning(
+                                "[Camera] Camera %d mengirim frame hitam di mode %s, mencoba ulang mode berikutnya...",
+                                cam_idx,
+                                mode_name,
+                            )
+                            try:
+                                cap.release()
+                            except Exception:
+                                pass
+                            cap = None
+                            self._last_cam_release_ts = time.monotonic()
+                            if self._live_stop_event.wait(0.35):
+                                break
+                            with self._camera_hw_lock:
+                                cap, mode_name, strategy_idx = self._open_live_capture(cam_idx, strategy_idx + 1)
+                            black_streak = 0
+                            if cap is None or not cap.isOpened():
+                                break
+                            logging.info("[Camera] Recovery Camera %d berhasil dengan mode %s", cam_idx, mode_name)
+                            continue
+                        if black_streak == 24 and strategy_idx + 1 >= max_strategies:
+                            with self._lock:
+                                self._camera_error = (
+                                    "Kamera mengirim gambar hitam — coba pilih perangkat kamera lain di kanan atas."
+                                )
+                    else:
+                        got_valid_frame = True
+                        black_streak = 0
+                        with self._lock:
+                            self._camera_error = ""
+
                 frame = cv2.flip(frame, 1)
 
                 with self._lock:
@@ -589,6 +682,7 @@ class PhotoboothBackend:
                     cap.release()
                 except Exception:
                     pass
+                self._last_cam_release_ts = time.monotonic()
             with self._lock:
                 if self._live_thread is threading.current_thread():
                     self._live_running = False
@@ -1990,7 +2084,12 @@ class PhotoboothBackend:
         else:
             room.set_virtual_background(False)
 
-    def open_together_room(self, template_id: str, owner_name: str = "") -> dict:
+    def open_together_room(
+        self,
+        template_id: str,
+        owner_name: str = "",
+        camera_index: int | None = None,
+    ) -> dict:
         tpl = self.get_template_by_id(template_id)
         if tpl is None:
             raise ValueError("Template untuk Play Together tidak ditemukan.")
@@ -2084,7 +2183,7 @@ class PhotoboothBackend:
 
         try:
             self._start_together_tunnel_for(room, server, port)
-            self.start_live_camera()
+            self.start_live_camera(camera_index)
             return self.get_state()
         except Exception:
             self.close_together_room()
@@ -2524,6 +2623,7 @@ def _make_handler(backend: PhotoboothBackend):
                         backend.open_together_room(
                             body.get("template_id", ""),
                             body.get("owner_name", ""),
+                            camera_index=body.get("camera_index"),
                         )
                     )
                 elif path == "/api/together/close":
