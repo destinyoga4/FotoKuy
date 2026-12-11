@@ -727,17 +727,21 @@
       </div>
     </div>
 
-    <!-- Modal 5: Template Studio (Buat Template Custom) -->
+    <!-- Modal 5: Template Studio (Buat Template Custom + Paint) -->
     <div id="modal-template-studio" class="modal-backdrop" role="dialog" aria-modal="true">
       <div class="modal-card modal-xl">
         <div class="modal-head">
           <div>
             <div class="section-eyebrow">TEMPLATE STUDIO</div>
-            <div class="modal-title">Buat Bingkai Custom</div>
+            <div class="modal-title">Buat Bingkai Custom &amp; Paint</div>
           </div>
-          <button id="btn-ts-close" type="button" class="modal-close-btn" aria-label="Tutup">
-            <svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
-          </button>
+          <div style="display:flex; align-items:center; gap:8px;">
+            <button id="btn-ts-undo" type="button" class="btn-small-ghost" disabled>↶ Undo</button>
+            <button id="btn-ts-redo" type="button" class="btn-small-ghost" disabled>↷ Redo</button>
+            <button id="btn-ts-close" type="button" class="modal-close-btn" aria-label="Tutup">
+              <svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+            </button>
+          </div>
         </div>
         <div class="modal-body" style="overflow:hidden;">
           <div class="editor-split">
@@ -746,39 +750,99 @@
             </div>
 
             <div class="editor-tools">
+              <div class="ts-mode-tabs" role="tablist">
+                <button id="btn-ts-tab-paint" type="button" class="ts-mode-tab active" data-tab="paint">🎨 Paint / Desain</button>
+                <button id="btn-ts-tab-slots" type="button" class="ts-mode-tab" data-tab="slots">📐 Slot Foto</button>
+              </div>
+
               <div class="sidebar-card">
                 <div class="section-eyebrow">1. NAMA &amp; UKURAN KANVAS</div>
                 <input id="ts-name-input" type="text" class="studio-input" placeholder="Contoh: Midnight Strip" maxlength="40" />
                 <div class="preset-size-grid">
                   <button type="button" class="preset-btn active" data-w="600" data-h="1800">Strip 4 · 600×1800</button>
                   <button type="button" class="preset-btn" data-w="600" data-h="1500">Strip 3 · 600×1500</button>
-                  <button type="button" class="preset-btn" data-w="1080" data-h="1920">Story · 1080×1920</button>
-                  <button type="button" class="preset-btn" data-w="1200" data-h="1600">Grid · 1200×1600</button>
+                  <button type="button" class="preset-btn" data-w="1200" data-h="1800">Portrait · 1200×1800</button>
+                  <button type="button" class="preset-btn" data-w="1080" data-h="1080">Square · 1080×1080</button>
                 </div>
                 <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
-                  <input id="ts-width-input" type="number" class="studio-input" value="600" min="300" max="3600" placeholder="Lebar" />
-                  <input id="ts-height-input" type="number" class="studio-input" value="1800" min="300" max="4800" placeholder="Tinggi" />
+                  <input id="ts-width-input" type="number" class="studio-input" value="600" min="300" max="5000" placeholder="Lebar" />
+                  <input id="ts-height-input" type="number" class="studio-input" value="1800" min="300" max="5000" placeholder="Tinggi" />
                 </div>
               </div>
 
-              <div class="sidebar-card">
-                <div class="section-eyebrow">2. GAMBAR LATAR</div>
-                <label class="btn-studio-secondary" style="cursor:pointer;">
-                  <span>Pilih Gambar...</span>
-                  <input id="ts-bg-file" type="file" accept="image/*" style="display:none;" />
-                </label>
-                <div id="ts-bg-status" style="font-size:11.5px; color:var(--text-dim);">Belum ada gambar dipilih (memakai warna studio default).</div>
+              <!-- Panel Paint & Upload -->
+              <div id="ts-paint-panel" style="display:flex; flex-direction:column; gap:10px;">
+                <div class="sidebar-card">
+                  <div class="section-eyebrow">2. ALAT PAINT &amp; CROP</div>
+                  <div class="ts-tool-grid">
+                    <button type="button" class="ts-tool-btn active" data-tool="brush">🖌️ Kuas</button>
+                    <button type="button" class="ts-tool-btn" data-tool="eraser">🧹 Hapus</button>
+                    <button type="button" class="ts-tool-btn" data-tool="crop">✂️ Crop</button>
+                    <button type="button" class="ts-tool-btn" data-tool="line">╱ Garis</button>
+                    <button type="button" class="ts-tool-btn" data-tool="rectangle">▭ Kotak</button>
+                    <button type="button" class="ts-tool-btn" data-tool="oval">◯ Bulat</button>
+                    <button type="button" class="ts-tool-btn" data-tool="triangle">△ Segitiga</button>
+                    <button type="button" class="ts-tool-btn" data-tool="star">★ Bintang</button>
+                    <button type="button" class="ts-tool-btn" data-tool="diamond">◇ Ketupat</button>
+                  </div>
+
+                  <div style="display:flex; align-items:center; justify-content:space-between; margin-top:6px;">
+                    <span style="font-size:11.5px; color:var(--text-soft);">Ukuran Kuas</span>
+                    <span id="ts-brush-val" style="font-size:11.5px; font-weight:700; color:#38BDF8;">10 px</span>
+                  </div>
+                  <input id="ts-brush-range" type="range" min="1" max="60" value="10" style="width:100%;" />
+
+                  <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+                    <span style="font-size:11.5px; color:var(--text-soft);">Mode Bentuk</span>
+                    <div style="display:flex; gap:6px;">
+                      <button id="btn-ts-outline" type="button" class="btn-small-ghost active" style="padding:4px 10px;">Outline</button>
+                      <button id="btn-ts-fill" type="button" class="btn-small-ghost" style="padding:4px 10px;">Isi Penuh</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="sidebar-card">
+                  <div style="display:flex; align-items:center; justify-content:space-between;">
+                    <div class="section-eyebrow">WARNA</div>
+                    <input id="ts-color-picker" type="color" value="#111c31" style="width:32px; height:24px; border:none; background:transparent; cursor:pointer;" title="Pilih warna bebas" />
+                  </div>
+                  <div id="ts-palette" class="ts-palette"></div>
+                  <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-top:6px;">
+                    <button id="btn-ts-fill-bg" type="button" class="btn-small-ghost">🪣 Isi Latar</button>
+                    <button id="btn-ts-clear-paint" type="button" class="btn-small-ghost">🗑️ Putih</button>
+                  </div>
+                </div>
+
+                <div id="ts-crop-bar" class="ts-crop-bar" style="display:none;">
+                  <div id="ts-crop-info" style="font-size:11.5px; color:#38BDF8; font-weight:600;">Seret kotak crop pada kanvas</div>
+                  <div style="display:flex; gap:6px;">
+                    <button id="btn-ts-apply-crop" type="button" class="btn-small-ghost" style="flex:1;" disabled>✂️ Potong</button>
+                    <button id="btn-ts-apply-crop-fit" type="button" class="btn-small-ghost" style="flex:1;" disabled>⤢ Crop &amp; Fit</button>
+                    <button id="btn-ts-cancel-crop" type="button" class="btn-small-ghost" disabled>Batal</button>
+                  </div>
+                </div>
+
+                <div class="sidebar-card">
+                  <div class="section-eyebrow">ATAU UNGGAH GAMBAR LATAR</div>
+                  <label class="btn-studio-secondary" style="cursor:pointer;">
+                    <span>⬆ Pilih Gambar...</span>
+                    <input id="ts-bg-file" type="file" accept="image/*" style="display:none;" />
+                  </label>
+                  <div id="ts-bg-status" style="font-size:11.5px; color:var(--text-dim);">Gambar langsung di kanvas atau unggah PNG/JPG.</div>
+                </div>
               </div>
 
-              <div class="sidebar-card">
+              <!-- Panel Slot Foto -->
+              <div id="ts-slots-panel" class="sidebar-card" style="display:none;">
                 <div class="section-eyebrow">3. AREA SLOT FOTO</div>
+                <div style="font-size:11.5px; color:var(--text-dim);">Seret kotak slot di kanvas, atau tarik pojok kanan bawah untuk ubah ukuran.</div>
                 <div style="display:flex; gap:6px; flex-wrap:wrap;">
                   <button id="btn-ts-add-slot" type="button" class="btn-small-ghost">+ Slot</button>
                   <button id="btn-ts-auto3" type="button" class="btn-small-ghost">Auto 3</button>
                   <button id="btn-ts-auto4" type="button" class="btn-small-ghost">Auto 4</button>
                   <button id="btn-ts-auto2x2" type="button" class="btn-small-ghost">Auto 2×2</button>
                 </div>
-                <div id="ts-slot-list" style="display:flex; flex-direction:column; gap:6px; max-height:150px; overflow-y:auto;"></div>
+                <div id="ts-slot-list" style="display:flex; flex-direction:column; gap:6px; max-height:180px; overflow-y:auto;"></div>
               </div>
             </div>
           </div>

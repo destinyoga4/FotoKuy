@@ -19,7 +19,6 @@ from ui.theme import (
     FG_SOFT,
     FG_TEXT,
     ORANGE,
-    draw_step_pills,
     render_brand_camera_icon,
     render_pill_button_image,
     render_showcase_backdrop,
@@ -188,10 +187,6 @@ class TemplatePreviewPage(ctk.CTkFrame):
             font=("Segoe UI", 18, "bold"),
             fill=FG_TEXT,
         )
-
-        # Indikator 3 langkah studio (langkah ke-2 aktif)
-        if w >= 900:
-            draw_step_pills(c, max(w // 2 + 12, 560), h // 2, active_step=2)
 
         if w > 640:
             c.create_image(w - 134, h // 2, image=self._brand_icon_tk)

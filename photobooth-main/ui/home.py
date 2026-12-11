@@ -121,8 +121,8 @@ class HomePage(ctk.CTkFrame):
         self._logo_tk = ImageTk.PhotoImage(render_brand_camera_icon(logo_size), master=self)
 
         # 3. Dua kartu mode biru studio yang proporsional dan lapang
-        card_w = max(270, min(392, int(358 * scale)))
-        card_h = max(198, min(262, int(236 * scale)))
+        card_w = max(290, min(412, int(376 * scale)))
+        card_h = max(232, min(292, int(264 * scale)))
         card_gap = max(22, int(32 * scale))
 
         self._solo_normal_tk = ImageTk.PhotoImage(
@@ -166,8 +166,8 @@ class HomePage(ctk.CTkFrame):
             c.tag_lower(pill_id, eye_id)
 
         # Baris Hero Brand: [Emblem Kamera] FotoSkuy (diukur bbox agar selalu presisi di segala DPI)
-        brand_y = int(h * 0.255)
-        brand_font = ("Segoe UI", max(28, int(42 * scale)), "bold")
+        brand_y = int(h * 0.245)
+        brand_font = ("Segoe UI", max(26, int(38 * scale)), "bold")
         foto_tmp = c.create_text(0, -200, text="Foto", font=brand_font, anchor="w")
         skuy_tmp = c.create_text(0, -200, text="Skuy", font=brand_font, anchor="w")
         fb = c.bbox(foto_tmp)
@@ -183,20 +183,25 @@ class HomePage(ctk.CTkFrame):
 
         c.create_image(start_x + logo_size // 2, brand_y, image=self._logo_tk)
         text_x = start_x + logo_size + logo_gap
-        c.create_text(text_x, brand_y, text="Foto", font=brand_font, fill=FG_TEXT, anchor="w")
+        foto_id = c.create_text(text_x, brand_y, text="Foto", font=brand_font, fill=FG_TEXT, anchor="w")
         c.create_text(text_x + foto_w, brand_y, text="Skuy", font=brand_font, fill=CYAN, anchor="w")
 
-        # Subtitle bersih 1 baris
-        c.create_text(
+        # Subtitle bersih 1 baris (posisinya mengikuti tinggi aktual hero brand agar anti-tumpuk)
+        brand_box = c.bbox(foto_id)
+        subtitle_y = (brand_box[3] + max(14, int(18 * scale))) if brand_box else int(h * 0.34)
+        sub_id = c.create_text(
             cx,
-            int(h * 0.345),
+            subtitle_y,
             text="Abadikan momen terbaikmu, foto sendiri atau bareng teman secara online.",
-            font=("Segoe UI", max(11, int(13 * scale))),
+            font=("Segoe UI", max(10, int(12 * scale))),
             fill=FG_SOFT,
+            anchor="n",
         )
+        sub_box = c.bbox(sub_id)
+        min_cards_top = (sub_box[3] + max(22, int(28 * scale))) if sub_box else int(h * 0.42)
 
         # Dua kartu mode besar (Solo Studio & Play Together)
-        cards_cy = int(h * 0.625)
+        cards_cy = max(int(h * 0.625), min_cards_top + card_h // 2)
         solo_cx = cx - (card_w // 2 + card_gap // 2)
         together_cx = cx + (card_w // 2 + card_gap // 2)
 
@@ -214,9 +219,14 @@ class HomePage(ctk.CTkFrame):
         )
 
         pad_x = max(22, int(card_w * 0.09))
-        title_y = cards_cy - card_h // 2 + int(card_h * 0.48)
-        desc_y = cards_cy - card_h // 2 + int(card_h * 0.61)
-        foot_y = cards_cy - card_h // 2 + int(card_h * 0.87)
+        card_top = cards_cy - card_h // 2
+        title_top = card_top + int(card_h * 0.405)
+        foot_y = card_top + int(card_h * 0.87)
+        text_wrap_w = max(180, card_w - 2 * pad_x)
+        title_font = ("Segoe UI", max(14, int(17 * scale)), "bold")
+        desc_font = ("Segoe UI", max(9, int(10 * scale)))
+        foot_font = ("Segoe UI", max(10, int(11 * scale)), "bold")
+        arrow_font = ("Segoe UI", max(12, int(14 * scale)), "bold")
 
         # ── Kartu 1: Solo Studio ──
         self._solo_img_id = c.create_image(
@@ -226,28 +236,31 @@ class HomePage(ctk.CTkFrame):
         )
         solo_left = self._solo_rect[0] + pad_x
         solo_right = self._solo_rect[2] - pad_x
-        c.create_text(
+        solo_title_id = c.create_text(
             solo_left,
-            title_y,
+            title_top,
             text="Solo Studio",
-            font=("Segoe UI", max(16, int(20 * scale)), "bold"),
+            font=title_font,
             fill=FG_TEXT,
-            anchor="w",
+            anchor="nw",
         )
+        stb = c.bbox(solo_title_id)
+        solo_desc_top = (stb[3] + max(6, int(7 * scale))) if stb else (title_top + 28)
         c.create_text(
             solo_left,
-            desc_y,
-            text="Foto sendiri dengan pilihan template,\nfilter kamera, dan editor stiker.",
-            font=("Segoe UI", max(9, int(11 * scale))),
+            solo_desc_top,
+            text="Foto sendiri dengan pilihan template, filter kamera, dan editor stiker.",
+            font=desc_font,
             fill=FG_SOFT,
-            anchor="w",
+            anchor="nw",
             justify="left",
+            width=text_wrap_w,
         )
         c.create_text(
             solo_left,
             foot_y,
             text="Mulai sesi solo",
-            font=("Segoe UI", max(10, int(11 * scale)), "bold"),
+            font=foot_font,
             fill=BLUE_LIGHT,
             anchor="w",
         )
@@ -255,7 +268,7 @@ class HomePage(ctk.CTkFrame):
             solo_right,
             foot_y,
             text="→",
-            font=("Segoe UI", max(12, int(14 * scale)), "bold"),
+            font=arrow_font,
             fill=BLUE_LIGHT,
             anchor="e",
         )
@@ -268,28 +281,31 @@ class HomePage(ctk.CTkFrame):
         )
         tog_left = self._together_rect[0] + pad_x
         tog_right = self._together_rect[2] - pad_x
-        c.create_text(
+        tog_title_id = c.create_text(
             tog_left,
-            title_y,
+            title_top,
             text="Play Together",
-            font=("Segoe UI", max(16, int(20 * scale)), "bold"),
+            font=title_font,
             fill=FG_TEXT,
-            anchor="w",
+            anchor="nw",
         )
+        ttb = c.bbox(tog_title_id)
+        tog_desc_top = (ttb[3] + max(6, int(7 * scale))) if ttb else (title_top + 28)
         c.create_text(
             tog_left,
-            desc_y,
+            tog_desc_top,
             text="Foto bareng teman secara online.",
-            font=("Segoe UI", max(9, int(11 * scale))),
+            font=desc_font,
             fill=FG_SOFT,
-            anchor="w",
+            anchor="nw",
             justify="left",
+            width=text_wrap_w,
         )
         c.create_text(
             tog_left,
             foot_y,
             text="Buat room online",
-            font=("Segoe UI", max(10, int(11 * scale)), "bold"),
+            font=foot_font,
             fill=CYAN,
             anchor="w",
         )
@@ -297,15 +313,16 @@ class HomePage(ctk.CTkFrame):
             tog_right,
             foot_y,
             text="→",
-            font=("Segoe UI", max(12, int(14 * scale)), "bold"),
+            font=arrow_font,
             fill=CYAN,
             anchor="e",
         )
 
-        # Keterangan bawah tenang & minimalis
+        # Keterangan bawah tenang & minimalis (selalu aman di bawah kartu)
+        footer_hint_y = max(int(h * 0.90), cards_cy + card_h // 2 + max(20, int(24 * scale)))
         c.create_text(
             cx,
-            int(h * 0.895),
+            min(footer_hint_y, h - 18),
             text="Pilih mode di atas untuk mulai memilih template photobooth",
             font=("Segoe UI", max(9, int(10 * scale))),
             fill=FG_MUTED,

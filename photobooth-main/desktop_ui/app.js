@@ -883,10 +883,17 @@
     }
   }
 
-  // ── Template Studio (Custom Template Creator) ────────────────────────
+  // ── Template Studio (Custom Template Creator + Paint) ────────────────
+  const TS_PALETTE = [
+    '#000000', '#ffffff', '#ef4444', '#f0627b', '#f97316', '#facc15', '#22c55e',
+    '#10b981', '#38bdf8', '#2563eb', '#8b5cf6', '#ec4899', '#94a3b8', '#fef3c7',
+  ];
+
   const ts = {
     width: 600,
     height: 1800,
+    initialWidth: 600,
+    initialHeight: 1800,
     bgImg: null,
     slots: [], // { x, y, width, height }
     selectedIdx: -1,
@@ -895,7 +902,269 @@
     origSlot: null,
     canvas: null,
     ctx: null,
+    // Paint engine state
+    tab: 'paint', // 'paint' | 'slots'
+    tool: 'brush', // brush | eraser | crop | line | rectangle | oval | triangle | star | diamond
+    color: '#111c31',
+    bgColor: '#ffffff',
+    brushSize: 10,
+    shapeFilled: false,
+    paintCanvas: null,
+    paintCtx: null,
+    isPainting: false,
+    lastPt: null,
+    shapeStart: null,
+    shapeEnd: null,
+    cropRect: null, // { x0, y0, x1, y1 }
+    undoStack: [],
+    redoStack: [],
   };
+
+  function ensureTsPaintLayer(resetWhite = false) {
+    if (!ts.paintCanvas) {
+      ts.paintCanvas = document.createElement('canvas');
+      ts.paintCtx = ts.paintCanvas.getContext('2d');
+      resetWhite = true;
+    }
+    if (ts.paintCanvas.width !== ts.width || ts.paintCanvas.height !== ts.height) {
+      const prev = document.createElement('canvas');
+      prev.width = ts.paintCanvas.width || 1;
+      prev.height = ts.paintCanvas.height || 1;
+      if (ts.paintCanvas.width > 0 && ts.paintCanvas.height > 0 && !resetWhite) {
+        prev.getContext('2d').drawImage(ts.paintCanvas, 0, 0);
+      }
+      ts.paintCanvas.width = ts.width;
+      ts.paintCanvas.height = ts.height;
+      ts.paintCtx.fillStyle = ts.bgColor;
+      ts.paintCtx.fillRect(0, 0, ts.width, ts.height);
+      if (!resetWhite && prev.width > 1 && prev.height > 1) {
+        ts.paintCtx.drawImage(prev, 0, 0, ts.width, ts.height);
+      }
+    } else if (resetWhite) {
+      ts.paintCtx.fillStyle = ts.bgColor;
+      ts.paintCtx.fillRect(0, 0, ts.width, ts.height);
+    }
+  }
+
+  function snapshotTsPaint() {
+    ensureTsPaintLayer();
+    const snap = document.createElement('canvas');
+    snap.width = ts.paintCanvas.width;
+    snap.height = ts.paintCanvas.height;
+    snap.getContext('2d').drawImage(ts.paintCanvas, 0, 0);
+    return { canvas: snap, width: ts.width, height: ts.height, bgColor: ts.bgColor };
+  }
+
+  function pushTsUndo(beforeSnap) {
+    ts.undoStack.push({ before: beforeSnap, after: snapshotTsPaint() });
+    if (ts.undoStack.length > 20) ts.undoStack.shift();
+    ts.redoStack = [];
+    updateTsHistoryButtons();
+  }
+
+  function restoreTsSnap(snap) {
+    ts.width = snap.width;
+    ts.height = snap.height;
+    ts.bgColor = snap.bgColor;
+    $('ts-width-input').value = String(ts.width);
+    $('ts-height-input').value = String(ts.height);
+    ts.paintCanvas.width = ts.width;
+    ts.paintCanvas.height = ts.height;
+    ts.paintCtx.clearRect(0, 0, ts.width, ts.height);
+    ts.paintCtx.drawImage(snap.canvas, 0, 0);
+    ts.cropRect = null;
+    updateTsCropControls();
+    drawTsCanvas();
+  }
+
+  function tsUndo() {
+    if (!ts.undoStack.length) return;
+    const entry = ts.undoStack.pop();
+    ts.redoStack.push(entry);
+    restoreTsSnap(entry.before);
+    updateTsHistoryButtons();
+  }
+
+  function tsRedo() {
+    if (!ts.redoStack.length) return;
+    const entry = ts.redoStack.pop();
+    ts.undoStack.push(entry);
+    restoreTsSnap(entry.after);
+    updateTsHistoryButtons();
+  }
+
+  function updateTsHistoryButtons() {
+    const u = $('btn-ts-undo');
+    const r = $('btn-ts-redo');
+    if (u) u.disabled = ts.undoStack.length === 0;
+    if (r) r.disabled = ts.redoStack.length === 0;
+  }
+
+  function setTsTab(tabName) {
+    ts.tab = tabName;
+    $('btn-ts-tab-paint').classList.toggle('active', tabName === 'paint');
+    $('btn-ts-tab-slots').classList.toggle('active', tabName === 'slots');
+    $('ts-paint-panel').style.display = tabName === 'paint' ? 'flex' : 'none';
+    $('ts-slots-panel').style.display = tabName === 'slots' ? 'flex' : 'none';
+    if (tabName !== 'paint') {
+      ts.cropRect = null;
+      updateTsCropControls();
+    }
+    drawTsCanvas();
+  }
+
+  function setTsTool(toolName) {
+    ts.tool = toolName;
+    document.querySelectorAll('.ts-tool-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.tool === toolName);
+    });
+    const cropBar = $('ts-crop-bar');
+    if (cropBar) cropBar.style.display = toolName === 'crop' ? 'flex' : 'none';
+    if (toolName !== 'crop') {
+      ts.cropRect = null;
+      updateTsCropControls();
+      drawTsCanvas();
+    }
+  }
+
+  function updateTsCropControls() {
+    const info = $('ts-crop-info');
+    const applyBtn = $('btn-ts-apply-crop');
+    const fitBtn = $('btn-ts-apply-crop-fit');
+    const cancelBtn = $('btn-ts-cancel-crop');
+    if (!info) return;
+    if (!ts.cropRect) {
+      info.textContent = 'Seret kotak crop pada kanvas';
+      applyBtn.disabled = true;
+      fitBtn.disabled = true;
+      cancelBtn.disabled = true;
+      return;
+    }
+    const cw = Math.round(Math.abs(ts.cropRect.x1 - ts.cropRect.x0));
+    const ch = Math.round(Math.abs(ts.cropRect.y1 - ts.cropRect.y0));
+    info.textContent = `Area crop: ${cw} × ${ch} px`;
+    const ok = cw >= 50 && ch >= 50;
+    applyBtn.disabled = !ok;
+    fitBtn.disabled = !ok;
+    cancelBtn.disabled = false;
+  }
+
+  function drawTsShapePath(ctx, tool, p0, p1) {
+    const left = Math.min(p0.x, p1.x);
+    const top = Math.min(p0.y, p1.y);
+    const right = Math.max(p0.x, p1.x);
+    const bottom = Math.max(p0.y, p1.y);
+    const cx = (left + right) / 2;
+    const cy = (top + bottom) / 2;
+    const rx = Math.max((right - left) / 2, 1);
+    const ry = Math.max((bottom - top) / 2, 1);
+
+    ctx.beginPath();
+    if (tool === 'line') {
+      ctx.moveTo(p0.x, p0.y);
+      ctx.lineTo(p1.x, p1.y);
+    } else if (tool === 'rectangle') {
+      ctx.rect(left, top, right - left, bottom - top);
+    } else if (tool === 'oval') {
+      ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+    } else if (tool === 'triangle') {
+      ctx.moveTo(cx, top);
+      ctx.lineTo(right, bottom);
+      ctx.lineTo(left, bottom);
+      ctx.closePath();
+    } else if (tool === 'diamond') {
+      ctx.moveTo(cx, top);
+      ctx.lineTo(right, cy);
+      ctx.lineTo(cx, bottom);
+      ctx.lineTo(left, cy);
+      ctx.closePath();
+    } else if (tool === 'star') {
+      const spikes = 5;
+      const step = Math.PI / spikes;
+      for (let i = 0; i < spikes * 2; i++) {
+        const ang = -Math.PI / 2 + i * step;
+        const factor = i % 2 === 0 ? 1.0 : 0.4;
+        const px = cx + rx * factor * Math.cos(ang);
+        const py = cy + ry * factor * Math.sin(ang);
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+    }
+  }
+
+  function renderTsShape(ctx, tool, p0, p1) {
+    ctx.save();
+    ctx.strokeStyle = ts.color;
+    ctx.fillStyle = ts.color;
+    ctx.lineWidth = Math.max(1, ts.brushSize);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    drawTsShapePath(ctx, tool, p0, p1);
+    if (tool === 'line' || !ts.shapeFilled) {
+      ctx.stroke();
+    } else {
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function constrainTsPoint(p0, p1, tool, shiftKey) {
+    if (!shiftKey) return p1;
+    const dx = p1.x - p0.x;
+    const dy = p1.y - p0.y;
+    if (tool === 'line') {
+      const len = Math.hypot(dx, dy);
+      const snapped = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
+      return { x: p0.x + len * Math.cos(snapped), y: p0.y + len * Math.sin(snapped) };
+    }
+    const side = Math.max(Math.abs(dx), Math.abs(dy));
+    return { x: p0.x + (dx >= 0 ? side : -side), y: p0.y + (dy >= 0 ? side : -side) };
+  }
+
+  function applyTsCrop(fitToInitial) {
+    if (!ts.cropRect) return;
+    const x0 = Math.max(0, Math.round(Math.min(ts.cropRect.x0, ts.cropRect.x1)));
+    const y0 = Math.max(0, Math.round(Math.min(ts.cropRect.y0, ts.cropRect.y1)));
+    const x1 = Math.min(ts.width, Math.round(Math.max(ts.cropRect.x0, ts.cropRect.x1)));
+    const y1 = Math.min(ts.height, Math.round(Math.max(ts.cropRect.y0, ts.cropRect.y1)));
+    const cw = x1 - x0;
+    const ch = y1 - y0;
+    if (cw < 50 || ch < 50) {
+      showToast('Area crop minimal 50×50 piksel.', 'error');
+      return;
+    }
+    const before = snapshotTsPaint();
+    const outW = fitToInitial ? ts.initialWidth : cw;
+    const outH = fitToInitial ? ts.initialHeight : ch;
+
+    const tmp = document.createElement('canvas');
+    tmp.width = outW;
+    tmp.height = outH;
+    tmp.getContext('2d').drawImage(ts.paintCanvas, x0, y0, cw, ch, 0, 0, outW, outH);
+
+    ts.width = outW;
+    ts.height = outH;
+    $('ts-width-input').value = String(outW);
+    $('ts-height-input').value = String(outH);
+    ts.paintCanvas.width = outW;
+    ts.paintCanvas.height = outH;
+    ts.paintCtx.drawImage(tmp, 0, 0);
+
+    // Pastikan slot tetap berada di dalam batas kanvas baru
+    ts.slots.forEach((s) => {
+      s.width = Math.min(s.width, outW);
+      s.height = Math.min(s.height, outH);
+      s.x = Math.max(0, Math.min(s.x, outW - s.width));
+      s.y = Math.max(0, Math.min(s.y, outH - s.height));
+    });
+
+    ts.cropRect = null;
+    updateTsCropControls();
+    pushTsUndo(before);
+    renderTsSlotList();
+    drawTsCanvas();
+  }
 
   function openTemplateStudio() {
     openModal('modal-template-studio');
@@ -903,6 +1172,10 @@
     ts.ctx = ts.canvas.getContext('2d');
     ts.width = parseInt($('ts-width-input').value, 10) || 600;
     ts.height = parseInt($('ts-height-input').value, 10) || 1800;
+    ts.initialWidth = ts.width;
+    ts.initialHeight = ts.height;
+    ensureTsPaintLayer();
+    updateTsHistoryButtons();
     if (!ts.slots.length) {
       applyAutoSlots(4);
     } else {
@@ -968,42 +1241,62 @@
 
   function drawTsCanvas(exportBgOnly = false) {
     if (!ts.ctx || !ts.canvas) return;
-    ts.canvas.width = ts.width;
-    ts.canvas.height = ts.height;
+    ensureTsPaintLayer();
+    if (ts.canvas.width !== ts.width || ts.canvas.height !== ts.height) {
+      ts.canvas.width = ts.width;
+      ts.canvas.height = ts.height;
+    }
     const ctx = ts.ctx;
     ctx.clearRect(0, 0, ts.width, ts.height);
-
-    if (ts.bgImg) {
-      drawCoverImage(ctx, ts.bgImg, ts.width, ts.height);
-    } else {
-      const g = ctx.createLinearGradient(0, 0, ts.width, ts.height);
-      g.addColorStop(0, '#17346E');
-      g.addColorStop(1, '#081226');
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, ts.width, ts.height);
-    }
+    ctx.drawImage(ts.paintCanvas, 0, 0);
 
     if (exportBgOnly) return;
 
+    // Preview shape aktif selama drag
+    if (ts.tab === 'paint' && ts.isPainting && ts.shapeStart && ts.shapeEnd && ts.tool !== 'brush' && ts.tool !== 'eraser' && ts.tool !== 'crop') {
+      renderTsShape(ctx, ts.tool, ts.shapeStart, ts.shapeEnd);
+    }
+
+    // Overlay crop saat alat crop aktif
+    if (ts.tab === 'paint' && ts.cropRect) {
+      const x0 = Math.min(ts.cropRect.x0, ts.cropRect.x1);
+      const y0 = Math.min(ts.cropRect.y0, ts.cropRect.y1);
+      const x1 = Math.max(ts.cropRect.x0, ts.cropRect.x1);
+      const y1 = Math.max(ts.cropRect.y0, ts.cropRect.y1);
+      ctx.save();
+      ctx.fillStyle = 'rgba(5, 10, 20, 0.55)';
+      ctx.fillRect(0, 0, ts.width, y0);
+      ctx.fillRect(0, y1, ts.width, ts.height - y1);
+      ctx.fillRect(0, y0, x0, y1 - y0);
+      ctx.fillRect(x1, y0, ts.width - x1, y1 - y0);
+      ctx.strokeStyle = '#38BDF8';
+      ctx.lineWidth = Math.max(3, Math.round(ts.width * 0.005));
+      ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+      ctx.restore();
+    }
+
+    // Tampilkan slot foto (lebih transparan saat di tab Paint agar tidak mengganggu menggambar)
+    const slotAlpha = ts.tab === 'slots' ? 0.72 : 0.22;
     const handleSize = Math.max(22, Math.round(Math.min(ts.width, ts.height) * 0.04));
     ts.slots.forEach((s, idx) => {
-      const selected = idx === ts.selectedIdx;
-      ctx.fillStyle = 'rgba(7, 16, 34, 0.72)';
+      const selected = ts.tab === 'slots' && idx === ts.selectedIdx;
+      ctx.fillStyle = `rgba(7, 16, 34, ${slotAlpha})`;
       ctx.fillRect(s.x, s.y, s.width, s.height);
 
-      ctx.strokeStyle = selected ? '#38BDF8' : 'rgba(148, 184, 255, 0.55)';
-      ctx.lineWidth = Math.max(4, Math.round(ts.width * 0.007));
+      ctx.strokeStyle = selected ? '#38BDF8' : (ts.tab === 'slots' ? 'rgba(148, 184, 255, 0.6)' : 'rgba(56, 189, 248, 0.35)');
+      ctx.lineWidth = Math.max(3, Math.round(ts.width * 0.006));
       ctx.strokeRect(s.x, s.y, s.width, s.height);
 
-      ctx.fillStyle = '#F8FAFC';
-      ctx.font = `700 ${Math.max(24, Math.round(ts.width * 0.05))}px "Plus Jakarta Sans", sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(`Slot ${idx + 1}`, s.x + s.width / 2, s.y + s.height / 2);
+      if (ts.tab === 'slots') {
+        ctx.fillStyle = '#F8FAFC';
+        ctx.font = `700 ${Math.max(24, Math.round(ts.width * 0.05))}px "Plus Jakarta Sans", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(`Slot ${idx + 1}`, s.x + s.width / 2, s.y + s.height / 2);
 
-      // Resize handle bottom-right
-      ctx.fillStyle = selected ? '#38BDF8' : 'rgba(148, 184, 255, 0.7)';
-      ctx.fillRect(s.x + s.width - handleSize, s.y + s.height - handleSize, handleSize, handleSize);
+        ctx.fillStyle = selected ? '#38BDF8' : 'rgba(148, 184, 255, 0.7)';
+        ctx.fillRect(s.x + s.width - handleSize, s.y + s.height - handleSize, handleSize, handleSize);
+      }
     });
   }
 
@@ -1033,8 +1326,40 @@
 
   function initTsPointerEvents() {
     const canvas = $('ts-canvas');
+    let paintBeforeSnap = null;
+
     canvas.addEventListener('pointerdown', (e) => {
       const p = canvasPointerPos(canvas, e);
+
+      if (ts.tab === 'paint') {
+        ensureTsPaintLayer();
+        ts.isPainting = true;
+        canvas.setPointerCapture(e.pointerId);
+
+        if (ts.tool === 'brush' || ts.tool === 'eraser') {
+          paintBeforeSnap = snapshotTsPaint();
+          ts.lastPt = p;
+          const pctx = ts.paintCtx;
+          pctx.save();
+          pctx.fillStyle = ts.tool === 'eraser' ? ts.bgColor : ts.color;
+          pctx.beginPath();
+          pctx.arc(p.x, p.y, Math.max(0.5, ts.brushSize / 2), 0, Math.PI * 2);
+          pctx.fill();
+          pctx.restore();
+          drawTsCanvas();
+        } else if (ts.tool === 'crop') {
+          ts.shapeStart = p;
+          ts.cropRect = { x0: p.x, y0: p.y, x1: p.x, y1: p.y };
+          updateTsCropControls();
+          drawTsCanvas();
+        } else {
+          paintBeforeSnap = snapshotTsPaint();
+          ts.shapeStart = p;
+          ts.shapeEnd = p;
+        }
+        return;
+      }
+
       const handleSize = Math.max(30, Math.round(Math.min(ts.width, ts.height) * 0.06));
       let hit = -1;
       let mode = null;
@@ -1068,8 +1393,35 @@
     });
 
     canvas.addEventListener('pointermove', (e) => {
-      if (!ts.dragMode || ts.selectedIdx < 0) return;
       const p = canvasPointerPos(canvas, e);
+
+      if (ts.tab === 'paint' && ts.isPainting) {
+        if (ts.tool === 'brush' || ts.tool === 'eraser') {
+          const pctx = ts.paintCtx;
+          pctx.save();
+          pctx.strokeStyle = ts.tool === 'eraser' ? ts.bgColor : ts.color;
+          pctx.lineWidth = Math.max(1, ts.brushSize);
+          pctx.lineCap = 'round';
+          pctx.lineJoin = 'round';
+          pctx.beginPath();
+          pctx.moveTo(ts.lastPt.x, ts.lastPt.y);
+          pctx.lineTo(p.x, p.y);
+          pctx.stroke();
+          pctx.restore();
+          ts.lastPt = p;
+          drawTsCanvas();
+        } else if (ts.tool === 'crop' && ts.shapeStart) {
+          ts.cropRect = { x0: ts.shapeStart.x, y0: ts.shapeStart.y, x1: p.x, y1: p.y };
+          updateTsCropControls();
+          drawTsCanvas();
+        } else if (ts.shapeStart) {
+          ts.shapeEnd = constrainTsPoint(ts.shapeStart, p, ts.tool, e.shiftKey);
+          drawTsCanvas();
+        }
+        return;
+      }
+
+      if (!ts.dragMode || ts.selectedIdx < 0) return;
       const dx = p.x - ts.dragStart.x;
       const dy = p.y - ts.dragStart.y;
       const s = ts.slots[ts.selectedIdx];
@@ -1084,6 +1436,20 @@
     });
 
     const endDrag = () => {
+      if (ts.isPainting) {
+        ts.isPainting = false;
+        if (ts.tool === 'brush' || ts.tool === 'eraser') {
+          if (paintBeforeSnap) pushTsUndo(paintBeforeSnap);
+        } else if (ts.tool !== 'crop' && ts.shapeStart && ts.shapeEnd) {
+          renderTsShape(ts.paintCtx, ts.tool, ts.shapeStart, ts.shapeEnd);
+          if (paintBeforeSnap) pushTsUndo(paintBeforeSnap);
+        }
+        paintBeforeSnap = null;
+        ts.lastPt = null;
+        ts.shapeStart = null;
+        ts.shapeEnd = null;
+        drawTsCanvas();
+      }
       if (ts.dragMode) {
         ts.dragMode = null;
         renderTsSlotList();
@@ -1391,20 +1757,90 @@
     $('btn-ts-close').addEventListener('click', () => closeModal('modal-template-studio'));
     $('btn-ts-cancel').addEventListener('click', () => closeModal('modal-template-studio'));
     $('btn-ts-save').addEventListener('click', saveCustomTemplate);
+    $('btn-ts-undo').addEventListener('click', tsUndo);
+    $('btn-ts-redo').addEventListener('click', tsRedo);
+    $('btn-ts-tab-paint').addEventListener('click', () => setTsTab('paint'));
+    $('btn-ts-tab-slots').addEventListener('click', () => setTsTab('slots'));
+    document.querySelectorAll('.ts-tool-btn').forEach((btn) => {
+      btn.addEventListener('click', () => setTsTool(btn.dataset.tool));
+    });
+    $('ts-brush-range').addEventListener('input', (e) => {
+      ts.brushSize = Number(e.target.value) || 10;
+      $('ts-brush-val').textContent = `${ts.brushSize} px`;
+    });
+    $('btn-ts-outline').addEventListener('click', () => {
+      ts.shapeFilled = false;
+      $('btn-ts-outline').classList.add('active');
+      $('btn-ts-fill').classList.remove('active');
+    });
+    $('btn-ts-fill').addEventListener('click', () => {
+      ts.shapeFilled = true;
+      $('btn-ts-fill').classList.add('active');
+      $('btn-ts-outline').classList.remove('active');
+    });
+    const tsPal = $('ts-palette');
+    if (tsPal) {
+      tsPal.innerHTML = '';
+      TS_PALETTE.forEach((hex) => {
+        const sw = document.createElement('button');
+        sw.type = 'button';
+        sw.className = `ts-swatch ${hex.toLowerCase() === ts.color.toLowerCase() ? 'active' : ''}`;
+        sw.style.background = hex;
+        sw.addEventListener('click', () => {
+          ts.color = hex;
+          $('ts-color-picker').value = hex;
+          tsPal.querySelectorAll('.ts-swatch').forEach((s) => s.classList.toggle('active', s === sw));
+        });
+        tsPal.appendChild(sw);
+      });
+    }
+    $('ts-color-picker').addEventListener('input', (e) => {
+      ts.color = e.target.value;
+      if (tsPal) tsPal.querySelectorAll('.ts-swatch').forEach((s) => s.classList.remove('active'));
+    });
+    $('btn-ts-fill-bg').addEventListener('click', () => {
+      const before = snapshotTsPaint();
+      ts.bgColor = ts.color;
+      ts.paintCtx.fillStyle = ts.color;
+      ts.paintCtx.fillRect(0, 0, ts.width, ts.height);
+      pushTsUndo(before);
+      drawTsCanvas();
+    });
+    $('btn-ts-clear-paint').addEventListener('click', () => {
+      const before = snapshotTsPaint();
+      ts.bgColor = '#ffffff';
+      ts.paintCtx.fillStyle = '#ffffff';
+      ts.paintCtx.fillRect(0, 0, ts.width, ts.height);
+      pushTsUndo(before);
+      drawTsCanvas();
+    });
+    $('btn-ts-apply-crop').addEventListener('click', () => applyTsCrop(false));
+    $('btn-ts-apply-crop-fit').addEventListener('click', () => applyTsCrop(true));
+    $('btn-ts-cancel-crop').addEventListener('click', () => {
+      ts.cropRect = null;
+      updateTsCropControls();
+      drawTsCanvas();
+    });
     document.querySelectorAll('.preset-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         document.querySelectorAll('.preset-btn').forEach((b) => b.classList.toggle('active', b === btn));
         ts.width = Number(btn.dataset.w);
         ts.height = Number(btn.dataset.h);
+        ts.initialWidth = ts.width;
+        ts.initialHeight = ts.height;
         $('ts-width-input').value = String(ts.width);
         $('ts-height-input').value = String(ts.height);
+        ensureTsPaintLayer();
         applyAutoSlots(ts.width >= 1100 ? '2x2' : ts.height >= 1700 ? 4 : 3);
       });
     });
     for (const inpId of ['ts-width-input', 'ts-height-input']) {
       $(inpId).addEventListener('change', () => {
-        ts.width = Math.max(300, Math.min(3600, parseInt($('ts-width-input').value, 10) || 600));
-        ts.height = Math.max(300, Math.min(4800, parseInt($('ts-height-input').value, 10) || 1800));
+        ts.width = Math.max(300, Math.min(5000, parseInt($('ts-width-input').value, 10) || 600));
+        ts.height = Math.max(300, Math.min(5000, parseInt($('ts-height-input').value, 10) || 1800));
+        ts.initialWidth = ts.width;
+        ts.initialHeight = ts.height;
+        ensureTsPaintLayer();
         drawTsCanvas();
       });
     }
@@ -1415,7 +1851,11 @@
       reader.onload = () => {
         const img = new Image();
         img.onload = () => {
+          const before = snapshotTsPaint();
           ts.bgImg = img;
+          ensureTsPaintLayer();
+          drawCoverImage(ts.paintCtx, img, ts.width, ts.height);
+          pushTsUndo(before);
           $('ts-bg-status').textContent = `Gambar aktif: ${file.name} (${img.naturalWidth}×${img.naturalHeight})`;
           drawTsCanvas();
         };

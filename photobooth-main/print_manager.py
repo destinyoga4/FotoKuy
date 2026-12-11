@@ -1,6 +1,7 @@
 import ctypes
 import ctypes.wintypes as wt
 import logging
+import math
 import os
 import sys
 import threading
@@ -40,6 +41,80 @@ LOGPIXELSY = 90
 
 MIN_COPIES = 1
 MAX_COPIES = 10
+
+CM_PER_INCH = 2.54
+
+# Standar ukuran cetak photobooth: lebar 5 cm (~2 inci) x tinggi 15 cm (luas 75 cm²).
+# - Long strip (1:3) tercetak pas 5 x 15 cm.
+# - Template lebih lebar/kotak/grid dibesarkan secara proporsional menjaga luas minimal 75 cm²
+#   (dibatasi maksimal 10 x 15 cm) agar foto tidak terlalu kecil dan kualitas tetap tajam.
+# - Template landscape (lebar > tinggi) dicetak horizontal jika muat di lebar kertas,
+#   dan baru diputar 90° jika kertas terlalu sempit (mis. kertas 4R portrait).
+DEFAULT_PRINT_BASE_CM: tuple[float, float] = (5.0, 15.0)
+DEFAULT_PRINT_MAX_CM: tuple[float, float] = (10.0, 15.0)
+DEFAULT_PRINT_BOX_INCHES: tuple[float, float] = (
+    DEFAULT_PRINT_BASE_CM[0] / CM_PER_INCH,
+    DEFAULT_PRINT_BASE_CM[1] / CM_PER_INCH,
+)
+
+
+def compute_target_print_inches(
+    img_size: tuple[int, int],
+    base_cm: tuple[float, float] = DEFAULT_PRINT_BASE_CM,
+    max_cm: tuple[float, float] = DEFAULT_PRINT_MAX_CM,
+) -> tuple[float, float]:
+    """
+    Hitung ukuran cetak fisik target (lebar_inci, tinggi_inci) dalam orientasi alami gambar.
+    Menjaga strip mendekati 5x15 cm dan membesarkan rasio lebar/kotak agar luas >= 75 cm²
+    sehingga detail foto tetap tajam (maksimal 10x15 cm).
+    """
+    img_w, img_h = img_size
+    if img_w <= 0 or img_h <= 0:
+        raise ValueError("Dimensi gambar tidak valid.")
+
+    base_short = min(float(base_cm[0]), float(base_cm[1]))
+    base_long = max(float(base_cm[0]), float(base_cm[1]))
+    max_short = max(base_short, min(float(max_cm[0]), float(max_cm[1])))
+    max_long = max(base_long, max(float(max_cm[0]), float(max_cm[1])))
+    if base_short <= 0 or base_long <= 0:
+        raise ValueError("Ukuran target cetak tidak valid.")
+
+    ratio = max(img_w, img_h) / min(img_w, img_h)
+    target_area = base_short * base_long  # 75 cm² untuk 5x15 cm
+
+    short_cm = min(base_short, base_long / ratio)
+    long_cm = short_cm * ratio
+
+    # Jaga kualitas: jika terlalu kecil (< 75 cm²), besarkan proporsional sampai 75 cm² (maks 10x15 cm)
+    if short_cm * long_cm < target_area - 1e-6:
+        short_cm = math.sqrt(target_area / ratio)
+        long_cm = math.sqrt(target_area * ratio)
+        if long_cm > max_long:
+            long_cm = max_long
+            short_cm = long_cm / ratio
+        if short_cm > max_short:
+            short_cm = max_short
+            long_cm = short_cm * ratio
+
+    if img_w > img_h:
+        w_cm, h_cm = long_cm, short_cm
+    else:
+        w_cm, h_cm = short_cm, long_cm
+
+    return (w_cm / CM_PER_INCH, h_cm / CM_PER_INCH)
+
+
+def compute_print_dpi(
+    img_size: tuple[int, int],
+    base_cm: tuple[float, float] = DEFAULT_PRINT_BASE_CM,
+) -> tuple[int, int]:
+    """Hitung DPI metadata agar ukuran cetak fisik file konsisten dengan standar 5x15 cm."""
+    img_w, img_h = img_size
+    if img_w <= 0 or img_h <= 0:
+        return (300, 300)
+    target_w_in, _ = compute_target_print_inches(img_size, base_cm=base_cm)
+    dpi = max(72, int(round(img_w / target_w_in)))
+    return (dpi, dpi)
 
 
 class PrintError(RuntimeError):
@@ -180,10 +255,15 @@ def calculate_print_layout(
     printable_size: tuple[int, int],
     dpi: tuple[int, int] = (300, 300),
     auto_rotate: bool = True,
+    target_box_inches: tuple[float, float] | None = DEFAULT_PRINT_BOX_INCHES,
 ) -> tuple[bool, tuple[int, int, int, int]]:
     """
-    Hitung apakah gambar perlu diputar 90° dan koordinat kotak cetak (x0, y0, x1, y1)
-    agar gambar proporsional, terpusat, dan maksimal di area cetak kertas.
+    Hitung orientasi dan koordinat kotak cetak (x0, y0, x1, y1):
+    - Default (target_box_inches = 5x15 cm): strip 1:3 tercetak 5x15 cm, template lain
+      menjaga luas minimal 75 cm² (maks 10x15 cm) agar kualitas foto tidak rusak.
+    - Foto landscape (lebar > tinggi) dicetak horizontal langsung jika muat di kertas,
+      dan baru diputar 90° bila lebar kertas tidak mencukupi.
+    - Bila target_box_inches=None: mode fit penuh 1 halaman kertas.
     """
     img_w, img_h = img_size
     page_w, page_h = printable_size
@@ -195,17 +275,40 @@ def calculate_print_layout(
     if page_w <= 0 or page_h <= 0:
         raise ValueError("Dimensi area cetak printer tidak valid.")
 
-    # Dimensi fisik kertas dalam inci untuk cek orientasi sebenarnya
+    # Dimensi fisik kertas dalam inci
     phys_w = page_w / dpi_x
     phys_h = page_h / dpi_y
 
-    rotate = bool(auto_rotate and ((img_w > img_h) != (phys_w > phys_h)))
-    eff_w, eff_h = (img_h, img_w) if rotate else (img_w, img_h)
+    if target_box_inches is not None:
+        base_cm = (
+            float(target_box_inches[0]) * CM_PER_INCH,
+            float(target_box_inches[1]) * CM_PER_INCH,
+        )
+        target_w_in, target_h_in = compute_target_print_inches(img_size, base_cm=base_cm)
 
-    # Skala dalam satuan fisik (inci) agar tetap proporsional meski DPI X != DPI Y
-    scale = min(phys_w / eff_w, phys_h / eff_h)
-    draw_w = max(1, int(round(eff_w * scale * dpi_x)))
-    draw_h = max(1, int(round(eff_h * scale * dpi_y)))
+        # Cetak horizontal alami untuk foto landscape jika muat di kertas;
+        # hanya putar 90° jika kertas terlalu sempit sehingga memutar memberi ukuran lebih baik.
+        fits_natural = (target_w_in <= phys_w + 1e-6) and (target_h_in <= phys_h + 1e-6)
+        if fits_natural or not auto_rotate:
+            rotate = False
+            eff_target_w, eff_target_h = target_w_in, target_h_in
+        else:
+            fit_scale_nat = min(phys_w / target_w_in, phys_h / target_h_in, 1.0)
+            fit_scale_rot = min(phys_w / target_h_in, phys_h / target_w_in, 1.0)
+            rotate = fit_scale_rot > fit_scale_nat + 1e-6
+            eff_target_w, eff_target_h = (
+                (target_h_in, target_w_in) if rotate else (target_w_in, target_h_in)
+            )
+
+        clamp_scale = min(1.0, phys_w / eff_target_w, phys_h / eff_target_h)
+        draw_w = max(1, int(round(eff_target_w * clamp_scale * dpi_x)))
+        draw_h = max(1, int(round(eff_target_h * clamp_scale * dpi_y)))
+    else:
+        rotate = bool(auto_rotate and ((img_w > img_h) != (phys_w > phys_h)))
+        eff_w, eff_h = (img_h, img_w) if rotate else (img_w, img_h)
+        scale = min(phys_w / eff_w, phys_h / eff_h)
+        draw_w = max(1, int(round(eff_w * scale * dpi_x)))
+        draw_h = max(1, int(round(eff_h * scale * dpi_y)))
 
     draw_w = min(draw_w, page_w)
     draw_h = min(draw_h, page_h)
@@ -233,6 +336,7 @@ def print_image(
     doc_name: str = "Fotoskuy Photobooth",
     auto_rotate: bool = True,
     output_path: str | None = None,
+    target_box_inches: tuple[float, float] | None = DEFAULT_PRINT_BOX_INCHES,
 ) -> dict:
     """
     Cetak file gambar langsung ke printer Windows menggunakan Win32 GDI + PIL.ImageWin.
@@ -282,6 +386,7 @@ def print_image(
             (page_w, page_h),
             dpi=(dpi_x, dpi_y),
             auto_rotate=auto_rotate,
+            target_box_inches=target_box_inches,
         )
         if rotate:
             img = img.transpose(Image.Transpose.ROTATE_90)

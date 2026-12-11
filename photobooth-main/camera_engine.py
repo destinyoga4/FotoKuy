@@ -681,9 +681,16 @@ class PhotoBoothEngine:
             if overlay.size != (target_w, target_h):
                 overlay = overlay.resize((target_w, target_h), Image.LANCZOS)
 
-        # Save JPG (menggunakan output_scale penuh)
+        # Save JPG (menggunakan output_scale penuh + DPI cetak konsisten standar 5x15 cm)
         final_image = self._compose_photos(pil_photos, overlay)
-        final_image.save(self.output_filename, quality=95, subsampling=0)
+        from print_manager import compute_print_dpi
+
+        final_image.save(
+            self.output_filename,
+            quality=95,
+            subsampling=0,
+            dpi=compute_print_dpi(final_image.size),
+        )
         print(f"Komposit disimpan ({final_image.width}x{final_image.height}): {self.output_filename}")
 
         # Save GIF/Boomerang (tetap pada ukuran ringkas 480x720)

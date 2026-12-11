@@ -133,11 +133,52 @@ def _find_scroll_entry(event):
     return None
 
 
+def _flush_scroll_entry(entry: dict):
+    """Terapkan akumulasi scroll sekali per frame (~60fps) agar CTkScrollableFrame bebas ghosting."""
+    entry["flush_after"] = None
+    canvas: tk.Canvas = entry["canvas"]
+    if not _widget_exists(canvas):
+        return
+
+    moved = False
+    try:
+        if entry["accum_y"] != 0.0 and canvas.yview() != (0.0, 1.0):
+            steps_y = int(entry["accum_y"])
+            if steps_y != 0:
+                entry["accum_y"] -= steps_y
+                canvas.yview_scroll(steps_y, "units")
+                moved = True
+        else:
+            entry["accum_y"] = 0.0
+
+        if entry["accum_x"] != 0.0 and canvas.xview() != (0.0, 1.0):
+            steps_x = int(entry["accum_x"])
+            if steps_x != 0:
+                entry["accum_x"] -= steps_x
+                canvas.xview_scroll(steps_x, "units")
+                moved = True
+        else:
+            entry["accum_x"] = 0.0
+    except tk.TclError:
+        return
+
+    if moved:
+        try:
+            canvas.update_idletasks()
+        except tk.TclError:
+            pass
+        on_scroll = entry.get("on_scroll")
+        if on_scroll:
+            try:
+                on_scroll()
+            except Exception:
+                pass
+
+
 def _apply_scroll_px(entry: dict, px_x: float = 0.0, px_y: float = 0.0):
     """Terapkan perpindahan scroll dalam piksel halus dengan akumulator sub-piksel."""
     canvas: tk.Canvas = entry["canvas"]
     orientation: str = entry["orientation"]
-    moved = False
 
     # Jika scroller khusus horizontal dan user scroll vertikal, alihkan delta Y ke sumbu X
     if orientation == "horizontal" and px_x == 0.0 and px_y != 0.0:
@@ -145,6 +186,19 @@ def _apply_scroll_px(entry: dict, px_x: float = 0.0, px_y: float = 0.0):
     elif px_y != 0.0 and canvas.yview() == (0.0, 1.0) and canvas.xview() != (0.0, 1.0) and px_x == 0.0:
         px_x, px_y = px_y, 0.0
 
+    if entry.get("coalesce"):
+        if px_y != 0.0 and canvas.yview() != (0.0, 1.0):
+            entry["accum_y"] += px_y
+        if px_x != 0.0 and canvas.xview() != (0.0, 1.0):
+            entry["accum_x"] += px_x
+        if entry.get("flush_after") is None and (abs(entry["accum_y"]) >= 1.0 or abs(entry["accum_x"]) >= 1.0):
+            try:
+                entry["flush_after"] = canvas.after(16, lambda e=entry: _flush_scroll_entry(e))
+            except tk.TclError:
+                pass
+        return
+
+    moved = False
     if px_y != 0.0 and canvas.yview() != (0.0, 1.0):
         entry["accum_y"] += px_y
         steps_y = int(entry["accum_y"])
@@ -168,6 +222,10 @@ def _apply_scroll_px(entry: dict, px_x: float = 0.0, px_y: float = 0.0):
                 pass
 
     if moved:
+        try:
+            canvas.update_idletasks()
+        except tk.TclError:
+            pass
         on_scroll = entry.get("on_scroll")
         if on_scroll:
             try:
@@ -267,7 +325,8 @@ def bind_smooth_scroll(
     on_scroll=None,
 ):
     """Aktifkan scroll halus untuk touchpad (Windows/macOS) dan mouse wheel."""
-    if isinstance(target, ctk.CTkScrollableFrame):
+    is_ctk_scroll = isinstance(target, ctk.CTkScrollableFrame)
+    if is_ctk_scroll:
         canvas = target._parent_canvas
         scroll_container = container or target._parent_frame
         orientation = getattr(target, "_orientation", orientation)
@@ -289,6 +348,7 @@ def bind_smooth_scroll(
             existing["orientation"] = orientation
             existing["speed"] = speed
             existing["on_scroll"] = on_scroll
+            existing["coalesce"] = is_ctk_scroll
             return
 
     entry = {
@@ -299,12 +359,21 @@ def bind_smooth_scroll(
         "accum_x": 0.0,
         "accum_y": 0.0,
         "on_scroll": on_scroll,
+        "coalesce": is_ctk_scroll,
+        "flush_after": None,
     }
     _REGISTERED_SCROLLERS.append(entry)
     _ensure_global_scroll_bindings(canvas)
 
     def _cleanup(event):
         if event.widget is canvas:
+            after_id = entry.get("flush_after")
+            if after_id is not None:
+                try:
+                    canvas.after_cancel(after_id)
+                except tk.TclError:
+                    pass
+                entry["flush_after"] = None
             try:
                 _REGISTERED_SCROLLERS.remove(entry)
             except ValueError:
