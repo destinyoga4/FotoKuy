@@ -1119,28 +1119,33 @@ class App(ctk.CTk):
           self.page_container = ctk.CTkFrame(self, fg_color="transparent")
           self.page_container.pack(fill="both", expand=True)
 
-      # Bar input Nama Host ringkas di bagian atas layar Play Together
-      host_bar = ctk.CTkFrame(self.page_container, fg_color=BG_DARK, corner_radius=0, height=40)
+      # Bar input Nama Sesi / Host bergaya Midnight Studio (selaras Solo Studio)
+      host_bar = ctk.CTkFrame(self.page_container, fg_color="#060E1F", corner_radius=0, height=40)
       host_bar.pack(fill="x", side="top")
+      host_bar.pack_propagate(False)
       self._together_host_bar = host_bar
+
+      host_bar_inner = ctk.CTkFrame(host_bar, fg_color="transparent")
+      host_bar_inner.pack(fill="both", expand=True, padx=18)
+
       ctk.CTkLabel(
-          host_bar,
-          text="Nama Host (opsional):",
-          font=("Segoe UI", 11, "bold"),
-          text_color=FG_SOFT,
-      ).pack(side="left", padx=(20, 8), pady=7)
+          host_bar_inner,
+          text="NAMA SESI",
+          font=("Segoe UI", 10, "bold"),
+          text_color="#38BDF8",
+      ).pack(side="left", padx=(0, 10))
       self.together_host_entry = ctk.CTkEntry(
-          host_bar,
+          host_bar_inner,
           textvariable=self.owner_name_var,
-          placeholder_text="guest",
-          width=210,
-          height=28,
+          placeholder_text="Biarkan kosong untuk guest",
+          width=220,
+          height=26,
           corner_radius=8,
-          fg_color=BG_INPUT,
+          fg_color="#09142A",
           border_width=1,
-          border_color=BORDER,
-          text_color=FG_TEXT,
-          placeholder_text_color=FG_MUTED,
+          border_color="#1F355C",
+          text_color="#F8FAFC",
+          placeholder_text_color="#64748B",
           font=("Segoe UI", 11),
       )
       self.together_host_entry.pack(side="left", pady=6)
@@ -1149,6 +1154,17 @@ class App(ctk.CTk):
           lambda _e: self._together_page.room.set_host_name(self._get_owner_name())
           if getattr(self, "_together_page", None)
           else None,
+      )
+
+      ctk.CTkLabel(
+          host_bar_inner,
+          text="ESC Kembali  ·  F11 Layar Penuh",
+          font=("Segoe UI", 11),
+          text_color="#64748B",
+      ).pack(side="right")
+
+      ctk.CTkFrame(host_bar, fg_color="#162849", height=1, corner_radius=0).pack(
+          fill="x", side="bottom"
       )
 
       self._together_page = TogetherRoomPage(

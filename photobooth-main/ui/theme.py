@@ -13,6 +13,7 @@ Menyediakan:
 from __future__ import annotations
 
 from collections import OrderedDict
+import ctypes
 import math
 import os
 import sys
@@ -133,9 +134,44 @@ def _find_scroll_entry(event):
     return None
 
 
+def _win32_redraw_widget(widget):
+    """Paksa Windows GDI me-repaint seluruh child HWND di dalam widget tanpa flicker."""
+    if sys.platform != "win32" or not _widget_exists(widget):
+        return
+    try:
+        hwnd = widget.winfo_id()
+        if hwnd:
+            # RDW_INVALIDATE (0x0001) | RDW_ALLCHILDREN (0x0080) | RDW_UPDATENOW (0x0100)
+            ctypes.windll.user32.RedrawWindow(hwnd, None, None, 0x0181)
+    except Exception:
+        pass
+
+
 def _flush_scroll_entry(entry: dict):
-    """Terapkan akumulasi scroll sekali per frame (~60fps) agar CTkScrollableFrame bebas ghosting."""
+    """Terapkan akumulasi scroll sekali per frame (~60fps) agar bebas ghosting."""
     entry["flush_after"] = None
+    custom_target = entry.get("custom_target")
+    if custom_target is not None:
+        if not _widget_exists(custom_target):
+            return
+        dx = entry["accum_x"]
+        dy = entry["accum_y"]
+        entry["accum_x"] = 0.0
+        entry["accum_y"] = 0.0
+        if dx != 0.0 or dy != 0.0:
+            try:
+                moved = custom_target.scroll_by_pixels(dx, dy)
+            except tk.TclError:
+                return
+            if moved:
+                on_scroll = entry.get("on_scroll")
+                if on_scroll:
+                    try:
+                        on_scroll()
+                    except Exception:
+                        pass
+        return
+
     canvas: tk.Canvas = entry["canvas"]
     if not _widget_exists(canvas):
         return
@@ -167,6 +203,8 @@ def _flush_scroll_entry(entry: dict):
             canvas.update_idletasks()
         except tk.TclError:
             pass
+        if entry.get("coalesce"):
+            _win32_redraw_widget(canvas)
         on_scroll = entry.get("on_scroll")
         if on_scroll:
             try:
@@ -177,6 +215,21 @@ def _flush_scroll_entry(entry: dict):
 
 def _apply_scroll_px(entry: dict, px_x: float = 0.0, px_y: float = 0.0):
     """Terapkan perpindahan scroll dalam piksel halus dengan akumulator sub-piksel."""
+    custom_target = entry.get("custom_target")
+    if custom_target is not None:
+        if not _widget_exists(custom_target):
+            return
+        if px_y != 0.0:
+            entry["accum_y"] += px_y
+        if px_x != 0.0:
+            entry["accum_x"] += px_x
+        if entry.get("flush_after") is None and (abs(entry["accum_y"]) >= 0.5 or abs(entry["accum_x"]) >= 0.5):
+            try:
+                entry["flush_after"] = custom_target.after(12, lambda e=entry: _flush_scroll_entry(e))
+            except tk.TclError:
+                pass
+        return
+
     canvas: tk.Canvas = entry["canvas"]
     orientation: str = entry["orientation"]
 
@@ -317,6 +370,194 @@ def _ensure_global_scroll_bindings(root_widget):
         pass
 
 
+class TearFreeScrollFrame(ctk.CTkFrame):
+    """
+    Container scroll vertikal bebas tearing/smearing untuk Windows Tk 9.0 + CustomTkinter.
+
+    Menggantikan `CTkScrollableFrame` (yang memakai `tk.Canvas.yview()` -> Win32 `ScrollWindowEx`
+    `BitBlt` sehingga sering menggandakan/mengiris kartu bersarang saat di-scroll sambil live video).
+    Container ini memotong area pandang lewat native `tk.Frame` viewport dan memindahkan frame
+    konten secara atomik melalui `place(x=0, y=-offset, relwidth=1.0)` + `CTkScrollbar`.
+    """
+
+    def __init__(
+        self,
+        master,
+        fg_color: str = BG_MID,
+        scrollbar_fg_color: str = BG_MID,
+        scrollbar_button_color: str = BORDER,
+        scrollbar_button_hover_color: str = BLUE,
+        on_scroll=None,
+        **kwargs,
+    ):
+        super().__init__(master, fg_color=fg_color, corner_radius=0, **kwargs)
+        self._bg_hex = fg_color if isinstance(fg_color, str) else BG_MID
+        self._on_scroll_cb = on_scroll
+        self._scroll_y: float = 0.0
+        self._sync_after = None
+        self._redraw_after = None
+
+        self.grid_rowconfigure(0, weight=1)
+        self.grid_columnconfigure(0, weight=1)
+        self.grid_columnconfigure(1, weight=0)
+
+        self._viewport = tk.Frame(
+            self,
+            bg=self._bg_hex,
+            highlightthickness=0,
+            bd=0,
+        )
+        self._viewport.grid(row=0, column=0, sticky="nsew")
+        self._viewport.pack_propagate(False)
+        self._viewport.grid_propagate(False)
+
+        self._scrollbar = ctk.CTkScrollbar(
+            self,
+            orientation="vertical",
+            command=self._on_scrollbar_cmd,
+            fg_color=scrollbar_fg_color,
+            button_color=scrollbar_button_color,
+            button_hover_color=scrollbar_button_hover_color,
+        )
+        self._scrollbar.grid(row=0, column=1, sticky="ns", padx=(0, 2), pady=4)
+
+        self.content = ctk.CTkFrame(
+            self._viewport,
+            fg_color=fg_color,
+            corner_radius=0,
+        )
+        tk.Widget.place(self.content, x=0, y=0, relwidth=1.0)
+
+        self._viewport.bind("<Configure>", self._schedule_sync, add="+")
+        self.content.bind("<Configure>", self._schedule_sync, add="+")
+        self.bind("<Destroy>", self._on_destroy, add="+")
+        self._schedule_sync()
+
+    def _on_destroy(self, event=None):
+        if event is not None and event.widget is not self:
+            return
+        for attr in ("_sync_after", "_redraw_after"):
+            aid = getattr(self, attr, None)
+            if aid is not None:
+                try:
+                    self.after_cancel(aid)
+                except tk.TclError:
+                    pass
+                setattr(self, attr, None)
+
+    def _metrics(self) -> tuple[int, int, int]:
+        try:
+            vh = max(1, int(self._viewport.winfo_height()))
+            ch = max(1, int(self.content.winfo_reqheight()))
+        except tk.TclError:
+            return 1, 1, 0
+        max_scroll = max(0, ch - vh)
+        return vh, ch, max_scroll
+
+    def _schedule_sync(self, _event=None):
+        if self._sync_after is not None:
+            return
+        try:
+            self._sync_after = self.after(15, self.refresh_layout)
+        except tk.TclError:
+            pass
+
+    def _schedule_settled_redraw(self):
+        if sys.platform != "win32":
+            return
+        if self._redraw_after is not None:
+            try:
+                self.after_cancel(self._redraw_after)
+            except tk.TclError:
+                pass
+        try:
+            self._redraw_after = self.after(45, self._run_settled_redraw)
+        except tk.TclError:
+            self._redraw_after = None
+
+    def _run_settled_redraw(self):
+        self._redraw_after = None
+        _win32_redraw_widget(self._viewport)
+
+    def refresh_layout(self):
+        """Sinkronkan batas scroll & posisi thumb scrollbar saat ukuran/isi berubah."""
+        self._sync_after = None
+        if not _widget_exists(self) or not _widget_exists(self._viewport) or not _widget_exists(self.content):
+            return
+        vh, ch, max_scroll = self._metrics()
+        clamped = max(0.0, min(float(max_scroll), self._scroll_y))
+        self._scroll_y = clamped
+        try:
+            tk.Widget.place(self.content, x=0, y=-int(round(self._scroll_y)), relwidth=1.0)
+            if max_scroll <= 0 or ch <= vh:
+                self._scrollbar.set(0.0, 1.0)
+            else:
+                first = self._scroll_y / float(ch)
+                last = min(1.0, (self._scroll_y + float(vh)) / float(ch))
+                self._scrollbar.set(first, last)
+        except tk.TclError:
+            pass
+
+    def _apply_scroll_y(self, new_y: float) -> bool:
+        if not _widget_exists(self) or not _widget_exists(self._viewport) or not _widget_exists(self.content):
+            return False
+        vh, ch, max_scroll = self._metrics()
+        if max_scroll <= 0:
+            if self._scroll_y != 0.0:
+                self._scroll_y = 0.0
+                self.refresh_layout()
+            return False
+
+        clamped = max(0.0, min(float(max_scroll), float(new_y)))
+        old_px = int(round(self._scroll_y))
+        new_px = int(round(clamped))
+        self._scroll_y = clamped
+        if new_px == old_px:
+            return False
+
+        try:
+            tk.Widget.place(self.content, x=0, y=-new_px, relwidth=1.0)
+            first = clamped / float(ch)
+            last = min(1.0, (clamped + float(vh)) / float(ch))
+            self._scrollbar.set(first, last)
+            self._viewport.update_idletasks()
+        except tk.TclError:
+            return False
+
+        self._schedule_settled_redraw()
+        if self._on_scroll_cb:
+            try:
+                self._on_scroll_cb()
+            except Exception:
+                pass
+        return True
+
+    def scroll_by_pixels(self, _px_x: float = 0.0, px_y: float = 0.0) -> bool:
+        """Geser posisi vertikal dalam satuan piksel (dipanggil oleh bind_smooth_scroll)."""
+        if px_y == 0.0:
+            return False
+        return self._apply_scroll_y(self._scroll_y + px_y)
+
+    def _on_scrollbar_cmd(self, action: str, *args):
+        vh, ch, max_scroll = self._metrics()
+        if max_scroll <= 0:
+            return
+        if action == "moveto" and args:
+            try:
+                frac = float(args[0])
+            except ValueError:
+                return
+            self._apply_scroll_y(frac * float(ch))
+        elif action == "scroll" and len(args) >= 2:
+            try:
+                amount = int(args[0])
+            except ValueError:
+                return
+            what = str(args[1]).lower()
+            step = float(vh) * 0.85 if what.startswith("page") else 42.0
+            self._apply_scroll_y(self._scroll_y + amount * step)
+
+
 def bind_smooth_scroll(
     target,
     orientation: str = "vertical",
@@ -325,22 +566,30 @@ def bind_smooth_scroll(
     on_scroll=None,
 ):
     """Aktifkan scroll halus untuk touchpad (Windows/macOS) dan mouse wheel."""
+    is_custom_scroll = hasattr(target, "scroll_by_pixels") and isinstance(target, tk.Widget)
     is_ctk_scroll = isinstance(target, ctk.CTkScrollableFrame)
-    if is_ctk_scroll:
+    if is_custom_scroll:
+        canvas = target
+        scroll_container = container or target
+    elif is_ctk_scroll:
         canvas = target._parent_canvas
         scroll_container = container or target._parent_frame
         orientation = getattr(target, "_orientation", orientation)
+        # Matikan handler <MouseWheel> bawaan CTkScrollableFrame secara nyata (mencegah double-scroll & tearing)
         target._mouse_wheel_all = lambda _event: None
+        if hasattr(target, "_check_if_valid_scroll"):
+            target._check_if_valid_scroll = lambda _widget: False
     elif isinstance(target, tk.Canvas):
         canvas = target
         scroll_container = container or target
     else:
         return
 
-    try:
-        canvas.configure(yscrollincrement=1, xscrollincrement=1)
-    except tk.TclError:
-        pass
+    if not is_custom_scroll:
+        try:
+            canvas.configure(yscrollincrement=1, xscrollincrement=1)
+        except tk.TclError:
+            pass
 
     for existing in _REGISTERED_SCROLLERS:
         if existing["canvas"] is canvas:
@@ -349,6 +598,7 @@ def bind_smooth_scroll(
             existing["speed"] = speed
             existing["on_scroll"] = on_scroll
             existing["coalesce"] = is_ctk_scroll
+            existing["custom_target"] = target if is_custom_scroll else None
             return
 
     entry = {
@@ -360,6 +610,7 @@ def bind_smooth_scroll(
         "accum_y": 0.0,
         "on_scroll": on_scroll,
         "coalesce": is_ctk_scroll,
+        "custom_target": target if is_custom_scroll else None,
         "flush_after": None,
     }
     _REGISTERED_SCROLLERS.append(entry)

@@ -252,12 +252,17 @@
             <div class="templates-divider"></div>
 
             <div class="studio-title-group">
-              <span class="studio-title-text">Pro Studio</span>
-              <span class="studio-live-tag">LIVE STUDIO</span>
+              <span id="studio-title-text" class="studio-title-text">Pro Studio</span>
+              <span id="studio-live-tag" class="studio-live-tag">LIVE STUDIO</span>
             </div>
           </div>
 
           <div class="studio-top-right">
+            <div id="together-guest-chip" class="studio-guest-chip waiting" style="display: none;">
+              <span id="together-guest-dot" class="guest-dot waiting"></span>
+              <span id="together-guest-text">Menunggu Guest...</span>
+            </div>
+
             <div class="camera-select-group">
               <label for="studio-camera-select" class="camera-select-label">Perangkat Kamera</label>
               <div class="camera-select-shell">
@@ -307,71 +312,156 @@
             </div>
           </div>
 
-          <!-- Right Sidebar (Inspired directly by SS2!) -->
+          <!-- Right Sidebar (Midnight Studio — Solo & Play Together Unified) -->
           <aside class="studio-sidebar">
-            <!-- Card 1: TEMPLATE TERPILIH (Exact SS2 layout) -->
-            <div class="sidebar-card">
-              <div class="section-eyebrow">TEMPLATE TERPILIH</div>
-              <div class="selected-tpl-row">
-                <img id="studio-tpl-thumb" class="selected-tpl-thumb" src="" alt="Thumbnail template" />
-                <div class="selected-tpl-info">
-                  <div id="studio-tpl-name" class="selected-tpl-name">Template</div>
-                  <div id="studio-tpl-shots-text" class="selected-tpl-meta">Jumlah jepretan: 3 kali</div>
-                  <div id="studio-shot-pills" class="shot-pills-row"></div>
+            <div class="studio-sidebar-cards">
+              <!-- Card 0 (Play Together only): UNDANG TEMAN & QR -->
+              <div id="together-invite-card" class="sidebar-card together-only-card" style="display: none;">
+                <div class="together-card-head">
+                  <div class="section-eyebrow">UNDANG TEMAN</div>
+                  <span id="together-tunnel-pill" class="together-tunnel-pill connecting">Menghubungkan...</span>
+                </div>
+
+                <input id="together-link-input" type="text" class="studio-input together-link-input" readonly value="Menyiapkan link room..." aria-label="Link room Play Together" />
+
+                <div class="together-link-actions">
+                  <button id="btn-tog-copy" type="button" class="btn-tog-primary">
+                    <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" aria-hidden="true">
+                      <rect x="9" y="9" width="13" height="13" rx="2" />
+                      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                    </svg>
+                    <span>Salin Link</span>
+                  </button>
+                  <button id="btn-tog-retry" type="button" class="btn-tog-ghost" title="Hubungkan ulang tunnel HTTPS">
+                    <span>Ulang</span>
+                  </button>
+                  <button id="btn-tog-local" type="button" class="btn-tog-ghost" title="Buka halaman Guest di browser lokal">
+                    <span>Tes</span>
+                  </button>
+                </div>
+
+                <div class="together-qr-row">
+                  <div class="together-qr-box">
+                    <img id="together-qr-img" class="together-qr-img" src="" alt="QR Room Play Together" />
+                  </div>
+                  <div class="together-qr-info">
+                    <div class="together-qr-title">Scan dari HP Teman</div>
+                    <div class="together-qr-sub">Buka kamera HP atau salin link di atas untuk langsung bergabung.</div>
+                    <div id="together-room-code" class="together-room-code">ROOM #------</div>
+                  </div>
                 </div>
               </div>
-            </div>
 
-            <!-- Card 2: PENGATURAN SESI -->
-            <div class="sidebar-card">
-              <div class="section-eyebrow">PENGATURAN SESI</div>
-
-              <div class="field-label">
-                <span>Timer hitung mundur</span>
-                <span class="field-hint">2–10 detik</span>
+              <!-- Card 1: TEMPLATE TERPILIH -->
+              <div class="sidebar-card">
+                <div class="section-eyebrow">TEMPLATE TERPILIH</div>
+                <div class="selected-tpl-row">
+                  <img id="studio-tpl-thumb" class="selected-tpl-thumb" src="" alt="Thumbnail template" />
+                  <div class="selected-tpl-info">
+                    <div id="studio-tpl-name" class="selected-tpl-name">Template</div>
+                    <div id="studio-tpl-shots-text" class="selected-tpl-meta">Jumlah jepretan: 3 kali</div>
+                    <div id="studio-tpl-mode-text" class="selected-tpl-mode" style="display: none;">Mode: 1 Frame Split-2</div>
+                    <div id="studio-shot-pills" class="shot-pills-row"></div>
+                  </div>
+                </div>
               </div>
 
-              <div class="timer-pills-row">
-                <button type="button" class="timer-pill" data-timer="3">3s</button>
-                <button type="button" class="timer-pill" data-timer="5">5s</button>
-                <button type="button" class="timer-pill" data-timer="8">8s</button>
-              </div>
+              <!-- Card 2 (Play Together only): BACKGROUND BERSAMA -->
+              <div id="together-bg-card" class="sidebar-card together-only-card" style="display: none;">
+                <div class="section-eyebrow">BACKGROUND BERSAMA</div>
 
-              <div class="timer-stepper">
-                <button id="btn-timer-minus" type="button" class="stepper-btn" aria-label="Kurangi timer">−</button>
-                <input id="studio-timer-input" type="number" class="timer-input" min="2" max="10" value="6" />
-                <button id="btn-timer-plus" type="button" class="stepper-btn" aria-label="Tambah timer">+</button>
-                <span class="timer-unit">detik</span>
-              </div>
-
-              <div style="display:flex; flex-direction:column; gap:5px; margin-top:2px;">
-                <label for="studio-owner-input" class="field-label">
-                  <span>Nama sesi</span>
-                  <span class="field-hint">Opsional</span>
+                <label class="toggle-row">
+                  <div class="toggle-text-wrap">
+                    <span class="toggle-title">Hilangkan Background</span>
+                    <span class="toggle-sub">Gabung berdua dalam 1 tempat</span>
+                  </div>
+                  <span class="switch-shell">
+                    <input id="together-bg-check" type="checkbox" />
+                    <span class="switch-track"></span>
+                  </span>
                 </label>
-                <input id="studio-owner-input" type="text" class="studio-input" placeholder="Biarkan kosong untuk guest" maxlength="32" />
+
+                <div id="together-bg-unavail" class="together-bg-warn" style="display: none;">
+                  Model AI penghapus background tidak ditemukan di folder models/.
+                </div>
+
+                <div id="together-bg-picker" class="together-bg-picker" style="display: none;">
+                  <label for="together-bg-select" class="field-label">
+                    <span>Pilih Background</span>
+                  </label>
+                  <div class="camera-select-shell together-bg-select-shell">
+                    <select id="together-bg-select" class="camera-select"></select>
+                    <div class="camera-select-chevron" aria-hidden="true">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="6 9 12 15 18 9" />
+                      </svg>
+                    </div>
+                  </div>
+
+                  <div class="together-bg-preview-row">
+                    <img id="together-bg-thumb" class="together-bg-thumb" src="" alt="Preview background bersama" />
+                    <div class="together-bg-btns">
+                      <label class="btn-tog-ghost together-file-btn">
+                        <span>Pilih Gambar...</span>
+                        <input id="together-bg-file" type="file" accept="image/*" hidden />
+                      </label>
+                      <button id="btn-tog-bg-reload" type="button" class="btn-tog-ghost">Muat Ulang Folder</button>
+                    </div>
+                  </div>
+                </div>
               </div>
 
-              <label class="toggle-row">
-                <div class="toggle-text-wrap">
-                  <span class="toggle-title">Challenge Pose</span>
-                  <span class="toggle-sub">Tampilkan tantangan pose acak</span>
+              <!-- Card 3: PENGATURAN SESI -->
+              <div class="sidebar-card">
+                <div class="section-eyebrow">PENGATURAN SESI</div>
+
+                <div class="field-label">
+                  <span>Timer hitung mundur</span>
+                  <span class="field-hint">2–10 detik</span>
                 </div>
-                <span class="switch-shell">
-                  <input id="studio-challenge-check" type="checkbox" />
-                  <span class="switch-track"></span>
-                </span>
-              </label>
+
+                <div class="timer-pills-row">
+                  <button type="button" class="timer-pill" data-timer="3">3s</button>
+                  <button type="button" class="timer-pill" data-timer="5">5s</button>
+                  <button type="button" class="timer-pill" data-timer="8">8s</button>
+                </div>
+
+                <div class="timer-stepper">
+                  <button id="btn-timer-minus" type="button" class="stepper-btn" aria-label="Kurangi timer">−</button>
+                  <input id="studio-timer-input" type="number" class="timer-input" min="2" max="10" value="6" />
+                  <button id="btn-timer-plus" type="button" class="stepper-btn" aria-label="Tambah timer">+</button>
+                  <span class="timer-unit">detik</span>
+                </div>
+
+                <div style="display:flex; flex-direction:column; gap:5px; margin-top:2px;">
+                  <label for="studio-owner-input" class="field-label">
+                    <span id="studio-owner-label">Nama sesi</span>
+                    <span class="field-hint">Opsional</span>
+                  </label>
+                  <input id="studio-owner-input" type="text" class="studio-input" placeholder="Biarkan kosong untuk guest" maxlength="32" />
+                </div>
+
+                <label class="toggle-row">
+                  <div class="toggle-text-wrap">
+                    <span class="toggle-title">Challenge Pose</span>
+                    <span class="toggle-sub">Tampilkan tantangan pose acak</span>
+                  </div>
+                  <span class="switch-shell">
+                    <input id="studio-challenge-check" type="checkbox" />
+                    <span class="switch-track"></span>
+                  </span>
+                </label>
+              </div>
             </div>
 
-            <!-- Clean Action Stack (Zero Emojis) -->
+            <!-- Clean Action Stack (Pinned at Bottom, Zero Emojis) -->
             <div class="studio-actions">
               <button id="btn-studio-start" type="button" class="btn-studio-start">
                 <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
                   <circle cx="12" cy="12" r="9" />
                   <circle cx="12" cy="12" r="3.5" fill="currentColor" stroke="none" />
                 </svg>
-                <span>Mulai Sesi Foto</span>
+                <span id="btn-studio-start-label">Mulai Sesi Foto</span>
               </button>
 
               <button id="btn-studio-cancel" type="button" class="btn-studio-cancel" disabled>
@@ -410,7 +500,7 @@
         <footer class="studio-statusbar">
           <div class="status-left">
             <img src="/assets/fotoskuy_icon.png" alt="" />
-            <span>FotoSkuy Studio · Simpan otomatis · Unduh instan via QR</span>
+            <span id="studio-statusbar-brand">FotoSkuy Studio · Simpan otomatis · Unduh instan via QR</span>
           </div>
           <div class="status-right">
             <span id="studio-status-dot" class="status-dot"></span>

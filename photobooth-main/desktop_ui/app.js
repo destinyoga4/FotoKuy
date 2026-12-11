@@ -20,6 +20,11 @@
     sessionPhase: 'idle',
     lastState: null,
     pollTimer: null,
+    togetherPollTimer: null,
+    togetherActive: false,
+    togetherData: null,
+    togetherBgSig: '',
+    togetherOwnerTimer: null,
     streamActive: false,
     qrUrl: '',
     stickers: [],
@@ -70,7 +75,8 @@
 
     if (prev === 'studio' && name !== 'studio') {
       detachCameraStream();
-      if (state.sessionPhase === 'idle') {
+      stopTogetherPolling();
+      if (state.sessionPhase === 'idle' && !state.togetherActive) {
         apiPost('/api/camera/stop').catch(() => {});
       }
     }
@@ -84,6 +90,9 @@
           applySessionState(s);
         })
         .catch(() => {});
+      if (state.togetherActive) {
+        ensureTogetherPolling();
+      }
     }
   }
 
@@ -296,6 +305,79 @@
     }
   }
 
+  function openExternalUrl(url) {
+    if (!url) return;
+    if (window.pywebview?.api?.open_external_url) {
+      window.pywebview.api.open_external_url(url);
+    } else {
+      apiPost('/api/open-url', { url }).catch(() => {});
+    }
+  }
+
+  function setStudioTogetherLayout(isTogether) {
+    const show = !!isTogether;
+    const toggleDisp = (id, val) => {
+      const el = $(id);
+      if (el) el.style.display = val;
+    };
+    toggleDisp('together-guest-chip', show ? 'inline-flex' : 'none');
+    toggleDisp('together-invite-card', show ? 'flex' : 'none');
+    toggleDisp('together-bg-card', show ? 'flex' : 'none');
+    toggleDisp('studio-tpl-mode-text', show ? 'block' : 'none');
+
+    const titleEl = $('studio-title-text');
+    if (titleEl) titleEl.textContent = show ? 'Play Together' : 'Pro Studio';
+    const tagEl = $('studio-live-tag');
+    if (tagEl && !show) tagEl.textContent = 'LIVE STUDIO';
+    const ownerLbl = $('studio-owner-label');
+    if (ownerLbl) ownerLbl.textContent = show ? 'Nama host' : 'Nama sesi';
+    const startLbl = $('btn-studio-start-label');
+    if (startLbl) startLbl.textContent = show ? 'Mulai Foto Bersama' : 'Mulai Sesi Foto';
+    const brandEl = $('studio-statusbar-brand');
+    if (brandEl) {
+      brandEl.textContent = show
+        ? 'FotoSkuy Play Together · WebRTC 30fps · Unduh instan via QR'
+        : 'FotoSkuy Studio · Simpan otomatis · Unduh instan via QR';
+    }
+  }
+
+  function ensureTogetherPolling() {
+    if (state.togetherPollTimer) return;
+    state.togetherPollTimer = setInterval(async () => {
+      if (!state.togetherActive || state.screen !== 'studio') {
+        stopTogetherPolling();
+        return;
+      }
+      if (state.pollTimer) return; // fast capture polling already active
+      try {
+        const s = await apiGet('/api/session/state');
+        applySessionState(s);
+      } catch {
+        // transient network hiccup
+      }
+    }, 900);
+  }
+
+  function stopTogetherPolling() {
+    if (state.togetherPollTimer) {
+      clearInterval(state.togetherPollTimer);
+      state.togetherPollTimer = null;
+    }
+  }
+
+  async function leaveTogetherStudio(targetScreen = 'preview-template') {
+    stopTogetherPolling();
+    stopPolling();
+    state.togetherActive = false;
+    state.togetherData = null;
+    state.togetherBgSig = '';
+    setStudioTogetherLayout(false);
+    await apiPost('/api/together/close').catch(() => {});
+    await apiPost('/api/camera/stop').catch(() => {});
+    state.sessionPhase = 'idle';
+    showScreen(targetScreen);
+  }
+
   async function useSelectedTemplate() {
     const tpl = state.selectedTemplate;
     if (!tpl) return;
@@ -306,24 +388,33 @@
       btn.disabled = true;
       const ownerName = ($('preview-host-name')?.value || '').trim();
       try {
-        const res = await apiPost('/api/together/launch', {
+        const s = await apiPost('/api/together/open', {
           template_id: tpl.id,
           owner_name: ownerName,
         });
-        showToast(
-          res.already_open
-            ? 'Jendela Play Together sudah terbuka.'
-            : `Membuka Room Play Together untuk "${tpl.name}"...`,
-          'success'
-        );
+        const ownerInput = $('studio-owner-input');
+        if (ownerInput) ownerInput.value = ownerName;
+        syncStudioTemplateCard(tpl);
+        applySessionState(s);
+        showScreen('studio');
+        loadCameras();
+        ensureTogetherPolling();
+        const rid = s.together?.room_id ? ` #${s.together.room_id}` : '';
+        showToast(`Room Play Together${rid} siap! Bagikan link atau QR ke teman.`, 'success');
       } catch (err) {
         showToast(`Gagal membuka Play Together: ${err.message}`, 'error');
       } finally {
-        setTimeout(() => { btn.disabled = false; }, 1200);
+        btn.disabled = false;
       }
       return;
     }
 
+    if (state.togetherActive) {
+      await apiPost('/api/together/close').catch(() => {});
+      state.togetherActive = false;
+      state.togetherData = null;
+    }
+    setStudioTogetherLayout(false);
     syncStudioTemplateCard(tpl);
     showScreen('studio');
     loadCameras();
@@ -414,6 +505,141 @@
     }
   }
 
+  function applyTogetherState(tog, busy) {
+    if (!tog || !tog.active) {
+      if (state.togetherActive) {
+        state.togetherActive = false;
+        state.togetherData = null;
+        state.togetherBgSig = '';
+        stopTogetherPolling();
+        setStudioTogetherLayout(false);
+      }
+      return;
+    }
+
+    state.togetherActive = true;
+    state.togetherData = tog;
+    setStudioTogetherLayout(true);
+
+    const roomTag = `ROOM #${tog.room_id || '------'}`;
+    const liveTag = $('studio-live-tag');
+    if (liveTag) liveTag.textContent = roomTag;
+    const roomCode = $('together-room-code');
+    if (roomCode) roomCode.textContent = roomTag;
+
+    // Guest status chip in topbar
+    const chip = $('together-guest-chip');
+    const gdot = $('together-guest-dot');
+    const gtxt = $('together-guest-text');
+    let tone = 'waiting';
+    if (tog.transport === 'webrtc') tone = 'online';
+    else if (tog.transport === 'websocket') tone = 'ws';
+    if (chip) chip.className = `studio-guest-chip ${tone}`;
+    if (gdot) gdot.className = `guest-dot ${tone}`;
+    if (gtxt) gtxt.textContent = tog.transport_label || 'Menunggu Guest...';
+
+    // Tunnel status pill & controls
+    const tpill = $('together-tunnel-pill');
+    if (tpill) {
+      const tState = tog.tunnel_state || 'connecting';
+      tpill.className = `together-tunnel-pill ${tState}`;
+      tpill.textContent =
+        tState === 'online'
+          ? 'HTTPS Online'
+          : tState === 'local'
+            ? 'LAN Lokal'
+            : 'Menghubungkan...';
+      tpill.title = tog.tunnel_status || '';
+    }
+    const retryBtn = $('btn-tog-retry');
+    if (retryBtn) retryBtn.disabled = busy || tog.tunnel_state === 'connecting';
+
+    const linkInp = $('together-link-input');
+    if (linkInp && document.activeElement !== linkInp && tog.share_url && linkInp.value !== tog.share_url) {
+      linkInp.value = tog.share_url;
+    }
+    const qrImg = $('together-qr-img');
+    if (qrImg && tog.qr_data_url && qrImg.getAttribute('src') !== tog.qr_data_url) {
+      qrImg.src = tog.qr_data_url;
+    }
+
+    // Template mode & HUD caption
+    const modeText = tog.bg_enabled
+      ? `Mode: 1 Tempat (${tog.bg_name || 'Studio'})`
+      : 'Mode: 1 Frame Split-2';
+    const modeEl = $('studio-tpl-mode-text');
+    if (modeEl) modeEl.textContent = modeText;
+
+    const tplName = state.selectedTemplate?.name || 'Template';
+    const hudTpl = $('hud-tpl-label');
+    if (hudTpl) {
+      hudTpl.textContent = tog.bg_enabled
+        ? `${tplName} · 1 Tempat`
+        : `${tplName} · Split-2`;
+    }
+
+    // Background Bersama card
+    const bgCard = $('together-bg-card');
+    if (bgCard) bgCard.classList.toggle('together-bg-card-active', !!tog.bg_enabled);
+
+    const bgChk = $('together-bg-check');
+    if (bgChk) {
+      bgChk.checked = !!tog.bg_enabled;
+      bgChk.disabled = !tog.bg_available || busy;
+    }
+    const bgWarn = $('together-bg-unavail');
+    if (bgWarn) bgWarn.style.display = tog.bg_available ? 'none' : 'block';
+
+    const bgPicker = $('together-bg-picker');
+    if (bgPicker) bgPicker.style.display = tog.bg_enabled && tog.bg_available ? 'flex' : 'none';
+
+    const bgSel = $('together-bg-select');
+    if (bgSel) {
+      const list = Array.isArray(tog.backgrounds) ? tog.backgrounds : [];
+      const sig = list.map((b) => `${b.id}:${b.label}`).join('|');
+      if (sig !== state.togetherBgSig) {
+        state.togetherBgSig = sig;
+        bgSel.innerHTML = '';
+        if (!list.length) {
+          const opt = document.createElement('option');
+          opt.value = '';
+          opt.textContent = '(Belum ada gambar latar)';
+          bgSel.appendChild(opt);
+        } else {
+          for (const item of list) {
+            const opt = document.createElement('option');
+            opt.value = item.id;
+            opt.textContent = item.label;
+            bgSel.appendChild(opt);
+          }
+        }
+      }
+      if (document.activeElement !== bgSel && tog.bg_selected_id) {
+        bgSel.value = tog.bg_selected_id;
+      }
+      bgSel.disabled = busy;
+    }
+    const bgFile = $('together-bg-file');
+    if (bgFile) bgFile.disabled = busy;
+    const bgReload = $('btn-tog-bg-reload');
+    if (bgReload) bgReload.disabled = busy;
+
+    const bgThumb = $('together-bg-thumb');
+    if (bgThumb && tog.bg_thumb_url && bgThumb.getAttribute('src') !== tog.bg_thumb_url) {
+      bgThumb.src = tog.bg_thumb_url;
+    }
+
+    // Shot pills progress (emerald for completed, blue for active take)
+    const pills = $('studio-shot-pills')?.querySelectorAll('.shot-pill') || [];
+    const completed = Number(tog.completed_takes || 0);
+    const activeTake = Number(tog.active_take || 0);
+    pills.forEach((pill, i) => {
+      const idx1 = i + 1;
+      pill.classList.toggle('done', idx1 <= completed);
+      pill.classList.toggle('active', idx1 > completed && idx1 === activeTake);
+    });
+  }
+
   function applySessionState(s) {
     if (!s) return;
     const prevPhase = state.sessionPhase;
@@ -456,12 +682,18 @@
     $('studio-challenge-check').disabled = busy;
     document.querySelectorAll('.timer-pill').forEach((b) => (b.disabled = busy));
 
-    // Highlight circular shot pills based on captured progress
-    const pills = $('studio-shot-pills')?.querySelectorAll('.shot-pill') || [];
-    const doneCount = Number(s.captured_count || 0);
-    pills.forEach((pill, i) => {
-      pill.classList.toggle('active', busy && i < doneCount);
-    });
+    // Sync Play Together state or Solo shot pills
+    if (s.together && s.together.active) {
+      applyTogetherState(s.together, busy);
+    } else {
+      applyTogetherState(null, busy);
+      const pills = $('studio-shot-pills')?.querySelectorAll('.shot-pill') || [];
+      const doneCount = Number(s.captured_count || 0);
+      pills.forEach((pill, i) => {
+        pill.classList.remove('done');
+        pill.classList.toggle('active', busy && i < doneCount);
+      });
+    }
 
     const cancelBtn = $('btn-studio-cancel');
     cancelBtn.disabled = !busy;
@@ -511,6 +743,13 @@
     if (!state.selectedTemplate) {
       showToast('Pilih template terlebih dahulu.', 'error');
       return;
+    }
+    if (state.togetherActive && state.togetherData && !state.togetherData.guest_connected) {
+      const ok = window.confirm(
+        'Teman (Guest) belum terhubung ke room ini.\n\n' +
+          'Klik OK untuk tetap foto sekarang (sisi Guest akan kosong), atau Batal untuk menunggu teman masuk lewat link/QR.'
+      );
+      if (!ok) return;
     }
     try {
       const payload = {
@@ -579,7 +818,12 @@
     }
 
     const tplName = s.template ? s.template.name : 'FotoSkuy';
-    $('result-meta-badge').textContent = `${tplName} · ${s.selected_scale || 1}x`;
+    const metaBadge = $('result-meta-badge');
+    const isTog = !!(s.together && s.together.active);
+    metaBadge.className = `mode-badge ${isTog ? 'together' : 'solo'}`;
+    metaBadge.textContent = isTog
+      ? `Play Together · ${tplName} · ${s.selected_scale || 1}x`
+      : `${tplName} · ${s.selected_scale || 1}x`;
 
     const strip = $('result-retake-strip');
     strip.innerHTML = '';
@@ -1531,6 +1775,8 @@
         if (state.screen === 'studio') {
           if (['capturing', 'retaking'].includes(state.sessionPhase)) {
             cancelCaptureSession();
+          } else if (state.togetherActive) {
+            leaveTogetherStudio('preview-template');
           } else {
             showScreen('preview-template');
           }
@@ -1615,10 +1861,102 @@
     $('btn-preview-tpl-back').addEventListener('click', () => showScreen('templates'));
     $('btn-use-template').addEventListener('click', useSelectedTemplate);
 
-    // Pro Studio Screen
+    // Pro Studio & Play Together Screen
     $('btn-studio-back').addEventListener('click', () => {
       if (['capturing', 'retaking'].includes(state.sessionPhase)) return;
-      showScreen('preview-template');
+      if (state.togetherActive) {
+        leaveTogetherStudio('preview-template');
+      } else {
+        showScreen('preview-template');
+      }
+    });
+    $('btn-tog-copy').addEventListener('click', async () => {
+      const url = state.togetherData?.share_url || $('together-link-input')?.value || '';
+      if (!url || !url.startsWith('http')) return;
+      try {
+        await navigator.clipboard.writeText(url);
+      } catch {
+        const inp = $('together-link-input');
+        if (inp) {
+          inp.select();
+          document.execCommand('copy');
+        }
+      }
+      const btnSpan = $('btn-tog-copy')?.querySelector('span');
+      if (btnSpan) {
+        btnSpan.textContent = 'Tersalin';
+        setTimeout(() => { btnSpan.textContent = 'Salin Link'; }, 1600);
+      }
+      showToast('Link room Play Together disalin!', 'success');
+    });
+    $('btn-tog-retry').addEventListener('click', async () => {
+      try {
+        const s = await apiPost('/api/together/retry-tunnel');
+        applySessionState(s);
+        showToast('Menghubungkan ulang tunnel HTTPS...');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+    $('btn-tog-local').addEventListener('click', () => {
+      const url = state.togetherData?.local_url || state.togetherData?.share_url;
+      if (url) openExternalUrl(url);
+    });
+    $('together-bg-check').addEventListener('change', async (e) => {
+      try {
+        const s = await apiPost('/api/together/background', { enabled: !!e.target.checked });
+        applySessionState(s);
+      } catch (err) {
+        e.target.checked = !e.target.checked;
+        showToast(err.message, 'error');
+      }
+    });
+    $('together-bg-select').addEventListener('change', async (e) => {
+      const bgId = e.target.value;
+      if (!bgId) return;
+      try {
+        const s = await apiPost('/api/together/background', { bg_id: bgId, enabled: true });
+        applySessionState(s);
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+    $('together-bg-file').addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = async () => {
+        try {
+          const s = await apiPost('/api/together/background', {
+            custom_image_data: String(reader.result || ''),
+            custom_name: file.name,
+            enabled: true,
+          });
+          applySessionState(s);
+          showToast(`Background "${file.name}" diterapkan`, 'success');
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      };
+      reader.readAsDataURL(file);
+      e.target.value = '';
+    });
+    $('btn-tog-bg-reload').addEventListener('click', async () => {
+      try {
+        const s = await apiPost('/api/together/background', { reload: true });
+        applySessionState(s);
+        showToast('Daftar background dimuat ulang');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+    $('studio-owner-input').addEventListener('input', (e) => {
+      if (!state.togetherActive) return;
+      clearTimeout(state.togetherOwnerTimer);
+      const val = e.target.value;
+      state.togetherOwnerTimer = setTimeout(() => {
+        apiPost('/api/together/owner', { owner_name: val }).catch(() => {});
+      }, 380);
     });
     $('studio-camera-select').addEventListener('change', (e) => {
       state.selectedCamera = parseInt(e.target.value, 10) || 0;
@@ -1655,13 +1993,19 @@
     $('btn-result-print').addEventListener('click', openPrintModal);
     $('btn-result-retake-all').addEventListener('click', async () => {
       document.querySelectorAll('.modal-backdrop.open').forEach((m) => m.classList.remove('open'));
-      await apiPost('/api/session/finish', { clear_result: true }).catch(() => {});
+      const s = await apiPost('/api/session/finish', { clear_result: true, close_room: false }).catch(() => null);
       state.sessionPhase = 'idle';
+      if (s) applySessionState(s);
       showScreen('studio');
     });
     $('btn-result-done').addEventListener('click', async () => {
       document.querySelectorAll('.modal-backdrop.open').forEach((m) => m.classList.remove('open'));
-      await apiPost('/api/session/finish', { clear_result: true }).catch(() => {});
+      stopTogetherPolling();
+      await apiPost('/api/session/finish', { clear_result: true, close_room: true }).catch(() => {});
+      await apiPost('/api/camera/stop').catch(() => {});
+      state.togetherActive = false;
+      state.togetherData = null;
+      setStudioTogetherLayout(false);
       state.sessionPhase = 'idle';
       showScreen('home');
     });
@@ -1671,7 +2015,12 @@
     $('btn-qr-back').addEventListener('click', () => closeModal('modal-qr'));
     $('btn-qr-done').addEventListener('click', async () => {
       closeModal('modal-qr');
-      await apiPost('/api/session/finish', { clear_result: true }).catch(() => {});
+      stopTogetherPolling();
+      await apiPost('/api/session/finish', { clear_result: true, close_room: true }).catch(() => {});
+      await apiPost('/api/camera/stop').catch(() => {});
+      state.togetherActive = false;
+      state.togetherData = null;
+      setStudioTogetherLayout(false);
       state.sessionPhase = 'idle';
       showScreen('home');
     });
@@ -1687,12 +2036,7 @@
       }
     });
     $('btn-qr-open').addEventListener('click', () => {
-      if (!state.qrUrl) return;
-      if (window.pywebview?.api?.open_external_url) {
-        window.pywebview.api.open_external_url(state.qrUrl);
-      } else {
-        apiPost('/api/open-url', { url: state.qrUrl }).catch(() => {});
-      }
+      openExternalUrl(state.qrUrl);
     });
 
     // Print Modal

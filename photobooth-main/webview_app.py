@@ -25,6 +25,7 @@ import logging
 from logging.handlers import RotatingFileHandler
 import mimetypes
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -37,16 +38,31 @@ import webbrowser
 import cv2
 import numpy as np
 from PIL import Image
+import qrcode
 
+from background_engine import (
+    BackgroundAsset,
+    load_available_backgrounds,
+    load_background_bgr,
+)
 from camera_engine import (
+    MOTION_MAX_HEIGHT,
+    MOTION_MAX_WIDTH,
+    POSE_CHALLENGES,
+    PRE_ROLL_FRAMES,
     PhotoBoothEngine,
+    _beep,
+    _shrink_motion_frame,
     get_group_guide_box,
     list_available_cameras,
+    overlay_png,
 )
 from filter_engine import FILTER_COUNT, FILTER_NAMES, apply_filter, get_filter_name
 from meme_manager import MemeManager
 from naming import build_paths, new_sid, slug
 from print_manager import PrintError, get_default_printer, list_printers, print_image
+from together_server import TogetherRoom, TogetherServer
+from tunnel_manager import TunnelManager, get_local_ip
 from upscale_engine import AIUpscaler
 from upload_manager import UploadManager
 
@@ -246,6 +262,35 @@ class PhotoboothBackend:
         self._upscaler = AIUpscaler()
         self._together_proc: subprocess.Popen | None = None
 
+        # Native Play Together state (memakai TogetherRoom + TogetherServer + TunnelManager + WebRTC utuh)
+        self._together_room: TogetherRoom | None = None
+        self._together_server: TogetherServer | None = None
+        self._together_tunnel: TunnelManager | None = None
+        self._together_port: int = 0
+        self._together_share_url: str = ""
+        self._together_local_url: str = ""
+        self._together_tunnel_state: str = "idle"  # idle | connecting | online | local
+        self._together_tunnel_status: str = ""
+        self._together_qr_b64: str = ""
+        self._together_bgs: list[BackgroundAsset] = []
+        self._together_custom_bgs: list[dict] = []
+        self._together_bg_selected_id: str = ""
+        self._together_bg_bgr: np.ndarray | None = None
+        self._together_bg_thumb_url: str = ""
+        self._together_latest_host_hd: np.ndarray | None = None
+        self._together_host_seq: int = 0
+        self._together_countdown: str = ""
+        self._together_countdown_take: str = ""
+        self._together_pose: dict | None = None
+        self._together_pose_until: float = 0.0
+        self._together_flash_until: float = 0.0
+        self._together_take_preview: np.ndarray | None = None
+        self._together_take_preview_until: float = 0.0
+        self._together_completed_takes: int = 0
+        self._together_active_take: int = 0
+        self._together_used_poses: list[str] = []
+        self._together_pose_img_cache: dict = {}
+
         # Pre-probe cameras asynchronously at startup so UI opens instantaneously
         self._start_camera_probe_async()
 
@@ -375,7 +420,7 @@ class PhotoboothBackend:
     def start_live_camera(self, camera_index: int | None = None) -> dict:
         old_thread = None
         with self._lock:
-            if self._phase in ("capturing", "retaking"):
+            if self._together_room is None and self._phase in ("capturing", "retaking"):
                 return self.get_state()
             if camera_index is not None:
                 try:
@@ -395,7 +440,7 @@ class PhotoboothBackend:
         self._join_thread_outside_lock(old_thread, timeout=1.5)
 
         with self._lock:
-            if self._phase in ("capturing", "retaking"):
+            if self._together_room is None and self._phase in ("capturing", "retaking"):
                 return self.get_state()
             if self._live_running and self._live_thread and self._live_thread.is_alive():
                 return self.get_state()
@@ -432,8 +477,24 @@ class PhotoboothBackend:
                 with self._lock:
                     self._camera_status = "unavailable"
                     self._camera_error = f"Camera {cam_idx} tidak dapat dibuka. Periksa koneksi webcam."
-                    self._live_running = False
-                self._publish_jpeg(_make_standby_jpeg(f"Camera {cam_idx} tidak terdeteksi"))
+                    room = self._together_room
+                if room is None:
+                    with self._lock:
+                        self._live_running = False
+                    self._publish_jpeg(_make_standby_jpeg(f"Camera {cam_idx} tidak terdeteksi"))
+                    return
+                # Di Play Together, tetap render stage (Guest tetap terlihat walau webcam Host offline)
+                while not self._live_stop_event.is_set():
+                    with self._lock:
+                        cur_room = self._together_room
+                        host_seq = self._together_host_seq
+                    if cur_room is None:
+                        break
+                    stage_bgr = self._render_together_stage_frame(cur_room, None, host_seq)
+                    jpeg = _encode_bgr_jpeg(stage_bgr, quality=76, max_width=900)
+                    if jpeg:
+                        self._publish_jpeg(jpeg)
+                    self._live_stop_event.wait(0.08)
                 return
 
             cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
@@ -462,27 +523,56 @@ class PhotoboothBackend:
                 failed_reads = 0
                 frame = cv2.flip(frame, 1)
 
-                # Downscale live preview ke maks 854px sebelum filter/sticker agar
-                # bilateralFilter (Beauty), CLAHE (Vivid), & Haar cascade tetap 30 FPS ringan
-                fh, fw = frame.shape[:2]
-                if fw > 854:
-                    sc = 854.0 / float(fw)
-                    frame = cv2.resize(
-                        frame,
-                        (854, max(1, int(round(fh * sc)))),
-                        interpolation=cv2.INTER_AREA,
-                    )
-
                 with self._lock:
                     fidx = self._filter_idx
                     meme_on = self._meme_manager.meme_mode
-                if meme_on:
-                    frame = self._meme_manager.apply_meme(frame)
-                frame = apply_filter(frame, fidx)
+                    room = self._together_room
 
-                jpeg = _encode_bgr_jpeg(frame, quality=78, max_width=854)
-                if jpeg:
-                    self._publish_jpeg(jpeg)
+                if room is not None:
+                    # Play Together mode: simpan frame HD terfilter untuk capture, kirim preview ke WebRTC/WS,
+                    # dan komposisikan live stage (Split-2 atau 1 Tempat) langsung ke MJPEG stream.
+                    hd_frame = self._meme_manager.apply_meme(frame) if meme_on else frame
+                    hd_frame = apply_filter(hd_frame, fidx)
+
+                    fh, fw = hd_frame.shape[:2]
+                    if fw > 640:
+                        sc = 640.0 / float(fw)
+                        preview_host = cv2.resize(
+                            hd_frame,
+                            (640, max(1, int(round(fh * sc)))),
+                            interpolation=cv2.INTER_LINEAR,
+                        )
+                    else:
+                        preview_host = hd_frame
+
+                    with self._lock:
+                        self._together_latest_host_hd = hd_frame
+                        self._together_host_seq += 1
+                        host_seq = self._together_host_seq
+
+                    room.send_host_preview(preview_host)
+                    stage_bgr = self._render_together_stage_frame(room, preview_host, host_seq)
+                    jpeg = _encode_bgr_jpeg(stage_bgr, quality=78, max_width=900)
+                    if jpeg:
+                        self._publish_jpeg(jpeg)
+                else:
+                    # Solo Studio mode: downscale maks 854px sebelum filter/sticker agar tetap 30 FPS ringan
+                    fh, fw = frame.shape[:2]
+                    if fw > 854:
+                        sc = 854.0 / float(fw)
+                        frame = cv2.resize(
+                            frame,
+                            (854, max(1, int(round(fh * sc)))),
+                            interpolation=cv2.INTER_AREA,
+                        )
+
+                    if meme_on:
+                        frame = self._meme_manager.apply_meme(frame)
+                    frame = apply_filter(frame, fidx)
+
+                    jpeg = _encode_bgr_jpeg(frame, quality=78, max_width=854)
+                    if jpeg:
+                        self._publish_jpeg(jpeg)
 
                 elapsed = time.monotonic() - t_start
                 sleep_s = max(0.005, 0.033 - elapsed)
@@ -708,13 +798,13 @@ class PhotoboothBackend:
         with self._lock:
             if self._phase in ("capturing", "processing", "retaking"):
                 raise RuntimeError("Sesi foto masih berjalan.")
+            room = self._together_room
             self._selected_template = tpl
             self._owner_name = owner_name
             self._timer_seconds = timer_sec
             self._challenge_mode = challenge_mode
             self._camera_index = camera_index
             self._phase = "capturing"
-            self._status_text = "Menyiapkan kamera untuk sesi foto..."
             self._error_text = ""
             self._session_cancel.clear()
             self._composite_path = None
@@ -727,9 +817,30 @@ class PhotoboothBackend:
             fidx = self._filter_idx
             meme_on = self._meme_manager.meme_mode
 
-            # Lepaskan live preview camera sebelum DirectShow dibuka oleh PhotoBoothEngine
-            old_thread = self._detach_live_thread_locked()
-            self._publish_jpeg(_make_standby_jpeg("Memulai sesi foto..."))
+            if room is not None:
+                if self._together_latest_host_hd is None:
+                    self._phase = "idle"
+                    raise RuntimeError("Kamera Host belum siap. Periksa pilihan kamera terlebih dahulu.")
+                room.set_host_name(owner_name or "guest")
+                room.timer_seconds = timer_sec
+                self._together_completed_takes = 0
+                self._together_active_take = 1
+                self._together_used_poses = []
+                self._status_text = f"Bersiap foto bersama ({tpl['photo_count']} foto)..."
+                old_thread = None
+            else:
+                self._status_text = "Menyiapkan kamera untuk sesi foto..."
+                # Lepaskan live preview camera sebelum DirectShow dibuka oleh PhotoBoothEngine
+                old_thread = self._detach_live_thread_locked()
+                self._publish_jpeg(_make_standby_jpeg("Memulai sesi foto..."))
+
+        if room is not None:
+            threading.Thread(
+                target=self._run_together_capture_worker,
+                args=(room, tpl, timer_sec, challenge_mode),
+                daemon=True,
+            ).start()
+            return self.get_state()
 
         self._join_thread_outside_lock(old_thread, timeout=1.5)
 
@@ -794,16 +905,28 @@ class PhotoboothBackend:
 
     def cancel_session(self) -> dict:
         self._session_cancel.set()
+        room_to_reset = None
         with self._lock:
             phase = self._phase
+            room = self._together_room
             if phase in ("upscale", "preview"):
                 self._phase = "idle"
-                self._status_text = "Siap"
                 self._error_text = ""
-                restart = True
+                if room is not None:
+                    self._together_completed_takes = 0
+                    self._together_active_take = 0
+                    self._together_take_preview = None
+                    self._status_text = "Sesi dibatalkan. Siap mengulang di room yang sama."
+                    room_to_reset = room
+                    restart = not self._live_running
+                else:
+                    self._status_text = "Siap"
+                    restart = True
             else:
                 self._status_text = "Membatalkan sesi..."
                 restart = False
+        if room_to_reset is not None:
+            room_to_reset.reset_for_retake()
         if restart:
             self.start_live_camera()
         return self.get_state()
@@ -864,10 +987,21 @@ class PhotoboothBackend:
 
             engine.output_scale = scale
             engine.photos = upscaled
-            engine.photo_boxes = [
-                get_group_guide_box(img.shape[1], img.shape[0])
-                for img in upscaled
-            ]
+            if getattr(engine, "is_together", False):
+                engine.photo_boxes = [
+                    (0, 0, img.shape[1], img.shape[0])
+                    for img in upscaled
+                ]
+                together_room = getattr(engine, "together_room", None)
+                if together_room is not None:
+                    together_room.notify_processing(
+                        f"Host sedang menyusun template ({scale}x)..."
+                    )
+            else:
+                engine.photo_boxes = [
+                    get_group_guide_box(img.shape[1], img.shape[0])
+                    for img in upscaled
+                ]
 
             with self._lock:
                 self._status_text = f"Memasukkan foto ({scale}x) ke template & membuat GIF..."
@@ -887,6 +1021,15 @@ class PhotoboothBackend:
                 self._upload_cache = None
                 self._phase = "preview"
                 self._status_text = "Foto siap!"
+                room = self._together_room
+
+            if room is not None:
+                room.set_final_result(composite_path, gif_path, uploading=True)
+                threading.Thread(
+                    target=self._auto_upload_together_result,
+                    args=(room,),
+                    daemon=True,
+                ).start()
         except Exception as exc:
             logging.exception("Upscale/compose gagal")
             with self._lock:
@@ -900,6 +1043,7 @@ class PhotoboothBackend:
         idx = int(photo_index)
         with self._lock:
             engine = self._engine
+            room = self._together_room
             if engine is None or not (0 <= idx < len(engine.photos)):
                 raise ValueError("Index foto tidak valid.")
             if self._phase in ("capturing", "processing", "retaking"):
@@ -909,8 +1053,23 @@ class PhotoboothBackend:
             self._status_text = f"Mengambil ulang Foto {idx + 1}..."
             self._session_cancel.clear()
             scale = self._selected_scale
-            old_thread = self._detach_live_thread_locked()
-            self._publish_jpeg(_make_standby_jpeg(f"Siapkan pose untuk Foto {idx + 1}..."))
+            timer_sec = self._timer_seconds
+            challenge_mode = self._challenge_mode
+            if room is not None:
+                self._together_active_take = idx + 1
+                old_thread = None
+            else:
+                old_thread = self._detach_live_thread_locked()
+                self._publish_jpeg(_make_standby_jpeg(f"Siapkan pose untuk Foto {idx + 1}..."))
+
+        if room is not None:
+            self.start_live_camera()
+            threading.Thread(
+                target=self._run_together_retake_worker,
+                args=(room, engine, idx, scale, timer_sec, challenge_mode),
+                daemon=True,
+            ).start()
+            return self.get_state()
 
         self._join_thread_outside_lock(old_thread, timeout=1.5)
 
@@ -993,7 +1152,17 @@ class PhotoboothBackend:
             self._asset_version += 1
             self._upload_cache = None  # Paksa upload ulang saat klik Download QR
             self._status_text = "Edit stiker berhasil disimpan!"
-            return self.get_state()
+            room = self._together_room
+            gif_path = self._gif_path
+
+        if room is not None:
+            room.set_final_result(target, gif_path, uploading=True)
+            threading.Thread(
+                target=self._auto_upload_together_result,
+                args=(room, True),
+                daemon=True,
+            ).start()
+        return self.get_state()
 
     # ── Supabase Upload & QR ───────────────────────────────────
 
@@ -1003,6 +1172,7 @@ class PhotoboothBackend:
                 if not force and self._upload_cache is not None:
                     return dict(self._upload_cache)
                 engine = self._engine
+                room = self._together_room
                 composite_path = self._composite_path
                 gif_path = self._gif_path
                 owner_name = (self._owner_name or "").strip() or "guest"
@@ -1017,7 +1187,8 @@ class PhotoboothBackend:
                 raise RuntimeError("File foto final tidak ditemukan.")
 
             um = engine.upload_manager if engine is not None else UploadManager()
-            paths = build_paths(owner_name, "solo", tpl_name, now=now, sid=sid)
+            mode_label = "together" if room is not None else "solo"
+            paths = build_paths(owner_name, mode_label, tpl_name, now=now, sid=sid)
 
             final_ext = os.path.splitext(composite_path)[1] or ".jpg"
             final_remote = paths["file_path"]("final", final_ext)
@@ -1072,6 +1243,11 @@ class PhotoboothBackend:
             }
             with self._lock:
                 self._upload_cache = payload
+            if room is not None:
+                room.set_shared_download_links({
+                    "landing": landing_url,
+                    "photo": final_link,
+                })
             return dict(payload)
 
     # ── Print ──────────────────────────────────────────────────
@@ -1091,39 +1267,962 @@ class PhotoboothBackend:
             raise PrintError("Belum ada hasil foto untuk dicetak.")
         return print_image(target, printer_name=printer_name, copies=copies)
 
-    # ── Play Together Bridge ───────────────────────────────────
+    # ── Native Play Together (Inside PyWebView Studio) ─────────
 
-    def launch_play_together(self, template_id: str, owner_name: str = "") -> dict:
+    @staticmethod
+    def _make_qr_data_url(url: str, size: int = 160) -> str:
+        if not url:
+            return ""
+        try:
+            qr = qrcode.QRCode(box_size=6, border=2)
+            qr.add_data(url)
+            qr.make(fit=True)
+            img = qr.make_image(fill_color="#060e1f", back_color="white").convert("RGB")
+            img = img.resize((size, size), Image.LANCZOS)
+            buf = io.BytesIO()
+            img.save(buf, format="PNG")
+            return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+        except Exception:
+            logging.exception("Gagal membuat QR room Play Together")
+            return ""
+
+    @staticmethod
+    def _make_bg_thumb_data_url(bg_bgr: np.ndarray | None) -> str:
+        if bg_bgr is None or bg_bgr.size == 0:
+            return ""
+        try:
+            th, tw = 96, 160
+            h, w = bg_bgr.shape[:2]
+            scale = max(tw / max(1, w), th / max(1, h))
+            rw, rh = max(tw, int(round(w * scale))), max(th, int(round(h * scale)))
+            resized = cv2.resize(bg_bgr, (rw, rh), interpolation=cv2.INTER_AREA)
+            x0 = max(0, (rw - tw) // 2)
+            y0 = max(0, (rh - th) // 2)
+            crop = resized[y0:y0 + th, x0:x0 + tw]
+            ok, buf = cv2.imencode(".jpg", crop, [int(cv2.IMWRITE_JPEG_QUALITY), 84])
+            if not ok:
+                return ""
+            return "data:image/jpeg;base64," + base64.b64encode(buf.tobytes()).decode("ascii")
+        except Exception:
+            return ""
+
+    @staticmethod
+    def _together_motion_size(room: TogetherRoom) -> tuple[int, int]:
+        fw, fh = room.frame_size
+        scale = min(1.0, MOTION_MAX_WIDTH / max(1, fw), MOTION_MAX_HEIGHT / max(1, fh))
+        w = max(2, int(round(fw * scale)) // 2 * 2)
+        h = max(2, int(round(fh * scale)) // 2 * 2)
+        return w, h
+
+    def _pick_together_pose(self, challenge_mode: bool) -> dict | None:
+        if not challenge_mode:
+            return None
+        pool = [p for p in POSE_CHALLENGES if p["title"] not in self._together_used_poses] or POSE_CHALLENGES
+        pose = random.choice(pool)
+        self._together_used_poses.append(pose["title"])
+        return pose
+
+    def _get_together_pose_img(self, pose: dict):
+        title = pose["title"]
+        if title not in self._together_pose_img_cache:
+            path = os.path.join(BASE_DIR, pose["image"])
+            self._together_pose_img_cache[title] = cv2.imread(path, cv2.IMREAD_UNCHANGED)
+        return self._together_pose_img_cache[title]
+
+    def _draw_together_pose_overlay(self, frame_bgr: np.ndarray, pose: dict) -> np.ndarray:
+        h, w = frame_bgr.shape[:2]
+        out = cv2.addWeighted(np.zeros_like(frame_bgr), 0.56, frame_bgr, 0.44, 0)
+        scale = max(0.5, min(w, h) / 600.0)
+        size = max(60, int(min(w, h) * 0.36))
+        top = int(h * 0.18)
+        icon_src = self._get_together_pose_img(pose)
+        if icon_src is not None:
+            icon = cv2.resize(icon_src, (size, size), interpolation=cv2.INTER_AREA)
+            out = overlay_png(out, icon, (w - size) // 2, top)
+
+        def centered(text: str, y: int, sc: float, color: tuple[int, int, int], thick: int, font=cv2.FONT_HERSHEY_DUPLEX):
+            (tw, _), _ = cv2.getTextSize(text, font, sc, thick)
+            cv2.putText(out, text, (max(8, (w - tw) // 2), y), font, sc, color, thick, cv2.LINE_AA)
+
+        centered("CHALLENGE POSE", int(h * 0.11), 0.85 * scale, (248, 189, 56), 2)
+        base = top + size + int(42 * scale)
+        centered(pose["title"], base, 1.05 * scale, (255, 255, 255), 2)
+        centered(pose["desc"], base + int(36 * scale), 0.56 * scale, (220, 228, 240), 1, cv2.FONT_HERSHEY_SIMPLEX)
+        centered("Get Ready!", base + int(78 * scale), 0.78 * scale, (129, 185, 16), 2)
+        return out
+
+    @staticmethod
+    def _draw_stage_pill(
+        img: np.ndarray,
+        text: str,
+        x: int,
+        y: int,
+        text_bgr: tuple[int, int, int],
+        border_bgr: tuple[int, int, int],
+        align_right: bool = False,
+        align_center: bool = False,
+        font_scale: float = 0.52,
+        thickness: int = 1,
+    ):
+        font = cv2.FONT_HERSHEY_SIMPLEX
+        (tw, th), _ = cv2.getTextSize(text, font, font_scale, thickness)
+        pad_x, pad_y = 12, 7
+        bw = tw + pad_x * 2
+        bh = th + pad_y * 2
+        h, w = img.shape[:2]
+        if align_center:
+            x0 = max(6, min(w - bw - 6, x - bw // 2))
+        elif align_right:
+            x0 = max(6, x - bw)
+        else:
+            x0 = max(6, min(w - bw - 6, x))
+        y0 = max(6, min(h - bh - 6, y))
+        x1, y1 = min(w - 1, x0 + bw), min(h - 1, y0 + bh)
+        roi = img[y0:y1, x0:x1]
+        if roi.size > 0:
+            dark = np.full_like(roi, (31, 14, 6), dtype=np.uint8)
+            cv2.addWeighted(dark, 0.78, roi, 0.22, 0, dst=roi)
+        cv2.rectangle(img, (x0, y0), (x1, y1), border_bgr, 1, cv2.LINE_AA)
+        cv2.putText(
+            img,
+            text,
+            (x0 + pad_x, y0 + pad_y + th - 1),
+            font,
+            font_scale,
+            text_bgr,
+            thickness,
+            cv2.LINE_AA,
+        )
+
+    def _render_together_stage_frame(
+        self,
+        room: TogetherRoom,
+        host_preview: np.ndarray | None,
+        host_seq: int,
+    ) -> np.ndarray:
+        fw, fh = room.frame_size
+        ratio = fw / max(1, fh)
+        if ratio >= 1.25:
+            draw_w = 860
+            draw_h = int(round(draw_w / ratio))
+        else:
+            draw_h = 620
+            draw_w = int(round(draw_h * ratio))
+            if draw_w > 860:
+                draw_w = 860
+                draw_h = int(round(draw_w / ratio))
+        draw_w = max(240, draw_w - (draw_w % 2))
+        draw_h = max(180, draw_h - (draw_h % 2))
+
+        now = time.monotonic()
+        with self._lock:
+            is_flash = now < self._together_flash_until
+            take_preview = self._together_take_preview
+            is_take_preview = take_preview is not None and now < self._together_take_preview_until
+            pose = self._together_pose
+            is_pose = pose is not None and now < self._together_pose_until
+            countdown_text = self._together_countdown
+            countdown_take = self._together_countdown_take
+
+        if is_flash:
+            return np.full((draw_h, draw_w, 3), 255, dtype=np.uint8)
+
+        if is_take_preview and take_preview is not None:
+            frame_bgr = cv2.resize(take_preview, (draw_w, draw_h), interpolation=cv2.INTER_LINEAR)
+        else:
+            guest_frame = room.get_latest_guest_frame()
+            guest_seq = room.guest_frame_seq
+            if room.bg_removal_enabled and draw_w > 640:
+                comp_w = 640
+                comp_h = max(120, int(round(comp_w * (draw_h / max(1, draw_w)))))
+                comp_h -= comp_h % 2
+                composed = room.compose_frame(
+                    host_preview,
+                    guest_frame,
+                    target_size=(comp_w, comp_h),
+                    draw_divider=False,
+                    fast=True,
+                    host_seq=host_seq,
+                    guest_seq=guest_seq,
+                    show_waiting_hint=True,
+                )
+                frame_bgr = cv2.resize(composed, (draw_w, draw_h), interpolation=cv2.INTER_LINEAR)
+            else:
+                frame_bgr = room.compose_frame(
+                    host_preview,
+                    guest_frame,
+                    target_size=(draw_w, draw_h),
+                    draw_divider=True,
+                    fast=True,
+                    host_seq=host_seq,
+                    guest_seq=guest_seq,
+                    show_waiting_hint=True,
+                )
+
+        if is_pose and pose is not None:
+            frame_bgr = self._draw_together_pose_overlay(frame_bgr, pose)
+
+        # Siku viewfinder Midnight Studio di 4 sudut frame
+        vf_arm = 18
+        vf_col = (248, 189, 56) if room.bg_removal_enabled else (250, 165, 96)  # BGR: sky/blue
+        for (vx, vy, dx, dy) in (
+            (2, 2, 1, 1),
+            (draw_w - 3, 2, -1, 1),
+            (2, draw_h - 3, 1, -1),
+            (draw_w - 3, draw_h - 3, -1, -1),
+        ):
+            cv2.line(frame_bgr, (vx, vy), (vx + dx * vf_arm, vy), vf_col, 2, cv2.LINE_AA)
+            cv2.line(frame_bgr, (vx, vy), (vx, vy + dy * vf_arm), vf_col, 2, cv2.LINE_AA)
+
+        # Label status kamera sudut bawah agar tidak bertabrakan dengan HUD top
+        tag_y = draw_h - 40
+        if room.bg_removal_enabled:
+            self._draw_stage_pill(
+                frame_bgr,
+                "1 TEMPAT AKTIF",
+                14,
+                tag_y,
+                text_bgr=(129, 185, 16),     # emerald
+                border_bgr=(129, 185, 16),
+            )
+            if not room.guest_connected:
+                self._draw_stage_pill(
+                    frame_bgr,
+                    "MENUNGGU GUEST",
+                    draw_w - 14,
+                    tag_y,
+                    text_bgr=(36, 191, 251),  # amber
+                    border_bgr=(92, 53, 31),
+                    align_right=True,
+                )
+        else:
+            self._draw_stage_pill(
+                frame_bgr,
+                "HOST (KAMU)",
+                14,
+                tag_y,
+                text_bgr=(252, 250, 248),
+                border_bgr=(92, 53, 31),
+            )
+            guest_col = (129, 185, 16) if room.guest_connected else (36, 191, 251)
+            guest_label = f"GUEST ({room.guest_name[:12]})" if room.guest_connected else "MENUNGGU GUEST"
+            self._draw_stage_pill(
+                frame_bgr,
+                guest_label,
+                draw_w - 14,
+                tag_y,
+                text_bgr=guest_col,
+                border_bgr=(92, 53, 31),
+                align_right=True,
+            )
+
+        # Overlay countdown sinkron (tengah stage)
+        if countdown_text:
+            cx, cy = draw_w // 2, draw_h // 2
+            radius = max(48, min(72, min(draw_w, draw_h) // 6))
+            overlay = frame_bgr.copy()
+            cv2.circle(overlay, (cx, cy), radius, (31, 14, 6), -1, cv2.LINE_AA)
+            cv2.addWeighted(overlay, 0.78, frame_bgr, 0.22, 0, dst=frame_bgr)
+            cv2.circle(frame_bgr, (cx, cy), radius, (248, 189, 56), 3, cv2.LINE_AA)
+            font = cv2.FONT_HERSHEY_DUPLEX
+            sc = max(1.4, radius / 30.0)
+            (tw, th), _ = cv2.getTextSize(countdown_text, font, sc, 3)
+            cv2.putText(
+                frame_bgr,
+                countdown_text,
+                (cx - tw // 2, cy + th // 2),
+                font,
+                sc,
+                (255, 255, 255),
+                3,
+                cv2.LINE_AA,
+            )
+            if countdown_take:
+                self._draw_stage_pill(
+                    frame_bgr,
+                    countdown_take,
+                    cx,
+                    16,
+                    text_bgr=(248, 189, 56),
+                    border_bgr=(248, 189, 56),
+                    align_center=True,
+                    font_scale=0.58,
+                    thickness=2,
+                )
+            if pose is not None:
+                self._draw_stage_pill(
+                    frame_bgr,
+                    f"POSE: {pose['title']}",
+                    cx,
+                    draw_h - 46,
+                    text_bgr=(36, 191, 251),
+                    border_bgr=(36, 191, 251),
+                    align_center=True,
+                    font_scale=0.6,
+                    thickness=2,
+                )
+
+        return frame_bgr
+
+    def _run_together_pose_step(
+        self,
+        room: TogetherRoom,
+        take_num: int,
+        total_takes: int,
+        challenge_mode: bool,
+    ) -> dict | None:
+        pose = self._pick_together_pose(challenge_mode)
+        with self._lock:
+            self._together_pose = pose
+        if pose is None:
+            return None
+        hold = 2.0
+        end = time.monotonic() + hold
+        with self._lock:
+            self._together_pose_until = end
+        room.notify_pose(pose, take_num, total_takes, int(hold * 1000))
+        while time.monotonic() < end:
+            if self._session_cancel.is_set() or self._shutdown_event.is_set() or self._together_room is not room:
+                with self._lock:
+                    self._together_pose_until = 0.0
+                return None
+            time.sleep(0.05)
+        with self._lock:
+            self._together_pose_until = 0.0
+        return pose
+
+    def _run_together_capture_worker(
+        self,
+        room: TogetherRoom,
+        tpl: dict,
+        timer_sec: int,
+        challenge_mode: bool,
+    ):
+        photo_count = room.photo_count
+        target_size = room.frame_size
+        motion_size = self._together_motion_size(room)
+        captured_photos: list[np.ndarray] = []
+        motion_clips: list[list[np.ndarray]] = []
+
+        try:
+            for take_idx in range(1, photo_count + 1):
+                if self._session_cancel.is_set() or self._shutdown_event.is_set() or self._together_room is not room:
+                    break
+
+                with self._lock:
+                    self._together_active_take = take_idx
+                    self._status_text = f"Bersiap untuk Take {take_idx} dari {photo_count}..."
+
+                pose = self._run_together_pose_step(room, take_idx, photo_count, challenge_mode)
+                if self._session_cancel.is_set() or self._shutdown_event.is_set() or self._together_room is not room:
+                    break
+
+                pre_roll: list[np.ndarray] = []
+                for sec in range(timer_sec, 0, -1):
+                    if self._session_cancel.is_set() or self._shutdown_event.is_set() or self._together_room is not room:
+                        break
+                    with self._lock:
+                        self._together_countdown_take = f"TAKE {take_idx} / {photo_count}"
+                        self._together_countdown = str(sec)
+                        self._status_text = f"Take {take_idx}/{photo_count} — hitung mundur {sec}..."
+                    room.notify_countdown(
+                        take_idx,
+                        photo_count,
+                        sec,
+                        pose_title=(pose or {}).get("title"),
+                    )
+                    threading.Thread(target=lambda: _beep(760, 75), daemon=True).start()
+
+                    step_end = time.monotonic() + 1.0
+                    while time.monotonic() < step_end:
+                        if self._session_cancel.is_set() or self._shutdown_event.is_set() or self._together_room is not room:
+                            break
+                        if len(pre_roll) < PRE_ROLL_FRAMES:
+                            with self._lock:
+                                h_frame = self._together_latest_host_hd
+                            g_frame = room.get_latest_guest_frame()
+                            if h_frame is not None:
+                                mini = room.compose_frame(
+                                    h_frame,
+                                    g_frame,
+                                    target_size=motion_size,
+                                    draw_divider=False,
+                                    fast=True,
+                                    show_waiting_hint=False,
+                                )
+                                pre_roll.append(_shrink_motion_frame(mini))
+                        time.sleep(0.14)
+
+                if self._session_cancel.is_set() or self._shutdown_event.is_set() or self._together_room is not room:
+                    break
+
+                # Momen JEPRET sinkron Host & Guest!
+                with self._lock:
+                    self._together_countdown = None
+                    self._together_countdown_take = None
+                    self._together_pose = None
+                    host_hd = self._together_latest_host_hd.copy() if self._together_latest_host_hd is not None else None
+                    self._together_flash_until = time.monotonic() + 0.14
+                    self._status_text = f"Menyimpan Take {take_idx} dari {photo_count}..."
+
+                room.prepare_take_capture(take_idx)
+                room.notify_capture_now(take_idx, photo_count)
+                threading.Thread(target=lambda: _beep(1250, 95), daemon=True).start()
+
+                guest_hd = room.wait_guest_capture(take_idx, timeout=4.0)
+                merged_bgr = room.compose_frame(
+                    host_hd,
+                    guest_hd,
+                    target_size=target_size,
+                    draw_divider=False,
+                    fast=False,
+                    show_waiting_hint=False,
+                )
+                captured_photos.append(merged_bgr)
+                motion_clips.append(pre_roll + [_shrink_motion_frame(merged_bgr)])
+
+                with self._lock:
+                    self._together_completed_takes = take_idx
+                    self._together_active_take = 0
+                    self._together_take_preview = merged_bgr
+                    self._together_take_preview_until = time.monotonic() + 1.1
+                room.notify_take_saved(take_idx, photo_count, merged_bgr)
+
+                if take_idx < photo_count:
+                    pause_end = time.monotonic() + 1.25
+                    while time.monotonic() < pause_end:
+                        if self._session_cancel.is_set() or self._shutdown_event.is_set() or self._together_room is not room:
+                            break
+                        time.sleep(0.05)
+
+            with self._lock:
+                self._together_countdown = None
+                self._together_countdown_take = None
+                self._together_pose = None
+
+            if (
+                self._session_cancel.is_set()
+                or self._shutdown_event.is_set()
+                or self._together_room is not room
+                or len(captured_photos) != photo_count
+            ):
+                room.reset_for_retake()
+                with self._lock:
+                    self._together_completed_takes = 0
+                    self._together_active_take = 0
+                    self._phase = "idle"
+                    self._status_text = "Sesi dibatalkan. Siap dicoba lagi."
+                    self._session_cancel.clear()
+                return
+
+            room.notify_processing("Host sedang memilih AI Upscale & menyusun template...")
+
+            with self._lock:
+                cam_idx = self._camera_index
+                fidx = self._filter_idx
+
+            engine = PhotoBoothEngine(
+                tpl,
+                camera_index=cam_idx,
+                cancel_event=self._session_cancel,
+                timer_seconds=timer_sec,
+            )
+            engine.filter_idx = fidx
+            engine.is_together = True
+            engine.together_room = room
+            engine.photos = list(captured_photos)
+            engine.motion_clips = list(motion_clips)
+            engine.photo_boxes = [
+                (0, 0, img.shape[1], img.shape[0]) for img in engine.photos
+            ]
+            engine.save_raw_photos(suffix="raw")
+
+            with self._lock:
+                self._engine = engine
+                self._raw_photos_bgr = [img.copy() for img in captured_photos]
+                self._asset_version += 1
+                v = self._asset_version
+                self._raw_photo_urls = [
+                    u for p in engine.raw_photo_paths
+                    if (u := _riwayat_url(p, v)) is not None
+                ]
+                self._phase = "upscale"
+                self._status_text = "Semua take selesai! Pilih skala AI Upscale (1x / 2x / 3x)"
+        except Exception as exc:
+            logging.exception("Sesi foto Play Together gagal")
+            with self._lock:
+                self._together_countdown = None
+                self._together_countdown_take = None
+                self._together_pose = None
+                self._together_completed_takes = 0
+                self._together_active_take = 0
+                self._phase = "idle"
+                self._error_text = f"Gagal foto bersama: {exc}"
+                self._status_text = "Sesi foto bersama gagal"
+                self._session_cancel.clear()
+            try:
+                room.reset_for_retake()
+            except Exception:
+                pass
+
+    def _run_together_retake_worker(
+        self,
+        room: TogetherRoom,
+        engine: PhotoBoothEngine,
+        idx: int,
+        scale: int,
+        timer_sec: int,
+        challenge_mode: bool,
+    ):
+        photo_count = room.photo_count
+        take_num = idx + 1
+        motion_size = self._together_motion_size(room)
+        try:
+            pose = self._run_together_pose_step(room, take_num, photo_count, challenge_mode)
+            if self._session_cancel.is_set() or self._shutdown_event.is_set() or self._together_room is not room:
+                with self._lock:
+                    self._phase = "preview"
+                    self._together_active_take = 0
+                    self._status_text = "Retake dibatalkan — foto sebelumnya tetap aman"
+                return
+
+            pre_roll: list[np.ndarray] = []
+            for sec in range(timer_sec, 0, -1):
+                if self._session_cancel.is_set() or self._shutdown_event.is_set() or self._together_room is not room:
+                    break
+                with self._lock:
+                    self._together_countdown_take = f"ULANG FOTO {take_num} / {photo_count}"
+                    self._together_countdown = str(sec)
+                    self._status_text = f"Ulang Foto {take_num}/{photo_count} — hitung mundur {sec}..."
+                room.notify_countdown(
+                    take_num,
+                    photo_count,
+                    sec,
+                    pose_title=(pose or {}).get("title"),
+                )
+                threading.Thread(target=lambda: _beep(760, 75), daemon=True).start()
+
+                step_end = time.monotonic() + 1.0
+                while time.monotonic() < step_end:
+                    if self._session_cancel.is_set() or self._shutdown_event.is_set() or self._together_room is not room:
+                        break
+                    if len(pre_roll) < PRE_ROLL_FRAMES:
+                        with self._lock:
+                            h_frame = self._together_latest_host_hd
+                        g_frame = room.get_latest_guest_frame()
+                        if h_frame is not None:
+                            mini = room.compose_frame(
+                                h_frame,
+                                g_frame,
+                                target_size=motion_size,
+                                draw_divider=False,
+                                fast=True,
+                                show_waiting_hint=False,
+                            )
+                            pre_roll.append(_shrink_motion_frame(mini))
+                    time.sleep(0.14)
+
+            with self._lock:
+                self._together_countdown = None
+                self._together_countdown_take = None
+                self._together_pose = None
+
+            if self._session_cancel.is_set() or self._shutdown_event.is_set() or self._together_room is not room:
+                with self._lock:
+                    self._phase = "preview"
+                    self._together_active_take = 0
+                    self._status_text = "Retake dibatalkan — foto sebelumnya tetap aman"
+                return
+
+            with self._lock:
+                host_hd = self._together_latest_host_hd.copy() if self._together_latest_host_hd is not None else None
+                self._together_flash_until = time.monotonic() + 0.14
+                self._phase = "processing"
+                self._status_text = f"Memperbarui Foto {take_num} ({scale}x)..."
+
+            room.prepare_take_capture(take_num)
+            room.notify_capture_now(take_num, photo_count)
+            threading.Thread(target=lambda: _beep(1250, 95), daemon=True).start()
+
+            guest_hd = room.wait_guest_capture(take_num, timeout=4.0)
+            merged_bgr = room.compose_frame(
+                host_hd,
+                guest_hd,
+                target_size=room.frame_size,
+                draw_divider=False,
+                fast=False,
+                show_waiting_hint=False,
+            )
+            motion_clip = pre_roll + [_shrink_motion_frame(merged_bgr)]
+
+            with self._lock:
+                self._together_take_preview = merged_bgr
+                self._together_take_preview_until = time.monotonic() + 1.0
+                self._together_active_take = 0
+            room.notify_take_saved(take_num, photo_count, merged_bgr)
+            room.notify_processing(f"Memperbarui Foto {take_num} ke template...")
+
+            photo_img = merged_bgr
+            engine.output_scale = scale
+            if scale > 1:
+                photo_img = self._upscaler.upscale_image(merged_bgr, scale)
+            engine.photos[idx] = photo_img
+            engine.photo_boxes[idx] = (0, 0, photo_img.shape[1], photo_img.shape[0])
+            if motion_clip and idx < len(engine.motion_clips):
+                engine.motion_clips[idx] = motion_clip
+            engine.save_raw_photos(suffix=f"upscale_{scale}x" if scale > 1 else "raw")
+
+            result = engine.process()
+            if not result:
+                raise RuntimeError("Hasil foto ulang tidak dapat diproses.")
+            new_composite, new_gif = result
+
+            with self._lock:
+                if idx < len(self._raw_photos_bgr):
+                    self._raw_photos_bgr[idx] = merged_bgr.copy()
+                self._composite_path = new_composite
+                self._gif_path = new_gif
+                self._asset_version += 1
+                v = self._asset_version
+                self._raw_photo_urls = [
+                    u for p in engine.raw_photo_paths
+                    if (u := _riwayat_url(p, v)) is not None
+                ]
+                self._upload_cache = None
+                self._phase = "preview"
+                self._status_text = f"Foto {take_num} berhasil diperbarui!"
+
+            room.set_final_result(new_composite, new_gif, uploading=True)
+            threading.Thread(
+                target=self._auto_upload_together_result,
+                args=(room, True),
+                daemon=True,
+            ).start()
+        except Exception as exc:
+            logging.exception("Retake 1 foto Play Together gagal")
+            with self._lock:
+                self._together_countdown = None
+                self._together_countdown_take = None
+                self._together_pose = None
+                self._together_active_take = 0
+                self._phase = "preview"
+                self._error_text = f"Retake gagal: {exc}"
+                self._status_text = "Foto sebelumnya tetap tersedia"
+
+    def _auto_upload_together_result(self, room: TogetherRoom, force: bool = False):
+        try:
+            if self._together_room is not room:
+                return
+            self.upload_and_get_qr(force=force)
+        except Exception as exc:
+            logging.warning("Auto-upload Play Together gagal: %s", exc)
+            try:
+                room.set_shared_upload_error(str(exc))
+            except Exception:
+                pass
+
+    def _start_together_tunnel_for(self, room: TogetherRoom, server: TogetherServer, port: int):
+        tunnel = TunnelManager(port=port)
+        with self._lock:
+            if self._together_room is not room:
+                return
+            old_tunnel = self._together_tunnel
+            self._together_tunnel = tunnel
+            self._together_tunnel_state = "connecting"
+            self._together_tunnel_status = "Menghubungkan tunnel internet (HTTPS)..."
+
+        if old_tunnel is not None:
+            threading.Thread(target=old_tunnel.stop, daemon=True).start()
+
+        def _on_ready(public_base_url: str, provider: str):
+            full_url = f"{public_base_url}{server.room_path()}"
+            qr_b64 = self._make_qr_data_url(full_url)
+            with self._lock:
+                if self._together_room is not room:
+                    return
+                self._together_share_url = full_url
+                self._together_tunnel_state = "online"
+                self._together_tunnel_status = f"Online via {provider} (HTTPS)"
+                self._together_qr_b64 = qr_b64
+
+        def _on_error(err_msg: str):
+            lan_ip = get_local_ip()
+            fallback_url = f"http://{lan_ip}:{port}{server.room_path()}"
+            qr_b64 = self._make_qr_data_url(fallback_url)
+            logging.warning("[PlayTogether] Tunnel error: %s", err_msg)
+            with self._lock:
+                if self._together_room is not room:
+                    return
+                self._together_share_url = fallback_url
+                self._together_tunnel_state = "local"
+                self._together_tunnel_status = "Mode LAN Lokal (tunnel internet belum tersambung)"
+                self._together_qr_b64 = qr_b64
+
+        tunnel.start_async(on_ready=_on_ready, on_error=_on_error, timeout=18.0)
+
+    def _apply_together_bg_locked(self, room: TogetherRoom, enabled: bool) -> None:
+        all_assets = list(self._together_bgs) + list(self._together_custom_bgs)
+        chosen = None
+        for asset in all_assets:
+            if asset.name == self._together_bg_selected_id:
+                chosen = asset
+                break
+        if chosen is None and all_assets:
+            chosen = all_assets[0]
+            self._together_bg_selected_id = chosen.name
+
+        if chosen is not None:
+            bgr = load_background_bgr(chosen.path)
+            if bgr is not None:
+                self._together_bg_bgr = bgr
+                self._together_bg_thumb_url = self._make_bg_thumb_data_url(bgr)
+
+        active = bool(enabled) and bool(room.segmenter.available)
+        if active:
+            bg_name = chosen.label if chosen is not None else "Studio"
+            room.set_virtual_background(True, bg_bgr=self._together_bg_bgr, bg_name=bg_name)
+        else:
+            room.set_virtual_background(False)
+
+    def open_together_room(self, template_id: str, owner_name: str = "") -> dict:
         tpl = self.get_template_by_id(template_id)
         if tpl is None:
             raise ValueError("Template untuk Play Together tidak ditemukan.")
-        # Bebaskan webcam agar TogetherRoomPage dapat membuka kamera tanpa konflik
-        self.stop_live_camera()
+
+        self.close_together_room()
+
+        cleaned_owner = (owner_name or "").strip()
         with self._lock:
-            existing = self._together_proc
-            if existing is not None and existing.poll() is None:
-                return {
-                    "ok": True,
-                    "template": tpl["name"],
-                    "already_open": True,
-                }
-            cmd = [
-                sys.executable,
-                os.path.join(BASE_DIR, "app.py"),
-                "--together-template",
-                tpl["id"],
-            ]
-            if owner_name.strip():
-                cmd.extend(["--owner-name", owner_name.strip()])
-            self._together_proc = subprocess.Popen(cmd, cwd=BASE_DIR)
-        return {"ok": True, "template": tpl["name"], "already_open": False}
+            timer_sec = self._timer_seconds
+        room = TogetherRoom(tpl, timer_seconds=timer_sec)
+        room.set_host_name(cleaned_owner or "guest")
+
+        def _on_guest_change(connected: bool, guest_name: str):
+            with self._lock:
+                if self._together_room is not room or self._phase != "idle":
+                    return
+                if connected:
+                    self._status_text = f"{guest_name} bergabung — menyambungkan video WebRTC..."
+                else:
+                    self._status_text = "Menunggu teman membuka link room..."
+
+        def _on_transport_change(transport: str):
+            with self._lock:
+                if self._together_room is not room or self._phase != "idle":
+                    return
+                if transport == "webrtc":
+                    self._status_text = f"{room.guest_name} terhubung (WebRTC) — siap foto bersama!"
+                elif room.guest_connected:
+                    self._status_text = f"{room.guest_name} terhubung (WebSocket) — siap foto bersama!"
+
+        room.on_guest_change = _on_guest_change
+        room.on_transport_change = _on_transport_change
+        room.on_guest_upload_request = lambda _kind: threading.Thread(
+            target=self._auto_upload_together_result,
+            args=(room, False),
+            daemon=True,
+        ).start()
+
+        server = TogetherServer(room)
+        port = server.start()
+        lan_ip = get_local_ip()
+        local_url = f"http://127.0.0.1:{port}{server.room_path()}"
+        lan_url = f"http://{lan_ip}:{port}{server.room_path()}"
+        qr_b64 = self._make_qr_data_url(lan_url)
+
+        bgs = load_available_backgrounds()
+        default_bg_id = bgs[0].name if bgs else ""
+        default_bg_bgr = load_background_bgr(bgs[0].path) if bgs else None
+        default_bg_thumb = self._make_bg_thumb_data_url(default_bg_bgr) if default_bg_bgr is not None else ""
+
+        with self._lock:
+            self._selected_template = tpl
+            self._owner_name = cleaned_owner
+            self._phase = "idle"
+            self._error_text = ""
+            self._session_cancel.clear()
+            self._engine = None
+            self._composite_path = None
+            self._gif_path = None
+            self._raw_photos_bgr = []
+            self._raw_photo_urls = []
+            self._upload_cache = None
+
+            self._together_room = room
+            self._together_server = server
+            self._together_tunnel = None
+            self._together_port = port
+            self._together_share_url = lan_url
+            self._together_local_url = local_url
+            self._together_tunnel_state = "connecting"
+            self._together_tunnel_status = "Menghubungkan tunnel internet (HTTPS)..."
+            self._together_qr_b64 = qr_b64
+            self._together_bgs = bgs
+            self._together_custom_bgs = []
+            self._together_bg_selected_id = default_bg_id
+            self._together_bg_bgr = default_bg_bgr
+            self._together_bg_thumb_url = default_bg_thumb
+            self._together_latest_host_hd = None
+            self._together_host_seq = 0
+            self._together_countdown = None
+            self._together_countdown_take = None
+            self._together_pose = None
+            self._together_pose_until = 0.0
+            self._together_flash_until = 0.0
+            self._together_take_preview = None
+            self._together_take_preview_until = 0.0
+            self._together_completed_takes = 0
+            self._together_active_take = 0
+            self._together_used_poses = []
+            self._status_text = "Room Play Together aktif — bagikan link atau QR ke teman"
+
+        self._start_together_tunnel_for(room, server, port)
+        self.start_live_camera()
+        return self.get_state()
+
+    def launch_play_together(self, template_id: str, owner_name: str = "") -> dict:
+        state = self.open_together_room(template_id, owner_name)
+        return {
+            "ok": True,
+            "native": True,
+            "template": (state.get("template") or {}).get("name", ""),
+            "already_open": False,
+            "state": state,
+        }
+
+    def close_together_room(self) -> dict:
+        with self._lock:
+            room = self._together_room
+            server = self._together_server
+            tunnel = self._together_tunnel
+            self._together_room = None
+            self._together_server = None
+            self._together_tunnel = None
+            self._together_port = 0
+            self._together_share_url = ""
+            self._together_local_url = ""
+            self._together_tunnel_state = "idle"
+            self._together_tunnel_status = ""
+            self._together_qr_b64 = ""
+            self._together_latest_host_hd = None
+            self._together_countdown = None
+            self._together_countdown_take = None
+            self._together_pose = None
+            self._together_pose_until = 0.0
+            self._together_flash_until = 0.0
+            self._together_take_preview = None
+            self._together_take_preview_until = 0.0
+            self._together_completed_takes = 0
+            self._together_active_take = 0
+            self._together_used_poses = []
+
+        if room is not None:
+            had_guest = bool(room.guest_connected)
+            room.on_guest_change = None
+            room.on_transport_change = None
+            room.on_guest_upload_request = None
+            room._closed_event.set()
+            room._host_send_event.set()
+            room_id = room.room_id
+
+            def _teardown():
+                if server is not None:
+                    try:
+                        server.stop()
+                    except Exception:
+                        logging.exception("Gagal menghentikan server room %s", room_id)
+                if had_guest:
+                    time.sleep(0.15)
+                if tunnel is not None:
+                    try:
+                        tunnel.stop()
+                    except Exception:
+                        logging.exception("Gagal menghentikan tunnel room %s", room_id)
+                logging.info("[PlayTogether] Room %s berhasil ditutup.", room_id)
+
+            threading.Thread(target=_teardown, daemon=True, name=f"TogetherClose-{room_id}").start()
+        return self.get_state()
+
+    def retry_together_tunnel(self) -> dict:
+        with self._lock:
+            room = self._together_room
+            server = self._together_server
+            port = self._together_port
+        if room is None or server is None or not port:
+            raise RuntimeError("Room Play Together belum aktif.")
+        self._start_together_tunnel_for(room, server, port)
+        return self.get_state()
+
+    def set_together_owner_name(self, owner_name: str) -> dict:
+        cleaned = (owner_name or "").strip()
+        with self._lock:
+            self._owner_name = cleaned
+            room = self._together_room
+        if room is not None:
+            room.set_host_name(cleaned or "guest")
+        return self.get_state()
+
+    def set_together_background(self, payload: dict) -> dict:
+        with self._lock:
+            room = self._together_room
+            if room is None:
+                raise RuntimeError("Room Play Together belum aktif.")
+            if self._phase in ("capturing", "retaking"):
+                raise RuntimeError("Tidak bisa mengubah background saat sesi foto berlangsung.")
+
+        if payload.get("reload"):
+            reloaded = load_available_backgrounds()
+            with self._lock:
+                self._together_bgs = reloaded
+
+        custom_data = payload.get("custom_image_data")
+        if custom_data:
+            img = _decode_data_url_image(str(custom_data)).convert("RGB")
+            raw_name = str(payload.get("custom_name") or "Latar Kustom").strip()
+            stem = os.path.splitext(os.path.basename(raw_name))[0]
+            clean_stem = re.sub(r"[^a-zA-Z0-9 _-]+", "", stem).strip() or "Gambar"
+            save_path = os.path.join(RIWAYAT_DIR, f"custom_bg_{int(time.time() * 1000)}.jpg")
+            img.save(save_path, format="JPEG", quality=92)
+            asset_id = f"custom_{int(time.time() * 1000)}"
+            asset = BackgroundAsset(
+                name=asset_id,
+                label=f"Kustom: {clean_stem[:24]}",
+                path=save_path,
+            )
+            with self._lock:
+                self._together_custom_bgs.append(asset)
+                self._together_bg_selected_id = asset_id
+
+        with self._lock:
+            room = self._together_room
+            if room is None:
+                return self.get_state()
+            if payload.get("bg_id"):
+                self._together_bg_selected_id = str(payload["bg_id"])
+            if "enabled" in payload:
+                want_enabled = bool(payload["enabled"])
+                if want_enabled and not room.segmenter.available:
+                    raise ValueError("Model AI penghapus background tidak ditemukan di folder models/.")
+            else:
+                want_enabled = bool(room.bg_removal_enabled)
+            self._apply_together_bg_locked(room, want_enabled)
+            if self._phase == "idle":
+                if room.bg_removal_enabled:
+                    self._status_text = f"Mode 1 Tempat aktif ({room.bg_name or 'Studio'})."
+                else:
+                    self._status_text = "Mode Split-2 standar aktif."
+
+        return self.get_state()
 
     # ── Snapshot State ─────────────────────────────────────────
 
-    def finish_preview(self, clear_result: bool = False) -> dict:
+    def finish_preview(self, clear_result: bool = False, close_room: bool = False) -> dict:
+        if close_room:
+            self.close_together_room()
+
+        room_to_reset = None
         with self._lock:
             self._phase = "idle"
-            self._status_text = "Siap"
             self._error_text = ""
             self._session_cancel.clear()
             if clear_result:
@@ -1133,12 +2232,64 @@ class PhotoboothBackend:
                 self._raw_photos_bgr = []
                 self._raw_photo_urls = []
                 self._upload_cache = None
+            room = self._together_room
+            if room is not None:
+                self._together_completed_takes = 0
+                self._together_active_take = 0
+                self._together_take_preview = None
+                self._status_text = "Siap mengulang foto bersama di room yang sama!"
+                room_to_reset = room
+            else:
+                self._status_text = "Siap"
+
+        if room_to_reset is not None:
+            room_to_reset.reset_for_retake()
         return self.get_state()
 
     def get_state(self) -> dict:
         with self._lock:
             v = self._asset_version
             captured_count = len(self._engine.photos) if self._engine is not None else 0
+            room = self._together_room
+            together_payload = None
+            if room is not None:
+                all_bgs = list(self._together_bgs) + list(self._together_custom_bgs)
+                if not room.guest_connected:
+                    transport_mode = "waiting"
+                    transport_label = "Menunggu Guest..."
+                elif room.webrtc_connected:
+                    transport_mode = "webrtc"
+                    transport_label = f"{room.guest_name} · WebRTC"
+                elif room.webrtc_negotiating:
+                    transport_mode = "connecting"
+                    transport_label = f"{room.guest_name} · Menyambung..."
+                else:
+                    transport_mode = "websocket"
+                    transport_label = f"{room.guest_name} · WebSocket"
+
+                together_payload = {
+                    "active": True,
+                    "room_id": room.room_id,
+                    "share_url": self._together_share_url,
+                    "local_url": self._together_local_url,
+                    "tunnel_state": self._together_tunnel_state,
+                    "tunnel_status": self._together_tunnel_status,
+                    "qr_data_url": self._together_qr_b64,
+                    "guest_connected": bool(room.guest_connected),
+                    "guest_name": room.guest_name,
+                    "transport": transport_mode,
+                    "transport_label": transport_label,
+                    "split_vertical": bool(room.split_vertical),
+                    "bg_available": bool(room.segmenter.available),
+                    "bg_enabled": bool(room.bg_removal_enabled),
+                    "bg_name": room.bg_name or "",
+                    "bg_selected_id": self._together_bg_selected_id,
+                    "bg_thumb_url": self._together_bg_thumb_url,
+                    "backgrounds": [{"id": a.name, "label": a.label} for a in all_bgs],
+                    "photo_count": room.photo_count,
+                    "completed_takes": self._together_completed_takes,
+                    "active_take": self._together_active_take,
+                }
             return {
                 "phase": self._phase,
                 "status_text": self._status_text,
@@ -1161,11 +2312,13 @@ class PhotoboothBackend:
                 "gif_url": _riwayat_url(self._gif_path, v),
                 "has_composite": bool(self._composite_path and os.path.isfile(self._composite_path)),
                 "asset_version": v,
+                "together": together_payload,
             }
 
     def shutdown(self):
         self._shutdown_event.set()
         self._session_cancel.set()
+        self.close_together_room()
         with self._lock:
             old_thread = self._detach_live_thread_locked()
         self._bump_stream_gen()
@@ -1334,7 +2487,12 @@ def _make_handler(backend: PhotoboothBackend):
                 elif path == "/api/session/cancel":
                     self._send_json(backend.cancel_session())
                 elif path == "/api/session/finish":
-                    self._send_json(backend.finish_preview(clear_result=bool(body.get("clear_result", False))))
+                    self._send_json(
+                        backend.finish_preview(
+                            clear_result=bool(body.get("clear_result", False)),
+                            close_room=bool(body.get("close_room", False)),
+                        )
+                    )
                 elif path == "/api/session/key":
                     self._send_json(backend.handle_session_key(body.get("key", "")))
                 elif path == "/api/upscale/confirm":
@@ -1351,6 +2509,21 @@ def _make_handler(backend: PhotoboothBackend):
                 elif path == "/api/templates/create":
                     tpl = backend.create_template(body)
                     self._send_json({"ok": True, "template": tpl})
+                elif path == "/api/together/open":
+                    self._send_json(
+                        backend.open_together_room(
+                            body.get("template_id", ""),
+                            body.get("owner_name", ""),
+                        )
+                    )
+                elif path == "/api/together/close":
+                    self._send_json(backend.close_together_room())
+                elif path == "/api/together/retry-tunnel":
+                    self._send_json(backend.retry_together_tunnel())
+                elif path == "/api/together/background":
+                    self._send_json(backend.set_together_background(body))
+                elif path == "/api/together/owner":
+                    self._send_json(backend.set_together_owner_name(body.get("owner_name", "")))
                 elif path == "/api/together/launch":
                     res = backend.launch_play_together(
                         body.get("template_id", ""),
